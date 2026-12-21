@@ -707,8 +707,57 @@ local function buildCampfire(f)
 	update()
 end
 
+-- PvP flag: the faction badge on the portrait's top-left corner while you are
+-- flagged (the free-for-all badge in FFA zones). Hover it for the time left.
+local function buildPvP(f)
+	local p = f.portrait
+	if not p then return end
+	local b = CreateFrame("Frame", nil, f)
+	b:SetSize(24, 24)
+	b:SetPoint("CENTER", p, "TOPLEFT", 3, -3)
+	b:SetFrameLevel(f:GetFrameLevel() + 6)
+	local t = b:CreateTexture(nil, "OVERLAY")
+	t:SetAllPoints()
+	t:SetTexCoord(0, 0.62, 0, 0.62)   -- the badge sits in the art's top-left
+	b:EnableMouse(true)
+	b:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine(UnitIsPVPFreeForAll("player") and "Free-for-all PvP" or "PvP flagged", 1, 0.82, 0.4)
+		local ms = GetPVPTimer and GetPVPTimer()
+		if ms and ms > 0 and ms < 301000 then
+			GameTooltip:AddLine(format("Ends in %d:%02d unless you fight", math.floor(ms / 60000), math.floor(ms / 1000) % 60), 0.9, 0.9, 0.9)
+		elseif IsPVPTimerRunning and not IsPVPTimerRunning() then
+			GameTooltip:AddLine("Stays on (toggled on, or in hostile territory)", 0.9, 0.9, 0.9)
+		end
+		GameTooltip:Show()
+	end)
+	b:SetScript("OnLeave", GameTooltip_Hide)
+	local function update()
+		if A.Hidden("pvpicon") then b:Hide() return end
+		local ok, ffa, on, faction = pcall(function()
+			return UnitIsPVPFreeForAll("player"), UnitIsPVP("player"), UnitFactionGroup("player")
+		end)
+		if not ok then return end
+		if ffa then
+			t:SetTexture("Interface\\TargetingFrame\\UI-PVP-FFA"); b:Show()
+		elseif on and (faction == "Alliance" or faction == "Horde") then
+			t:SetTexture("Interface\\TargetingFrame\\UI-PVP-" .. faction); b:Show()
+		else
+			b:Hide()
+		end
+	end
+	local ev = CreateFrame("Frame", nil, f)
+	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+	ev:RegisterEvent("PLAYER_FLAGS_CHANGED")
+	ev:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+	pcall(ev.RegisterUnitEvent, ev, "UNIT_FACTION", "player")
+	ev:SetScript("OnEvent", update)
+	update()
+end
+
 local function playerExtras(f)
 	buildCampfire(f)
+	buildPvP(f)
 	local ev = CreateFrame("Frame", nil, f)
 	ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 	ev:RegisterEvent("PLAYER_REGEN_ENABLED")

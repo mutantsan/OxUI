@@ -203,9 +203,11 @@ local defaults = {
 	modules = { minimap = true, tooltip = true, chat = true, unitframes = true, actionbars = true,
 	            tracker = true, meter = true, character = true,
 	            xpbar = true, buffs = true, poisons = true, levelup = true, castbar = true, cooldowns = true,
-	            skins = true, raidframes = true },
+	            skins = true, raidframes = true, nameplates = true },
 	hidden = {},        -- frames hidden with /ox hide, by name,
 	hide = { daynight = true },   -- Hide anything page (A.HIDEABLE keys)
+	np = { width = 124, height = 10, nameSize = 10, healthText = "percent", level = true,
+	       classColors = true, cast = true, auras = 5, fade = 70, targetScale = 110 },   -- nameplates
 	dayNightPaths = {}, -- the day/night disc, wherever this client keeps it
 	pos = {},           -- saved positions of movable frames
 }
@@ -503,7 +505,7 @@ A.HIDEABLE = {
 		local ind = cl() and cl().IndicatorFrame
 		return { ind and ind.MailFrame, MiniMapMailFrame }
 	end },
-	{ key = "drawer", label = "Addon button drawer (the arrow)", frames = function() return { OxUIDrawerToggle } end },
+	{ key = "drawer", label = "Addon button drawer (the arrow)", frames = function() return { OxUIDrawerTab } end },
 	{ key = "micro", label = "Micro menu under the minimap", frames = function() return { OxUIMicroMenu } end },
 	{ key = "bags", label = "Bag buttons", get = function() return A.db.hideBags end, set = function(v) A.db.hideBags = v end },
 
@@ -527,6 +529,7 @@ A.HIDEABLE = {
 		return { ChatFrameMenuButton, ChatFrameChannelButton, QuickJoinToastButton }
 	end },
 	{ key = "combaticon", label = "Combat icon on your portrait", flag = true },
+	{ key = "pvpicon", label = "PvP badge on your portrait", flag = true },
 }
 
 function A.Hidden(key) return A.db and A.db.hide and A.db.hide[key] == true end
@@ -1059,7 +1062,7 @@ SlashCmdList.OXUI = function(msg)
 		print("  /ox chat setup - rebuild the Guild / Group / Whispers tabs")
 		print("  /ox unlock | lock - move things around (grid snap; Shift: free; right-click a handle: reset it)")
 		print("  /ox reset - put everything back where it started")
-		print("  /ox toggle minimap|tooltip|chat|unitframes|actionbars|tracker|meter|character|xpbar|buffs|poisons|levelup|castbar|cooldowns|raidframes|skins - turn a part off or on")
+		print("  /ox toggle minimap|tooltip|chat|unitframes|actionbars|tracker|meter|character|xpbar|buffs|poisons|levelup|castbar|cooldowns|raidframes|nameplates|skins - turn a part off or on")
 	end
 	if A.RefreshMinimap then A.RefreshMinimap() end
 end

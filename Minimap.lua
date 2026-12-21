@@ -507,8 +507,27 @@ function A.SetDrawer(open)
 end
 
 local function buildDrawer()
-	drawer = CreateFrame("Frame", "OxUIButtonDrawer", Minimap)
-	drawer:SetPoint("TOPRIGHT", border, "TOPLEFT", 2, -4)
+	-- The drawer lives at the top middle of the screen (like HidingBar), clear of
+	-- the buffs beside the minimap: a small tab with an arrow, the drawer drops
+	-- down under it. Movable in move mode.
+	local tab = CreateFrame("Frame", "OxUIDrawerTab", UIParent)
+	tab:SetSize(40, 16)
+	tab:SetFrameStrata("MEDIUM")
+	A.Parchment(tab, "BOTTOM")
+	local tabEdge = A.Frame(tab, 8, true)
+	tabEdge:SetPoint("TOPLEFT", -2, 2)
+	tabEdge:SetPoint("BOTTOMRIGHT", 2, -2)
+	local function placeTab()
+		tab:ClearAllPoints()
+		local p = A.db.pos.drawer
+		if p then tab:SetPoint(p[1], UIParent, p[3], p[4], p[5])
+		else tab:SetPoint("TOP", UIParent, "TOP", 0, -2) end
+	end
+	placeTab()
+	A.RegisterMover({ key = "drawer", label = "Addon buttons", target = tab, place = placeTab })
+
+	drawer = CreateFrame("Frame", "OxUIButtonDrawer", tab)
+	drawer:SetPoint("TOP", tab, "BOTTOM", 0, -6)
 	drawer:SetFrameStrata("MEDIUM")
 	A.Parchment(drawer)
 	local edge = A.Frame(drawer, 14)
@@ -522,23 +541,23 @@ local function buildDrawer()
 	drawer.empty:SetText("empty")
 	A.Ink(drawer.empty)
 
-	toggle = CreateFrame("Button", "OxUIDrawerToggle", header)
-	toggle:SetSize(16, 16)
-	toggle:SetPoint("LEFT", header, "LEFT", 5, 0)
-	toggle:SetFrameLevel(header:GetFrameLevel() + 2)
+	toggle = CreateFrame("Button", "OxUIDrawerToggle", tab)
+	toggle:SetAllPoints(tab)
+	toggle:SetFrameLevel(tab:GetFrameLevel() + 3)
 	toggle.icon = toggle:CreateTexture(nil, "ARTWORK")
-	toggle.icon:SetAllPoints()
-	-- an arrow pointing left: the drawer slides out that way
+	toggle.icon:SetSize(14, 14)
+	toggle.icon:SetPoint("CENTER")
+	-- an arrow pointing down: the drawer drops down from here
 	toggle.icon:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
-	toggle.icon:SetTexCoord(1, 0, 0, 1)   -- the art points right; mirrored
+	toggle.icon:SetRotation(-math.pi / 2)   -- the art points right
 	toggle.icon:SetVertexColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
 	local hl = toggle:CreateTexture(nil, "HIGHLIGHT")
 	hl:SetAllPoints()
-	hl:SetColorTexture(1, 1, 1, 0.25)
+	hl:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.2)
 	toggle:SetScript("OnClick", function() setDrawer(not A.db.drawerOpen) end)
 	toggle:SetScript("OnEnter", function(self)
 		peek()
-		GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:AddLine("Addon buttons", 1, 0.82, 0.4)
 		if A.drawerOff then
 			GameTooltip:AddLine("HidingBar is collecting them; disable it to use this drawer.", 0.9, 0.9, 0.9, true)

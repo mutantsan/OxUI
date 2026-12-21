@@ -272,6 +272,8 @@ local function resetPositions()
 	if A.MoveMode then A.MoveMode("reset") end
 end
 
+local function npRefresh() if A.NameplatesRefresh then A.NameplatesRefresh() end end
+
 local function refreshBars() if A.RefreshActionButtons then A.RefreshActionButtons() end end
 
 local GROUPS = {
@@ -368,6 +370,30 @@ local GROUPS = {
 			"Your group in the same look, stacked on the left, with their debuffs and a fade when out of range. Hidden in raids. Off: Blizzard's party frames. Takes effect after reloading the UI." },
 		{ "button", "Move frames", toggleMove, true },
 		{ "button", "Reset positions", resetPositions },
+	} },
+	{ name = "Nameplates", part = "nameplates", label = "Enemy nameplates in the OxUI look", items = {
+		{ "slider", "Width", 80, 200, 4, function() return A.db.np.width end,
+			function(v) A.db.np.width = v; npRefresh() end },
+		{ "slider", "Health bar height", 6, 20, 1, function() return A.db.np.height end,
+			function(v) A.db.np.height = v; npRefresh() end },
+		{ "slider", "Name size", 7, 16, 1, function() return A.db.np.nameSize end,
+			function(v) A.db.np.nameSize = v; npRefresh() end },
+		{ "choice", "Text on the health bar", function()
+			return { { "percent", "Percent" }, { "value", "Health" }, { "both", "Both" }, { "none", "None" } }
+		end, function() return A.db.np.healthText end, function(v) A.db.np.healthText = v; npRefresh() end },
+		{ "slider", "Your debuffs shown", 0, 8, 1, function() return A.db.np.auras end,
+			function(v) A.db.np.auras = v; npRefresh() end, function(v) return v == 0 and "none" or tostring(v) end },
+		{ "slider", "Other plates while you have a target", 20, 100, 5, function() return A.db.np.fade end,
+			function(v) A.db.np.fade = v; npRefresh() end, function(v) return v == 100 and "no fading" or (v .. "% opacity") end },
+		{ "slider", "Your target's plate", 100, 150, 5, function() return A.db.np.targetScale end,
+			function(v) A.db.np.targetScale = v; npRefresh() end, function(v) return v .. "% size" end },
+		{ "check", "Level and elite / rare mark", function() return A.db.np.level end,
+			function(v) A.db.np.level = v; npRefresh() end },
+		{ "check", "Class colors for enemy players", function() return A.db.np.classColors end,
+			function(v) A.db.np.classColors = v; npRefresh() end },
+		{ "check", "Cast bar", function() return A.db.np.cast end,
+			function(v) A.db.np.cast = v; npRefresh() end },
+		{ "note", "Enemy plates: health in the reaction color (class color for players, grey when tapped by someone else), level in its difficulty color, cast bar, your own debuffs with timers and the raid marker. The frame turns amber on your target and red when a mob is after you; other plates fade a little while you have a target.\n\nFriendly plates stay Blizzard's. If Plater (or another nameplate addon) is loaded, OxUI leaves the plates to it: disable Plater to use these.\n\nShow enemy plates with Blizzard's key (V by default)." },
 	} },
 	{ name = "Other addons", part = "skins", label = "Restyle other addons", items = {
 		{ "note", "Other addons' windows in the OxUI look and your style's colors and fonts. Their own files aren't touched; switch this off (and reload) to see them as they ship.\n\nSkinned now: Pointy, Baganator (on its \"Blizzard\" skin; pick that one in Baganator\'s settings)." },

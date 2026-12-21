@@ -96,7 +96,10 @@ local function styleTitle(h)
 
 	local text = h.Text or h.text
 	if text then
-		text:SetFont(A.FONT_TITLE, 16, "")
+		text:SetFont(A.FONT_TITLE, 13, "")
+		-- flush with the strip's left edge (Blizzard leaves a wide indent)
+		text:ClearAllPoints()
+		text:SetPoint("LEFT", strip, "LEFT", 6, 0)
 		A.Ink(text)
 		keepColor(text, A.C.ink)
 	end

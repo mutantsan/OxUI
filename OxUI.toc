@@ -15,6 +15,7 @@ Tooltip.lua
 Chat.lua
 UnitFrames.lua
 Raid.lua
+Nameplates.lua
 ActionBars.lua
 Tracker.lua
 Meter.lua
