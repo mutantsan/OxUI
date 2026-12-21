@@ -1,0 +1,672 @@
+-- OxUI Combat Text: scrolling numbers in OxUI's lettering, in three lanes.
+--   Incoming  left of your character: damage you take (school-colored), heals,
+--             power gains, and what you avoided (Dodge, Parry, Resist...);
+--             your pet's in a smaller, dimmer hand.
+--   Outgoing  right of your character: hits on your target (off by default:
+--             this client has no combat log, so UNIT_COMBAT on the target
+--             counts everyone's hits, not just yours).
+--   Notices   above: entering / leaving combat, low health and mana, and
+--             reactive strikes coming up (Riposte, Overpower, Execute...).
+-- Blizzard's own scrolling text over your character is switched off while the
+-- incoming lane is on (and put back if the part is switched off). The damage
+-- numbers over enemies stay Blizzard's (they are drawn by the game, not the
+-- UI); OxUI can give them its font and switch them on or off.
+-- Amounts can be secret on this client: they are shown, never compared.
+-- /ox combattext shows a preview; the lanes move with /ox unlock.
+
+local _, A = ...
+
+local lanes = {}
+local ct   -- A.db.ct
+
+local function plain(v)
+	if v == nil or (issecretvalue and issecretvalue(v)) then return nil end
+	return v
+end
+
+---------------------------------------------------------------------------
+-- Colors
+---------------------------------------------------------------------------
+-- bright enough to read over the world, warm where the game allows it
+local SCHOOL = {
+	[1]  = { 1.00, 0.30, 0.24 },   -- physical
+	[2]  = { 1.00, 0.90, 0.50 },   -- holy
+	[4]  = { 1.00, 0.52, 0.12 },   -- fire
+	[8]  = { 0.55, 0.92, 0.32 },   -- nature
+	[16] = { 0.52, 0.80, 1.00 },   -- frost
+	[32] = { 0.72, 0.50, 1.00 },   -- shadow
+	[64] = { 1.00, 0.56, 1.00 },   -- arcane
+}
+local HEAL   = { 0.45, 1.00, 0.40 }
+local AVOID  = { 0.92, 0.88, 0.78 }
+local OUT    = { 1.00, 0.96, 0.88 }
+local CRIT   = { 1.00, 0.78, 0.30 }
+local DIM    = { 0.82, 0.74, 0.60 }
+
+local function schoolColor(mask, fallback)
+	mask = plain(mask)
+	if type(mask) ~= "number" then return fallback end
+	for i = 0, 6 do
+		local b = 2 ^ i
+		if mask % (b * 2) >= b then return SCHOOL[b] or fallback end
+	end
+	return fallback
+end
+
+local function powerColor()
+	local _, token = UnitPowerType("player")
+	local c = token and A.C[token:lower()]
+	if c then
+		-- palette fills are deep (made for white text): lift them for floating text
+		return { math.min(1, c[1] + 0.3), math.min(1, c[2] + 0.3), math.min(1, c[3] + 0.3) }
+	end
+	return { 0.55, 0.70, 1.00 }
+end
+
+---------------------------------------------------------------------------
+-- Lanes: a column of texts that rise and fade; a newcomer pushes the ones
+-- above it up so nothing overlaps.
+---------------------------------------------------------------------------
+local DUR, MAX = 1.7, 14
+
+local LANES = {
+	incoming = { label = "Incoming",  w = 200, h = 170, x = -170, y = -30, justify = "RIGHT" },
+	outgoing = { label = "Outgoing",  w = 200, h = 170, x =  170, y = -30, justify = "LEFT" },
+	notices  = { label = "Notices",   w = 320, h = 90,  x =    0, y = 150, justify = "CENTER", dur = 2.4, scale = 1.15 },
+}
+
+local function laneUpdate(lane)
+	local now = GetTime()
+	local items = lane.items
+	local i = 1
+	while i <= #items do
+		local it = items[i]
+		local e = now - it.t0
+		if e >= it.dur then
+			it.fs:Hide()
+			lane.pool[#lane.pool + 1] = it.fs
+			table.remove(items, i)
+		else
+			local p = e / it.dur
+			it.y = lane.speed * e * (it.slow or 1) + it.push
+			it.fs:SetPoint(lane.point, lane.frame, lane.point, 0, it.y)
+			-- quick fade in, long fade out
+			local a = e < 0.08 and e / 0.08 or (p > 0.6 and 1 - (p - 0.6) / 0.4 or 1)
+			it.fs:SetAlpha(a * (it.alpha or 1))
+			if it.pop and it.fs.SetTextScale then
+				it.fs:SetTextScale(1 + it.pop * math.max(0, 1 - e / 0.18))
+			end
+			i = i + 1
+		end
+	end
+	if #items == 0 then lane.frame:SetScript("OnUpdate", nil) end
+end
+
+local function newLane(key)
+	local spec = LANES[key]
+	local f = CreateFrame("Frame", "OxUICombatText" .. key:gsub("^%l", string.upper), UIParent)
+	f:SetSize(spec.w, spec.h)
+	f:SetFrameStrata("MEDIUM")
+	f:SetFrameLevel(2)
+	local lane = {
+		key = key, spec = spec, frame = f, items = {}, pool = {},
+		point = spec.justify == "CENTER" and "BOTTOM" or ("BOTTOM" .. spec.justify),
+		dur = spec.dur or DUR,
+		speed = (spec.h - 20) / (spec.dur or DUR),
+	}
+
+	-- shown only while moving: a faint panel with the lane's name
+	local prev = CreateFrame("Frame", nil, f)
+	prev:SetAllPoints()
+	prev:Hide()
+	local bg = prev:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints()
+	bg:SetColorTexture(A.C.umber[1], A.C.umber[2], A.C.umber[3], 0.35)
+	local name = prev:CreateFontString(nil, "OVERLAY")
+	name:SetFont(A.FONT_TITLE, 14, "OUTLINE")
+	name:SetPoint("TOP", 0, -6)
+	name:SetTextColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
+	name:SetText(spec.label)
+	lane.preview = prev
+
+	function lane.place()
+		f:ClearAllPoints()
+		local p = A.db.pos["ct_" .. key]
+		if p then
+			f:SetPoint(p[1], _G[p[2]] or UIParent, p[3], p[4], p[5])
+		else
+			f:SetPoint("CENTER", UIParent, "CENTER", spec.x, spec.y)
+		end
+	end
+	lane.place()
+	lanes[key] = lane
+	return lane
+end
+
+-- opts: color, scale (of the lane's size), pop (crit burst), alpha, slow
+local function add(lane, text, opts)
+	if not lane or text == nil then return end
+	opts = opts or {}
+	local fs = table.remove(lane.pool)
+	if not fs then
+		fs = lane.frame:CreateFontString(nil, "OVERLAY")
+		fs:SetShadowColor(0, 0, 0, 0.8)
+		fs:SetShadowOffset(1, -1)
+	end
+	local size = math.floor((ct.size or 20) * (lane.spec.scale or 1) * (opts.scale or 1) + 0.5)
+	fs:SetFont(A.FONT_TITLE, size, "OUTLINE")
+	fs:SetJustifyH(lane.spec.justify)
+	if fs.SetTextScale then fs:SetTextScale(1) end
+	-- secret strings can be shown, just not inspected
+	if not pcall(fs.SetText, fs, text) then return end
+	local c = opts.color or OUT
+	fs:SetTextColor(c[1], c[2], c[3])
+	fs:ClearAllPoints()
+	fs:SetPoint(lane.point, lane.frame, lane.point, 0, 0)
+	fs:SetAlpha(0)
+	fs:Show()
+
+	-- push the ones above so lines never overlap
+	local below, belowH = 0, size
+	for i = #lane.items, 1, -1 do
+		local it = lane.items[i]
+		local need = below + belowH * 0.95
+		if it.y < need then
+			it.push = it.push + (need - it.y)
+			it.y = need
+		end
+		below, belowH = it.y, it.size
+	end
+
+	lane.items[#lane.items + 1] = {
+		fs = fs, t0 = GetTime(), dur = lane.dur, y = 0, push = 0, size = size,
+		pop = opts.pop, alpha = opts.alpha, slow = opts.slow,
+	}
+	-- too many at once: the oldest go first
+	while #lane.items > MAX do
+		local old = table.remove(lane.items, 1)
+		old.fs:Hide()
+		lane.pool[#lane.pool + 1] = old.fs
+	end
+	lane.frame:SetScript("OnUpdate", function() laneUpdate(lane) end)
+end
+
+---------------------------------------------------------------------------
+-- Formatting
+---------------------------------------------------------------------------
+local function number(n)
+	local v = plain(n)
+	if v then
+		if v == 0 then return nil end
+		return BreakUpLargeNumbers and BreakUpLargeNumbers(v) or tostring(v)
+	end
+	-- secret: let the client format it, or show it as it is
+	if BreakUpLargeNumbers then
+		local ok, s = pcall(BreakUpLargeNumbers, n)
+		if ok then return s end
+	end
+	return n
+end
+
+local function withSign(sign, n)
+	local s = number(n)
+	if s == nil then return nil end
+	local ok, out = pcall(function() return sign .. s end)
+	return ok and out or s
+end
+
+local AVOIDED = {
+	DODGE = "Dodge", PARRY = "Parry", MISS = "Miss", BLOCK = "Block", DEFLECT = "Deflect",
+	EVADE = "Evade", IMMUNE = "Immune", RESIST = "Resist", ABSORB = "Absorb", REFLECT = "Reflect",
+}
+-- the same, as said of your target
+local AVOIDED_T = {
+	DODGE = "Dodged", PARRY = "Parried", MISS = "Missed", BLOCK = "Blocked", DEFLECT = "Deflected",
+	EVADE = "Evaded", IMMUNE = "Immune", RESIST = "Resisted", ABSORB = "Absorbed", REFLECT = "Reflected",
+}
+-- partial mitigation riding on a hit
+local PARTIAL = { ABSORB = "absorbed", BLOCK = "blocked", RESIST = "resisted" }
+
+local function hitStyle(flag, opts)
+	if flag == "CRITICAL" then
+		opts.pop, opts.scale = 0.6, (opts.scale or 1) * 1.35
+	elseif flag == "CRUSHING" then
+		opts.pop, opts.scale = 0.35, (opts.scale or 1) * 1.25
+	elseif flag == "GLANCING" then
+		opts.scale = (opts.scale or 1) * 0.85
+	end
+	return opts
+end
+
+local function partial(text, flag)
+	local p = PARTIAL[flag]
+	if not p or text == nil then return text end
+	local ok, out = pcall(function() return text .. " |cffc8b48c(" .. p .. ")|r" end)
+	return ok and out or text
+end
+
+---------------------------------------------------------------------------
+-- Icons: UNIT_COMBAT doesn't say what hit, so they're worked out.
+--   Outgoing: the harmful spell you cast just before (instants within 0.4s,
+--   spells with a flight within 2.5s, Auto Shot / Shoot 1.5s); a white hit
+--   gets the generic melee icon.
+--   Incoming: heals and power gains from your own cast just before; damage by
+--   its school (fire, frost, physical...).
+---------------------------------------------------------------------------
+local SCHOOL_ICON = {
+	[1]  = "Interface\\Icons\\Ability_MeleeDamage",
+	[2]  = "Interface\\Icons\\Spell_Holy_HolyBolt",
+	[4]  = "Interface\\Icons\\Spell_Fire_FlameBolt",
+	[8]  = "Interface\\Icons\\Spell_Nature_Lightning",
+	[16] = "Interface\\Icons\\Spell_Frost_FrostBolt02",
+	[32] = "Interface\\Icons\\Spell_Shadow_ShadowBolt",
+	[64] = "Interface\\Icons\\Spell_Nature_StarFall",
+}
+local HEAL_ICON = "Interface\\Icons\\Spell_Holy_Heal"
+local RANGED = { ["Auto Shot"] = true, ["Shoot"] = true }
+
+local harmful, helpful = {}, {}   -- recent own casts: { icon, t, ranged }
+
+local function remember(spellID)
+	spellID = plain(spellID)
+	if not spellID or not C_Spell then return end
+	local icon = C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(spellID)
+	if not plain(icon) then return end
+	local name = C_Spell.GetSpellName and plain(C_Spell.GetSpellName(spellID))
+	local isHarm
+	if C_Spell.IsSpellHarmful then
+		local ok, h = pcall(C_Spell.IsSpellHarmful, spellID)
+		isHarm = ok and plain(h)
+	end
+	local q = (isHarm or (name and RANGED[name])) and harmful or helpful
+	q[#q + 1] = { icon = icon, t = GetTime(), ranged = name and RANGED[name] }
+	while #q > 6 do table.remove(q, 1) end
+end
+
+-- the oldest fitting cast, used up
+local function take(q, physical)
+	local now = GetTime()
+	for i = 1, #q do
+		local c = q[i]
+		local win = c.ranged and 1.5 or (physical and 0.4 or 2.5)
+		if now - c.t <= win then
+			table.remove(q, i)
+			return c.icon
+		end
+	end
+	-- forget stale ones
+	for i = #q, 1, -1 do if now - q[i].t > 3 then table.remove(q, i) end end
+end
+
+local function schoolIcon(mask)
+	mask = plain(mask)
+	if type(mask) ~= "number" then return nil end
+	for i = 0, 6 do
+		local b = 2 ^ i
+		if mask % (b * 2) >= b then return SCHOOL_ICON[b] end
+	end
+end
+
+local function withIcon(text, icon, after)
+	if not icon or text == nil then return text end
+	local tag = "|T" .. tostring(icon) .. ":0:0:0:0:64:64:5:59:5:59|t"
+	local ok, out = pcall(function() return after and (text .. " " .. tag) or (tag .. " " .. text) end)
+	return ok and out or text
+end
+
+---------------------------------------------------------------------------
+-- UNIT_COMBAT
+---------------------------------------------------------------------------
+local function incoming(unit, action, flag, amount, school)
+	local lane = lanes.incoming
+	if not lane then return end
+	local pet = unit == "pet"
+	if pet and not ct.pet then return end
+	action, flag = plain(action), plain(flag)
+	local base = pet and { scale = 0.72, alpha = 0.8 } or {}
+	local text, opts, icon
+
+	if action == "WOUND" then
+		text = withSign("-", amount)
+		if text == nil then
+			-- a hit fully soaked up: say how
+			if flag and AVOIDED[flag] then text, opts = AVOIDED[flag], base; opts.color = AVOID end
+		else
+			opts = hitStyle(flag, base)
+			-- crits keep their school color (just bigger); crushing blows go amber
+			opts.color = flag == "CRUSHING" and CRIT or schoolColor(school, SCHOOL[1])
+			text = partial(text, flag)
+			icon = schoolIcon(school) or SCHOOL_ICON[1]
+		end
+	elseif action == "HEAL" then
+		if not ct.heals then return end
+		text = withSign("+", amount)
+		opts = hitStyle(flag, base)
+		opts.color = HEAL
+		icon = (not pet and take(helpful, false)) or HEAL_ICON
+	elseif action == "ENERGIZE" then
+		if pet or not ct.power then return end
+		text = withSign("+", amount)
+		opts = base
+		opts.scale, opts.color = 0.8, powerColor()
+		icon = take(helpful, false)
+	elseif action and AVOIDED[action] then
+		text, opts = AVOIDED[action], base
+		opts.color = AVOID
+	elseif action == nil then
+		-- the kind of event is hidden: show the number plainly
+		text = number(amount)
+		opts = base
+		opts.color = DIM
+	end
+	if text == nil then return end
+	if ct.iconsIn then text = withIcon(text, icon, false) end
+	if pet then
+		local ok, out = pcall(function() return "|cffc8b48cPet|r " .. text end)
+		if ok then text = out end
+		opts.color = { opts.color[1] * 0.85, opts.color[2] * 0.85, opts.color[3] * 0.85 }
+	end
+	add(lane, text, opts)
+end
+
+local function outgoing(action, flag, amount, school)
+	local lane = lanes.outgoing
+	if not lane then return end
+	action, flag = plain(action), plain(flag)
+	local text, opts
+	if action == "WOUND" then
+		text = number(amount)
+		if text == nil then
+			if flag and AVOIDED_T[flag] then text, opts = AVOIDED_T[flag], { color = AVOID } end
+		else
+			opts = hitStyle(flag, {})
+			local s = plain(school)
+			opts.color = (s == nil or s == 1) and (opts.pop and CRIT or OUT) or schoolColor(s, OUT)
+			text = partial(text, flag)
+			if ct.iconsOut then
+				local physical = s == nil or s == 1
+				local icon = take(harmful, physical)
+				if not icon and physical then
+					icon = SCHOOL_ICON[1]   -- white hit: the generic melee swing
+				end
+				text = withIcon(text, icon or schoolIcon(s), true)
+			end
+		end
+	elseif action and AVOIDED_T[action] then
+		text, opts = AVOIDED_T[action], { color = AVOID, scale = 0.85 }
+	elseif action == nil then
+		text, opts = number(amount), { color = DIM }
+	end
+	if text then add(lane, text, opts) end
+end
+
+---------------------------------------------------------------------------
+-- Notices
+---------------------------------------------------------------------------
+local function notice(text, color, scale)
+	if lanes.notices then add(lanes.notices, text, { color = color or CRIT, scale = scale, pop = 0.3, slow = 0.6 }) end
+end
+
+local function pct(cur, max)
+	local ok, v = pcall(function() return cur / max end)
+	if ok and plain(v) then return v end
+end
+
+local lowHealth, lowMana = false, false
+local function checkHealth()
+	local p = pct(UnitHealth("player"), UnitHealthMax("player"))
+	if not p or UnitIsDeadOrGhost("player") then return end
+	if not lowHealth and p < 0.35 then
+		lowHealth = true
+		notice("Low Health", { 1, 0.32, 0.26 })
+	elseif lowHealth and p > 0.5 then
+		lowHealth = false
+	end
+end
+
+local function checkMana()
+	if UnitPowerType("player") ~= 0 then return end
+	local p = pct(UnitPower("player", 0), UnitPowerMax("player", 0))
+	if not p then return end
+	if not lowMana and p < 0.2 then
+		lowMana = true
+		notice("Low Mana", { 0.52, 0.70, 1 })
+	elseif lowMana and p > 0.4 then
+		lowMana = false
+	end
+end
+
+-- reactive strikes: usable only after something happens (a parry, a dodge,
+-- the target below 20%); announced when they light up in combat
+local REACTIVE = {
+	"Riposte", "Overpower", "Revenge", "Execute", "Counterattack",
+	"Mongoose Bite", "Hammer of Wrath",
+}
+local usable = {}
+
+local function isUsable(name)
+	local fn = (C_Spell and C_Spell.IsSpellUsable) or IsUsableSpell
+	if not fn then return nil end
+	local ok, u = pcall(fn, name)
+	if not ok then return nil end
+	return plain(u)
+end
+
+local function known(name)
+	if C_Spell and C_Spell.GetSpellInfo then
+		local ok, info = pcall(C_Spell.GetSpellInfo, name)
+		return ok and info ~= nil
+	end
+	return GetSpellInfo and GetSpellInfo(name) ~= nil
+end
+
+local function checkReactive()
+	if not ct.reactive then return end
+	for _, name in ipairs(REACTIVE) do
+		if known(name) then
+			local u = isUsable(name)
+			if u ~= nil then
+				if u and usable[name] == false and UnitAffectingCombat("player") then
+					notice(name .. "!", CRIT, 0.9)
+				end
+				usable[name] = u and true or false
+			end
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- Blizzard's own text
+---------------------------------------------------------------------------
+local function cvarGet(name)
+	local ok, v = pcall(GetCVar, name)
+	return ok and v or nil
+end
+
+local function cvarSet(name, v)
+	if InCombatLockdown() then return end
+	pcall(SetCVar, name, v)
+end
+
+-- Everything Blizzard floats: the text over your character and the numbers
+-- over what you hit. "Hide Blizzard's combat text" (default on) switches them
+-- off; their old values are kept in A.db.ct.saved and put back when the
+-- option, or the whole part, is switched off.
+-- This client (like retail) keeps most of them under a "_v2" name; the old
+-- name is tried when the new one doesn't exist.
+local BLIZZ = {
+	"enableFloatingCombatText",            -- over your character
+	"floatingCombatTextCombatDamage",      -- your hits over enemies
+	"floatingCombatTextCombatDamageAllAutos",
+	"floatingCombatTextCombatHealing",     -- your heals over targets
+	"floatingCombatTextCombatHealingAbsorbTarget",
+	"floatingCombatTextPetMeleeDamage",
+	"floatingCombatTextPetSpellDamage",
+	"floatingCombatTextCombatLogPeriodicSpells",
+}
+
+local function realName(name)
+	if cvarGet(name .. "_v2") ~= nil then return name .. "_v2" end
+	if cvarGet(name) ~= nil then return name end
+end
+
+local pending   -- a change asked for in combat, applied when it ends
+
+local function hideBlizzard(hide)
+	local db = A.db.ct
+	if InCombatLockdown() then pending = hide return end
+	pending = nil
+	if hide then
+		db.saved = db.saved or {}
+		for _, base in ipairs(BLIZZ) do
+			local name = realName(base)
+			local cur = name and cvarGet(name)
+			if cur and cur ~= "0" then
+				db.saved[name] = cur
+				cvarSet(name, "0")
+				if cvarGet(name) ~= "0" then
+					A.Print("couldn't switch off Blizzard's " .. name .. " (the game refused)")
+				end
+			end
+		end
+	elseif db.saved then
+		for name, v in pairs(db.saved) do cvarSet(name, v) end
+		db.saved = nil
+	end
+	-- the first version kept only this one
+	if db.savedFCT then
+		if hide then
+			db.saved["enableFloatingCombatText"] = db.saved["enableFloatingCombatText"] or db.savedFCT
+		else
+			cvarSet("enableFloatingCombatText", db.savedFCT)
+		end
+		db.savedFCT = nil
+	end
+end
+
+-- settings window
+function A.CTHideBlizzard(v)
+	A.db.ct.hideBlizzard = v
+	hideBlizzard(v)
+end
+
+---------------------------------------------------------------------------
+-- Preview (/ox combattext, and the Preview button)
+---------------------------------------------------------------------------
+function A.PreviewCombatText()
+	if not next(lanes) then A.Print("combat text is off") return end
+	local steps = {
+		{ 0.0, function() incoming("player", "WOUND", "", 312, 1) end },
+		{ 0.15, function() outgoing("WOUND", "", 148, 1) end },
+		{ 0.3, function() incoming("player", "WOUND", "CRITICAL", 645, 4) end },
+		{ 0.45, function() outgoing("WOUND", "CRITICAL", 402, 1) end },
+		{ 0.6, function() notice("Combat", CRIT) end },
+		{ 0.7, function() incoming("player", "DODGE") end },
+		{ 0.85, function() outgoing("WOUND", "", 96, 16) end },
+		{ 1.0, function() incoming("player", "HEAL", "", 420) end },
+		{ 1.15, function() outgoing("PARRY") end },
+		{ 1.3, function() incoming("player", "WOUND", "RESIST", 88, 32) end },
+		{ 1.45, function() incoming("pet", "WOUND", "", 57, 1) end },
+		{ 1.6, function() incoming("player", "ENERGIZE", "", 25) end },
+		{ 1.9, function() notice("Riposte!", CRIT, 0.9) end },
+	}
+	for _, s in ipairs(steps) do C_Timer.After(s[1], s[2]) end
+end
+
+---------------------------------------------------------------------------
+-- Part
+---------------------------------------------------------------------------
+local defaults = {
+	hideBlizzard = true,
+	incoming = true, outgoing = true, notices = true,
+	heals = true, power = true, pet = true, reactive = true,
+	size = 20, worldFont = true,
+	iconsIn = true, iconsOut = true,
+}
+
+local function setup()
+	A.db.ct = A.db.ct or {}
+	for k, v in pairs(defaults) do
+		if A.db.ct[k] == nil then A.db.ct[k] = v end
+	end
+	ct = A.db.ct
+	-- with Blizzard's numbers hidden, the outgoing lane is the only place your
+	-- hits show: switched on once for settings saved before that
+	if not ct.v2 then ct.v2, ct.outgoing = true, true end
+end
+
+A.Module("combattext", function()
+	setup()
+
+	-- OxUI's lettering for the game's damage numbers over enemies (read by the
+	-- client when the world loads, so it shows after logging in again)
+	if ct.worldFont then DAMAGE_TEXT_FONT = A.FONT_TITLE end
+
+	if ct.incoming then newLane("incoming") end
+	if ct.outgoing then newLane("outgoing") end
+	if ct.notices  then newLane("notices") end
+
+	local ev = CreateFrame("Frame")
+	if ct.incoming then
+		pcall(ev.RegisterUnitEvent, ev, "UNIT_COMBAT", "player", "pet")
+	end
+	local cev = CreateFrame("Frame")
+	pcall(cev.RegisterUnitEvent, cev, "UNIT_SPELLCAST_SUCCEEDED", "player")
+	cev:SetScript("OnEvent", function(_, _, _, _, spellID)
+		if ct.iconsIn or ct.iconsOut then pcall(remember, spellID) end
+	end)
+	local tev = CreateFrame("Frame")
+	if ct.outgoing then
+		pcall(tev.RegisterUnitEvent, tev, "UNIT_COMBAT", "target")
+		tev:SetScript("OnEvent", function(_, _, _, action, flag, amount, school)
+			outgoing(action, flag, amount, school)
+		end)
+	end
+	if ct.notices then
+		ev:RegisterEvent("PLAYER_REGEN_DISABLED")
+		ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+		ev:RegisterEvent("SPELL_UPDATE_USABLE")
+		ev:RegisterEvent("PLAYER_TARGET_CHANGED")
+		pcall(ev.RegisterUnitEvent, ev, "UNIT_HEALTH", "player")
+		pcall(ev.RegisterUnitEvent, ev, "UNIT_POWER_UPDATE", "player")
+	end
+	ev:RegisterEvent("PLAYER_LOGIN")
+	ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+	ev:SetScript("OnEvent", function(_, event, unit, ...)
+		if event == "UNIT_COMBAT" then
+			incoming(unit, ...)
+		elseif event == "PLAYER_REGEN_DISABLED" then
+			notice("Combat", CRIT)
+		elseif event == "PLAYER_REGEN_ENABLED" then
+			if pending ~= nil then hideBlizzard(pending) end
+			if ct.notices then notice("Out of Combat", DIM, 0.8) end
+		elseif event == "UNIT_HEALTH" then
+			checkHealth()
+		elseif event == "UNIT_POWER_UPDATE" then
+			checkMana()
+		elseif event == "SPELL_UPDATE_USABLE" or event == "PLAYER_TARGET_CHANGED" then
+			checkReactive()
+		elseif event == "PLAYER_LOGIN" then
+			hideBlizzard(ct.hideBlizzard)
+			checkReactive()
+		end
+	end)
+
+	for key, lane in pairs(lanes) do
+		A.RegisterMover({
+			key = "ct_" .. key, label = "Combat text: " .. lane.spec.label,
+			target = lane.frame, place = lane.place,
+			onUnlock = function() lane.preview:Show() end,
+			onLock = function() lane.preview:Hide() end,
+		})
+	end
+end)
+
+-- Part switched off: give Blizzard's text back.
+local restore = CreateFrame("Frame")
+restore:RegisterEvent("PLAYER_LOGIN")
+restore:SetScript("OnEvent", function()
+	local db = A.db and A.db.ct
+	if not db or A.db.modules.combattext ~= false then return end
+	if db.saved or db.savedFCT then hideBlizzard(false) end
+end)

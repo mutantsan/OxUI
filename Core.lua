@@ -203,11 +203,13 @@ local defaults = {
 	modules = { minimap = true, tooltip = true, chat = true, unitframes = true, actionbars = true,
 	            tracker = true, meter = true, character = true,
 	            xpbar = true, buffs = true, poisons = true, levelup = true, castbar = true, cooldowns = true,
-	            skins = true, raidframes = true, nameplates = true, gather = true },
+	            skins = true, raidframes = true, nameplates = true, gather = true, combattext = true },
 	hidden = {},        -- frames hidden with /ox hide, by name,
 	hide = { daynight = true },   -- Hide anything page (A.HIDEABLE keys)
 	np = { width = 124, height = 10, nameSize = 10, healthText = "percent", level = true,
 	       classColors = true, cast = true, auras = 5, fade = 70, targetScale = 110 },
+	ct = {},            -- combat text (CombatText.lua fills its defaults)
+	gatherSize = 100,   -- herb and ore highlight icon size, percent
 	gatherRange = 15,   -- herb and ore highlight reach, yards   -- nameplates
 	dayNightPaths = {}, -- the day/night disc, wherever this client keeps it
 	pos = {},           -- saved positions of movable frames
@@ -1029,6 +1031,9 @@ SlashCmdList.OXUI = function(msg)
 	elseif cmd == "levelup" then
 		if A.PreviewLevelUp then A.PreviewLevelUp() else A.Print("the level-up part is off") end
 		return
+	elseif cmd == "combattext" or cmd == "ct" then
+		if A.PreviewCombatText then A.PreviewCombatText() else A.Print("the combat text part is off") end
+		return
 	elseif cmd == "hide" then
 		A.HideUnderMouse()
 		return
@@ -1099,13 +1104,14 @@ SlashCmdList.OXUI = function(msg)
 		print("  /ox poisons swap | reset - poison button: switch hands, or put it back")
 		print("  /ox barsize 70 - action bar size in percent (50-200, sets Edit Mode's Icon Size)")
 		print("  /ox levelup - preview the level-up banner")
+		print("  /ox combattext - preview the combat text")
 		print("  /ox bags - hide or show the bag buttons")
 		print("  /ox chat - apply the amber color to chat windows again")
 		print("  /ox chat toggle | hide | show - hide or show the chat (for a macro or keybind)")
 		print("  /ox chat setup - rebuild the Guild / Group / Whispers tabs")
 		print("  /ox unlock | lock - move things around (grid snap; Shift: free; right-click a handle: reset it)")
 		print("  /ox reset - put everything back where it started")
-		print("  /ox toggle minimap|tooltip|chat|unitframes|actionbars|tracker|meter|character|xpbar|buffs|poisons|levelup|castbar|cooldowns|raidframes|nameplates|gather|skins - turn a part off or on")
+		print("  /ox toggle minimap|tooltip|chat|unitframes|actionbars|tracker|meter|character|xpbar|buffs|poisons|levelup|castbar|cooldowns|raidframes|nameplates|gather|combattext|skins - turn a part off or on")
 	end
 	if A.RefreshMinimap then A.RefreshMinimap() end
 end

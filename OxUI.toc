@@ -25,6 +25,7 @@ XPBar.lua
 Buffs.lua
 LevelUp.lua
 CastBar.lua
+CombatText.lua
 Cooldowns.lua
 Poisons.lua
 Skins.lua

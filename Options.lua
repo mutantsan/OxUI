@@ -395,15 +395,72 @@ local GROUPS = {
 			function(v) A.db.np.cast = v; npRefresh() end },
 		{ "note", "Enemy plates: health in the reaction color (class color for players, grey when tapped by someone else), level in its difficulty color, cast bar, your own debuffs with timers and the raid marker. The frame turns amber on your target and red when a mob is after you; other plates fade a little while you have a target.\n\nFriendly plates stay Blizzard's. If Plater (or another nameplate addon) is loaded, OxUI leaves the plates to it: disable Plater to use these.\n\nShow enemy plates with Blizzard's key (V by default)." },
 	} },
-	{ name = "Herbs and ores", part = "gather", label = "Highlight herbs and ores", items = {
+	{ name = "Combat text", part = "combattext", label = "Scrolling combat text", items = {
+		{ "check", "Incoming (left of you)", function() return A.db.ct and A.db.ct.incoming end,
+			function(v) A.db.ct.incoming = v; markReload() end,
+			"Damage you take, colored by school, heals and what you dodged, parried or resisted. Replaces Blizzard's text over your character. Takes effect after reloading the UI." },
+		{ "check", "    Heals", function() return A.db.ct and A.db.ct.heals end,
+			function(v) A.db.ct.heals = v end },
+		{ "check", "    Power gains", function() return A.db.ct and A.db.ct.power end,
+			function(v) A.db.ct.power = v end, "Mana, rage or energy given by spells and potions (not regeneration)." },
+		{ "check", "    Your pet", function() return A.db.ct and A.db.ct.pet end,
+			function(v) A.db.ct.pet = v end, "What your pet takes, smaller and dimmer." },
+		{ "check", "Outgoing (right of you)", function() return A.db.ct and A.db.ct.outgoing end,
+			function(v) A.db.ct.outgoing = v; markReload() end,
+			"Hits on your target. This client has no combat log, so in a group it also shows other people's hits on the same target (Blizzard's numbers over enemies show only yours). Takes effect after reloading the UI." },
+		{ "check", "Notices (above you)", function() return A.db.ct and A.db.ct.notices end,
+			function(v) A.db.ct.notices = v; markReload() end,
+			"Entering and leaving combat, low health and mana. Takes effect after reloading the UI." },
+		{ "check", "    Reactive strikes", function() return A.db.ct and A.db.ct.reactive end,
+			function(v) A.db.ct.reactive = v end,
+			"Riposte, Overpower, Revenge, Execute, Counterattack, Mongoose Bite, Hammer of Wrath: announced when they light up." },
+		{ "check", "Icons on incoming numbers", function() return A.db.ct and A.db.ct.iconsIn end,
+			function(v) A.db.ct.iconsIn = v end,
+			"Damage shows its school's icon (fire, frost, a blade for physical...); your own heals and potions show the spell's icon." },
+		{ "check", "Icons on outgoing numbers", function() return A.db.ct and A.db.ct.iconsOut end,
+			function(v) A.db.ct.iconsOut = v end,
+			"The spell you just cast, or a generic melee icon for a white hit. Worked out from timing (no combat log here), so now and then a hit can get the wrong icon." },
+		{ "slider", "Text size", 12, 36, 1, function() return A.db.ct and A.db.ct.size or 20 end,
+			function(v) A.db.ct.size = v end },
+		{ "heading", "Blizzard's combat text" },
+		{ "check", "Hide Blizzard's combat text", function() return A.db.ct and A.db.ct.hideBlizzard end,
+			function(v) if A.CTHideBlizzard then A.CTHideBlizzard(v) end end,
+			"Switches off Blizzard's scrolling text over your character and its damage and heal numbers over what you hit, so only OxUI's lanes show. Off: Blizzard's come back as they were." },
+		{ "check", "OxUI's lettering for Blizzard's numbers", function() return A.db.ct and A.db.ct.worldFont end,
+			function(v) A.db.ct.worldFont = v end,
+			"When Blizzard's numbers are shown. The game reads this font when the world loads: log out and back in to see the change." },
+		{ "button", "Preview", function() if A.PreviewCombatText then A.PreviewCombatText() end end },
+		{ "button", "Move frames", toggleMove, true },
+		{ "note", "Text rises and fades in three lanes around your character; drag them with Move frames." },
+	} },
+	{ name = "Highlighter", part = "gather", label = "Highlight herbs and ores", items = {
 		{ "slider", "Reach", 5, 15, 1, function() return A.db.gatherRange or 15 end,
 			function(v) A.db.gatherRange = v; if A.SetGatherRange then A.SetGatherRange(v) end end,
 			function(v) return v .. " yd" end },
+		{ "slider", "Icon size", 100, 250, 10, function() return A.db.gatherSize or 100 end,
+			function(v) A.db.gatherSize = v end, function(v) return v .. "%" end },
 		{ "note", "The herb or ore node in front of you gets a pulsing glow with the profession's icon: green for herbs, copper for ores.\n\nIt rides on Blizzard's soft interact, which picks the object you face within this reach (15 yards at most), so it marks that one node, not every node in sight. Switching this on turns on Blizzard's soft interact for objects and its object nameplate." },
 	} },
-	{ name = "Other addons", part = "skins", label = "Restyle other addons", items = {
-		{ "note", "Other addons' windows in the OxUI look and your style's colors and fonts. Their own files aren't touched; switch this off (and reload) to see them as they ship.\n\nSkinned now: Pointy, Baganator (on its \"Blizzard\" skin; pick that one in Baganator\'s settings)." },
-	} },
+	{ name = "Integrations", part = "skins", label = "Restyle other addons", items = function()
+		local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
+		local items = {
+			{ "note", "Other addons' windows in the OxUI look and your style's colors and fonts. Their own files aren't touched; untick one (and reload) to see it as it ships." },
+			{ "heading", "Addons" },
+		}
+		for _, sk in ipairs(A.SkinList and A.SkinList() or {}) do
+			local name = sk.name
+			local label = loaded(name) and name or (name .. "  |cff888888(not loaded)|r")
+			items[#items + 1] = { "check", label,
+				function() return not (A.db.skinsOff and A.db.skinsOff[name]) end,
+				function(v)
+					A.db.skinsOff = A.db.skinsOff or {}
+					A.db.skinsOff[name] = (not v) or nil
+					markReload()
+				end,
+				(sk.note and (sk.note .. " ") or "") .. "Takes effect after reloading the UI." }
+		end
+		return items
+	end },
 	{ name = "Minimap", part = "minimap", items = {
 		{ "check", "24-hour clock", function() return A.db.clock24 end,
 			function(v) A.db.clock24 = v; if A.RefreshMinimap then A.RefreshMinimap() end end },
@@ -436,6 +493,12 @@ local GROUPS = {
 	} },
 }
 
+-- the sidebar in alphabetical order, General kept on top as the landing page
+table.sort(GROUPS, function(a, b)
+	if a.name == "General" or b.name == "General" then return a.name == "General" and b.name ~= "General" end
+	return a.name:lower() < b.name:lower()
+end)
+
 ---------------------------------------------------------------------------
 -- Window
 ---------------------------------------------------------------------------
@@ -448,7 +511,7 @@ local function selectGroup(i)
 		tabs[j].bar:SetShown(i == j)
 		tabs[j].text:SetTextColor(unpack(i == j and { 1, 0.86, 0.5 } or { 0.85, 0.82, 0.74 }))
 	end
-	A.char.optionsGroup = i
+	A.char.optionsGroup = GROUPS[i] and GROUPS[i].name
 end
 
 local function buildPage(parent, g)
@@ -619,7 +682,12 @@ local function build()
 		end
 		reloadBtn.glow:SetShown(pending)
 	end)
-	selectGroup(math.min(A.char.optionsGroup or 1, #GROUPS))
+	-- the last page open, remembered by name (the order can change)
+	local open = 1
+	for i, g in ipairs(GROUPS) do
+		if g.name == A.char.optionsGroup then open = i end
+	end
+	selectGroup(open)
 	win:Hide()
 end
 

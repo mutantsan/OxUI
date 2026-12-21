@@ -37,6 +37,7 @@ local function glowFor(plate)
 	if plate.oxGlow then return plate.oxGlow end
 	local g = CreateFrame("Frame", nil, plate)
 	g:SetSize(30, 30)
+	g:SetScale((A.db.gatherSize or 100) / 100)
 	g:SetPoint("BOTTOM", plate, "CENTER", 0, 4)
 	g:SetFrameLevel(plate:GetFrameLevel() + 30)
 
@@ -75,6 +76,22 @@ local function glowFor(plate)
 	return g
 end
 
+-- Blizzard's own soft-target icon (the bare pickaxe / herb above the node):
+-- ours replaces it on herbs and ores; other objects keep theirs. It lives on
+-- the plate's unit frame; if this client draws it elsewhere, the icon CVar
+-- for game objects is switched off instead.
+local iconCVarOff = false
+local function blizzIcon(plate, show)
+	local uf = plate.UnitFrame
+	local st = uf and (uf.SoftTargetFrame or uf.softTargetFrame)
+	if st then
+		pcall(st.SetAlpha, st, show and 1 or 0)
+	elseif not show and not iconCVarOff and C_CVar and C_CVar.SetCVar then
+		iconCVarOff = true
+		pcall(C_CVar.SetCVar, "SoftTargetIconGameObject", "0")
+	end
+end
+
 local function markNode(unit)
 	local plate = C_NamePlate.GetNamePlateForUnit(unit)
 	if not plate or (plate.IsForbidden and plate:IsForbidden()) then return end
@@ -82,9 +99,12 @@ local function markNode(unit)
 	local kind = ok and nodeKind(name)
 	if not kind then
 		if plate.oxGlow then plate.oxGlow:Hide() end
+		blizzIcon(plate, true)
 		return
 	end
+	blizzIcon(plate, false)
 	local g, k = glowFor(plate), KIND[kind]
+	g:SetScale((A.db.gatherSize or 100) / 100)
 	g.icon:SetTexture(k.icon)
 	g.glow:SetVertexColor(k.r, k.g, k.b)
 	g.edge:SetBackdropBorderColor(k.r, k.g, k.b, 1)
@@ -96,6 +116,7 @@ local function unmark(unit)
 	local plate = C_NamePlate.GetNamePlateForUnit(unit)
 	if plate and plate.oxGlow then
 		plate.oxGlow.pulse:Stop(); plate.oxGlow.bob:Stop(); plate.oxGlow:Hide()
+		blizzIcon(plate, true)   -- plates are reused for other units
 	end
 end
 

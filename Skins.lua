@@ -6,9 +6,18 @@
 
 local _, A = ...
 
-local skins = {}
--- A.RegisterSkin("AddonName", function() ... end): runs once the addon is loaded.
-function A.RegisterSkin(addon, fn) skins[addon] = fn end
+local skins, notes = {}, {}
+-- A.RegisterSkin("AddonName", function() ... end, "note"): runs once the addon
+-- is loaded, unless switched off on the Integrations page (A.db.skinsOff).
+function A.RegisterSkin(addon, fn, note) skins[addon], notes[addon] = fn, note end
+
+-- for the Integrations page: { name, note } sorted by name
+function A.SkinList()
+	local t = {}
+	for name in pairs(skins) do t[#t + 1] = { name = name, note = notes[name] } end
+	table.sort(t, function(a, b) return a.name:lower() < b.name:lower() end)
+	return t
+end
 
 ---------------------------------------------------------------------------
 -- Pieces
@@ -280,7 +289,7 @@ A.RegisterSkin("Pointy", function()
 	end
 	if Pointy_Toggle then hooksecurefunc("Pointy_Toggle", skin) end
 	skin()   -- already open (e.g. after a reload with it shown)
-end)
+end, "The mob list window.")
 
 ---------------------------------------------------------------------------
 -- Baganator: through its skin API. Every piece it makes (windows, buttons,
@@ -495,7 +504,7 @@ A.RegisterSkin("Baganator", function()
 	api.RegisterListener(apply)
 	-- pieces Baganator made before we got here
 	for _, details in ipairs(api.GetAllFrames and api.GetAllFrames() or {}) do apply(details) end
-end)
+end, "Its bags and bank, on Baganator's \"Blizzard\" skin (pick that one in Baganator's settings).")
 
 ---------------------------------------------------------------------------
 A.Module("skins", function()
@@ -503,6 +512,7 @@ A.Module("skins", function()
 	local done = {}
 	local function try(name)
 		if done[name] or not skins[name] then return end
+		if A.db.skinsOff and A.db.skinsOff[name] then return end
 		if not loaded(name) then return end
 		done[name] = true
 		local ok, err = pcall(skins[name])
