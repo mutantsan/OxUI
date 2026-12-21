@@ -395,6 +395,12 @@ local GROUPS = {
 			function(v) A.db.np.cast = v; npRefresh() end },
 		{ "note", "Enemy plates: health in the reaction color (class color for players, grey when tapped by someone else), level in its difficulty color, cast bar, your own debuffs with timers and the raid marker. The frame turns amber on your target and red when a mob is after you; other plates fade a little while you have a target.\n\nFriendly plates stay Blizzard's. If Plater (or another nameplate addon) is loaded, OxUI leaves the plates to it: disable Plater to use these.\n\nShow enemy plates with Blizzard's key (V by default)." },
 	} },
+	{ name = "Herbs and ores", part = "gather", label = "Highlight herbs and ores", items = {
+		{ "slider", "Reach", 5, 15, 1, function() return A.db.gatherRange or 15 end,
+			function(v) A.db.gatherRange = v; if A.SetGatherRange then A.SetGatherRange(v) end end,
+			function(v) return v .. " yd" end },
+		{ "note", "The herb or ore node in front of you gets a pulsing glow with the profession's icon: green for herbs, copper for ores.\n\nIt rides on Blizzard's soft interact, which picks the object you face within this reach (15 yards at most), so it marks that one node, not every node in sight. Switching this on turns on Blizzard's soft interact for objects and its object nameplate." },
+	} },
 	{ name = "Other addons", part = "skins", label = "Restyle other addons", items = {
 		{ "note", "Other addons' windows in the OxUI look and your style's colors and fonts. Their own files aren't touched; switch this off (and reload) to see them as they ship.\n\nSkinned now: Pointy, Baganator (on its \"Blizzard\" skin; pick that one in Baganator\'s settings)." },
 	} },

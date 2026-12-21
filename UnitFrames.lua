@@ -429,11 +429,46 @@ local function updatePower(f)
 		local ok, z = pcall(function() return max == 0 end)
 		none = ok and z
 	end
+	-- learn it per mob: out of combat the numbers are readable, in combat they
+	-- often aren't; what a mob had before still holds then
+	if not flag(UnitIsPlayer, u) then
+		local name = flag(UnitName, u)
+		local known = A.db.noPower or {}
+		A.db.noPower = known
+		if name then
+			if readable(max) then
+				known[name] = (max == 0) or nil
+			elseif known[name] then
+				none = true
+			end
+		end
+	end
+	if not none and not flag(UnitIsPlayer, u) then
+		-- NPC class says it: warriors and rogues (beasts count as warriors) never
+		-- have mana on this world, even when the numbers are hidden
+		local _, class = UnitClass(u)
+		if readable(class) and (class == "WARRIOR" or class == "ROGUE") then none = true end
+		-- and mobs never fill rage or energy here (this client reports beasts as rage)
+		local _, token = UnitPowerType(u)
+		if readable(token) and (token == "RAGE" or token == "ENERGY") then none = true end
+	end
 	if not none and not flag(UnitIsPlayer, u) then
 		-- NPCs without mana (most beasts and melee mobs) report power type mana with max 0;
 		-- when the numbers are hidden, a 0% bar that never moves is the giveaway
 		local ok, p = pcall(UnitPowerPercent or function() return nil end, u, nil, false)
 		none = ok and readable(p) and p == 0 and select(2, UnitPowerType(u)) == "MANA"
+	end
+	-- no power at all: drop the bar, the health bar takes its room
+	if f.key ~= "player" and f.opts.hpH then
+		if none and not f.powHidden then
+			f.powHidden = true
+			f.pow:Hide()
+			f.hp:SetHeight(f.opts.hpH + f.opts.powH + 1)
+		elseif not none and f.powHidden then
+			f.powHidden = false
+			f.hp:SetHeight(f.opts.hpH)
+			f.pow:Show()
+		end
 	end
 	if none then
 		f.pow.left:SetText("")
@@ -935,13 +970,14 @@ local function buildAuras(f)
 	local function update()
 		local unit = f.unit
 		local hostile = flag(UnitCanAttack, "player", unit)
-		local filter = (hostile == false) and "HELPFUL" or "HARMFUL|PLAYER"
+		local filter = (hostile == false) and "HELPFUL" or "HARMFUL"   -- yours picked below (A.MyDebuff)
 		local shown = 0
 		if UnitExists(unit) and C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
 			for i = 1, 40 do
 				if shown >= MAX_AURAS then break end
 				local ok, data = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filter)
 				if not ok or not data then break end
+				if filter == "HELPFUL" or A.MyDebuff(data) then
 				shown = shown + 1
 				local b = row.buttons[shown]
 				pcall(b.icon.SetTexture, b.icon, data.icon)
@@ -949,7 +985,13 @@ local function buildAuras(f)
 				if not pcall(function()
 					b.count:SetText(data.applications > 1 and data.applications or "")
 				end) then b.count:SetText("") end
-				if not pcall(function()
+				-- timer: exact when readable, else a duration object (in combat)
+				local timed = false
+				if C_UnitAuras.GetAuraDuration and data.auraInstanceID and b.cd.SetCooldownFromDurationObject then
+					local okD, dur = pcall(C_UnitAuras.GetAuraDuration, unit, data.auraInstanceID)
+					if okD and dur then timed = pcall(b.cd.SetCooldownFromDurationObject, b.cd, dur, true) end
+				end
+				if not timed and not pcall(function()
 					if data.duration > 0 then
 						b.cd:SetCooldown(data.expirationTime - data.duration, data.duration)
 					else
@@ -957,6 +999,7 @@ local function buildAuras(f)
 					end
 				end) then b.cd:Clear() end
 				b:Show()
+				end
 			end
 		end
 		for i = shown + 1, MAX_AURAS do row.buttons[i]:Hide() end

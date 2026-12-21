@@ -203,11 +203,12 @@ local defaults = {
 	modules = { minimap = true, tooltip = true, chat = true, unitframes = true, actionbars = true,
 	            tracker = true, meter = true, character = true,
 	            xpbar = true, buffs = true, poisons = true, levelup = true, castbar = true, cooldowns = true,
-	            skins = true, raidframes = true, nameplates = true },
+	            skins = true, raidframes = true, nameplates = true, gather = true },
 	hidden = {},        -- frames hidden with /ox hide, by name,
 	hide = { daynight = true },   -- Hide anything page (A.HIDEABLE keys)
 	np = { width = 124, height = 10, nameSize = 10, healthText = "percent", level = true,
-	       classColors = true, cast = true, auras = 5, fade = 70, targetScale = 110 },   -- nameplates
+	       classColors = true, cast = true, auras = 5, fade = 70, targetScale = 110 },
+	gatherRange = 15,   -- herb and ore highlight reach, yards   -- nameplates
 	dayNightPaths = {}, -- the day/night disc, wherever this client keeps it
 	pos = {},           -- saved positions of movable frames
 }
@@ -531,6 +532,21 @@ A.HIDEABLE = {
 	{ key = "combaticon", label = "Combat icon on your portrait", flag = true },
 	{ key = "pvpicon", label = "PvP badge on your portrait", flag = true },
 }
+
+-- A debuff of yours (or your pet's)? Read through "HARMFUL", not "HARMFUL|PLAYER":
+-- this server often doesn't say who cast a debuff, and the PLAYER filter then
+-- drops yours too. Unknown caster counts as yours.
+local MINE = { player = true, pet = true, vehicle = true }
+function A.MyDebuff(d)
+	if not d then return false end
+	local ok, mine = pcall(function()
+		if d.isFromPlayerOrPlayerPet then return true end
+		local src = d.sourceUnit
+		if src == nil then return true end
+		return MINE[src] == true
+	end)
+	return not ok or mine   -- unreadable: show it
+end
 
 function A.Hidden(key) return A.db and A.db.hide and A.db.hide[key] == true end
 
@@ -1016,6 +1032,33 @@ SlashCmdList.OXUI = function(msg)
 	elseif cmd == "hide" then
 		A.HideUnderMouse()
 		return
+	elseif cmd == "probe" then
+		-- what this client lets addons read about the target (for Claude)
+		local u = "target"
+		if not UnitExists(u) then A.Print("target something first") return end
+		local function show(label, fn, ...)
+			local ok, a, b = pcall(fn, ...)
+			local v = b ~= nil and b or a
+			local txt
+			if not ok then txt = "error"
+			elseif v == nil then txt = "nil"
+			elseif issecretvalue and issecretvalue(v) then txt = "hidden"
+			else txt = tostring(v) end
+			print("  " .. label .. ": " .. txt)
+		end
+		A.Print("probe of your target:")
+		show("name", UnitName, u)
+		show("class", UnitClass, u)
+		show("creature type", UnitCreatureType, u)
+		show("classification", UnitClassification, u)
+		show("power type", UnitPowerType, u)
+		show("power max", UnitPowerMax, u)
+		show("power", UnitPower, u)
+		show("health max", UnitHealthMax, u)
+		show("level", UnitLevel, u)
+		show("can attack", UnitCanAttack, "player", u)
+		show("in combat", InCombatLockdown)
+		return
 	elseif cmd == "what" then
 		A.WhatUnderMouse()
 		return
@@ -1062,7 +1105,7 @@ SlashCmdList.OXUI = function(msg)
 		print("  /ox chat setup - rebuild the Guild / Group / Whispers tabs")
 		print("  /ox unlock | lock - move things around (grid snap; Shift: free; right-click a handle: reset it)")
 		print("  /ox reset - put everything back where it started")
-		print("  /ox toggle minimap|tooltip|chat|unitframes|actionbars|tracker|meter|character|xpbar|buffs|poisons|levelup|castbar|cooldowns|raidframes|nameplates|skins - turn a part off or on")
+		print("  /ox toggle minimap|tooltip|chat|unitframes|actionbars|tracker|meter|character|xpbar|buffs|poisons|levelup|castbar|cooldowns|raidframes|nameplates|gather|skins - turn a part off or on")
 	end
 	if A.RefreshMinimap then A.RefreshMinimap() end
 end

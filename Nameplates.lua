@@ -282,8 +282,9 @@ local function updateAuras(f)
 	local u, n = f.unit, 0
 	if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
 		for i = 1, 40 do
-			local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, u, i, "HARMFUL|PLAYER")
+			local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, u, i, "HARMFUL")
 			if not ok or not d then break end
+			if A.MyDebuff(d) then
 			n = n + 1
 			if n > math.min(S().auras, MAX_AURAS) then n = n - 1 break end
 			local a = f.auras[n]
@@ -306,6 +307,7 @@ local function updateAuras(f)
 			end)
 			if not okC then a.count:SetText("") end
 			a:Show()
+			end
 		end
 	end
 	for i = n + 1, MAX_AURAS do f.auras[i]:Hide() end

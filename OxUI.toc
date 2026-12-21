@@ -16,6 +16,7 @@ Chat.lua
 UnitFrames.lua
 Raid.lua
 Nameplates.lua
+Gather.lua
 ActionBars.lua
 Tracker.lua
 Meter.lua
