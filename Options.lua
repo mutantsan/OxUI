@@ -279,11 +279,9 @@ local function refreshBars() if A.RefreshActionButtons then A.RefreshActionButto
 local GROUPS = {
 	{ name = "General", items = {
 		{ "button", "Show hidden frames", function() wipe(A.db.hidden); markReload() end },
-		{ "note", "To hide anything for good: hover it and type /ox hide. Show hidden frames brings them all back after a reload." },
 	} },
 	{ name = "Hide anything", items = function()   -- built when the window opens (needs saved settings)
 		local items = {
-			{ "note", "Tick what you never want to see. Ticking hides it right away; bringing something back takes a reload." },
 		}
 		for _, e in ipairs(A.HIDEABLE or {}) do
 			if e.section then
@@ -314,7 +312,7 @@ local GROUPS = {
 				function(v) A.db.hidden[path] = v or nil; markReload() end,
 				"Untick to bring it back (after a reload)." }
 		end
-		if not any then items[#items + 1] = { "note", "Nothing yet. Hover something and type /ox hide; it shows up here next time this window is built (after a reload)." } end
+		if not any then items[#items + 1] = { "note", "Nothing hidden with /ox hide yet." } end
 		return items
 	end },
 	{ name = "Style", items = {
@@ -323,7 +321,6 @@ local GROUPS = {
 			for _, st in ipairs(A.STYLES) do o[#o + 1] = { st.key, st.name } end
 			return o
 		end, function() return A.Style() end, function(v) A.db.style = v; markReload() end },
-		{ "note", "Forged iron: dark iron frames, aged paper, charcoal panels.\nGold: the same with thin gold frames.\nTokyo Night, Nord, One Dark Pro, Black'n'White: flat themes with 1px borders, solid panels and a mono font.\n\nTakes effect after reloading the UI. New art needs one full game restart the first time." },
 	} },
 	{ name = "Action bars", part = "actionbars", items = {
 		{ "slider", "Size (Edit Mode icon size)", 50, 200, 10, function() return math.floor((A.db.barScale or 0.7) * 10 + 0.5) * 10 end,
@@ -341,12 +338,10 @@ local GROUPS = {
 		{ "button", "Line up bars", function()
 			if A.SetBarSize then A.SetBarSize(math.floor((A.db.barScale or 0.7) * 100 + 0.5)) end
 		end },
-		{ "note", "Size is Edit Mode's Icon Size for every action bar, saved in your Edit Mode layout (a custom one: Blizzard's presets can't be changed). The bars along the bottom shrink together around their bottom-center, so your arrangement keeps its shape. Moved bars in Edit Mode? Line up bars takes the new arrangement as the shape." },
 	} },
 	{ name = "Cast bar", part = "castbar", items = {
 		{ "button", "Move frames", toggleMove, true },
 		{ "button", "Reset positions", resetPositions },
-		{ "note", "Sits just above the action bars until you drag it somewhere; Reset puts it back there." },
 	} },
 	{ name = "Cooldowns", part = "cooldowns", label = "Class panel", items = {
 		{ "check", "Faded out of combat", function() return A.db.cdFadeOOC ~= false end,
@@ -356,7 +351,6 @@ local GROUPS = {
 			"Stance or aura, blessings and self-buffs (armor, Fortitude, aspects...) glow when they're missing; seal, Battle Shout and weapon imbue pulse red in combat." },
 		{ "button", "Move frames", toggleMove, true },
 		{ "button", "Reset positions", resetPositions },
-		{ "note", "One panel above the action bars, for every class: stance and self-buffs on top, then your key timer (seal, Slice and Dice, Battle Shout, weapon imbue) with the attack timer under it, your important cooldowns and the cast bar. The attack timer is Auto Shot or wand when shooting, your melee swing when auto-attacking, otherwise the five-second rule after spending mana. Classes without a key timer get the attack timer as the big bar. The swing reads your hits on the target (no combat log on this client), so in groups it can now and then be reset by someone else's melee." },
 	} },
 	{ name = "Unit frames", part = "unitframes", items = {
 		{ "check", "Blood health bars", function() return A.db.bloodHealth ~= false end,
@@ -393,7 +387,6 @@ local GROUPS = {
 			function(v) A.db.np.classColors = v; npRefresh() end },
 		{ "check", "Cast bar", function() return A.db.np.cast end,
 			function(v) A.db.np.cast = v; npRefresh() end },
-		{ "note", "Enemy plates: health in the reaction color (class color for players, grey when tapped by someone else), level in its difficulty color, cast bar, your own debuffs with timers and the raid marker. The frame turns amber on your target and red when a mob is after you; other plates fade a little while you have a target.\n\nFriendly plates stay Blizzard's. If Plater (or another nameplate addon) is loaded, OxUI leaves the plates to it: disable Plater to use these.\n\nShow enemy plates with Blizzard's key (V by default)." },
 	} },
 	{ name = "Combat text", part = "combattext", label = "Scrolling combat text", items = {
 		{ "check", "Incoming (left of you)", function() return A.db.ct and A.db.ct.incoming end,
@@ -431,7 +424,6 @@ local GROUPS = {
 			"When Blizzard's numbers are shown. The game reads this font when the world loads: log out and back in to see the change." },
 		{ "button", "Preview", function() if A.PreviewCombatText then A.PreviewCombatText() end end },
 		{ "button", "Move frames", toggleMove, true },
-		{ "note", "Text rises and fades in three lanes around your character; drag them with Move frames." },
 	} },
 	{ name = "Highlighter", part = "gather", label = "Highlight herbs and ores", items = {
 		{ "slider", "Reach", 5, 15, 1, function() return A.db.gatherRange or 15 end,
@@ -439,12 +431,10 @@ local GROUPS = {
 			function(v) return v .. " yd" end },
 		{ "slider", "Icon size", 100, 250, 10, function() return A.db.gatherSize or 100 end,
 			function(v) A.db.gatherSize = v end, function(v) return v .. "%" end },
-		{ "note", "The herb or ore node in front of you gets a pulsing glow with the profession's icon: green for herbs, copper for ores.\n\nIt rides on Blizzard's soft interact, which picks the object you face within this reach (15 yards at most), so it marks that one node, not every node in sight. Switching this on turns on Blizzard's soft interact for objects and its object nameplate." },
 	} },
 	{ name = "Integrations", part = "skins", label = "Restyle other addons", items = function()
 		local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
 		local items = {
-			{ "note", "Other addons' windows in the OxUI look and your style's colors and fonts. Their own files aren't touched; untick one (and reload) to see it as it ships." },
 			{ "heading", "Addons" },
 		}
 		for _, sk in ipairs(A.SkinList and A.SkinList() or {}) do
