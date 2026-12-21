@@ -603,52 +603,86 @@ local function buildCombo(f)
 end
 
 -- Campfire: warm firelight on the portrait while you rest by a fire ("Campfire
--- Nearby", or Cozy Fire). A glow rising from the bottom edge that flickers,
--- and the buff's icon in the corner.
+-- Nearby", or Cozy Fire): orange firelight rising from the bottom edge, a hot
+-- ember rim, sparks drifting up, all flickering; the buff's icon in the corner.
 local CAMPFIRE = { "^Campfire Nearby$", "^Cozy Fire$" }
 
 local function buildCampfire(f)
 	local p = f.portrait
 	if not p then return end
-	local glow = f:CreateTexture(nil, "OVERLAY", nil, 1)
-	glow:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT")
-	glow:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT")
-	glow:SetHeight(p:GetHeight() * 0.85)
-	glow:SetTexture(A.WHITE)
-	glow:SetBlendMode("ADD")
-	if glow.SetGradient and CreateColor then
-		glow:SetGradient("VERTICAL", CreateColor(1, 0.42, 0.08, 0.65), CreateColor(1, 0.65, 0.2, 0))
-	else
-		glow:SetVertexColor(1, 0.5, 0.15, 0.35)
-	end
-	-- a second, warmer wash over the whole face
-	local wash = f:CreateTexture(nil, "OVERLAY", nil, 0)
-	wash:SetAllPoints(p)
-	wash:SetColorTexture(1, 0.55, 0.2, 0.14)
-	wash:SetBlendMode("ADD")
+	local H = p:GetHeight()
+	-- one holder so the whole fire flickers together
+	local fire = CreateFrame("Frame", nil, f)
+	fire:SetAllPoints(p)
+	fire:SetFrameLevel(f:GetFrameLevel() + 4)
+	fire:SetClipsChildren(true)
 
-	-- flicker: uneven steps, so it never looks like a plain pulse
-	local fl = glow:CreateAnimationGroup()
+	-- firelight from below: plain color bands, deep orange at the bottom fading out
+	local BANDS = 10
+	for i = 1, BANDS do
+		local t = fire:CreateTexture(nil, "OVERLAY")
+		local frac = (i - 1) / BANDS
+		t:SetPoint("BOTTOMLEFT", fire, "BOTTOMLEFT", 0, H * 0.6 * frac)
+		t:SetPoint("BOTTOMRIGHT", fire, "BOTTOMRIGHT", 0, H * 0.6 * frac)
+		t:SetHeight(H * 0.6 / BANDS + 1)
+		local k = 1 - frac
+		t:SetColorTexture(1, 0.28 + 0.35 * frac, 0.04, 0.5 * k * k)
+	end
+	-- ember edge: thin hot lines along the sides and bottom
+	local function line(p1, p2, w, h)
+		local t = fire:CreateTexture(nil, "OVERLAY", nil, 1)
+		t:SetPoint(p1); t:SetPoint(p2)
+		if w then t:SetWidth(w) end
+		if h then t:SetHeight(h) end
+		t:SetColorTexture(1, 0.45, 0.1, 0.7)
+		return t
+	end
+	line("BOTTOMLEFT", "BOTTOMRIGHT", nil, 2)
+	local l = line("BOTTOMLEFT", "LEFT", 1); l:SetPoint("TOPLEFT", fire, "LEFT", 0, -H * 0.1)
+	local r = line("BOTTOMRIGHT", "RIGHT", 1); r:SetPoint("TOPRIGHT", fire, "RIGHT", 0, -H * 0.1)
+
+	-- flicker: uneven steps, so it never reads as a plain pulse
+	local fl = fire:CreateAnimationGroup()
 	fl:SetLooping("REPEAT")
-	local steps = { { 1, 0.62, 0.18 }, { 0.62, 0.9, 0.12 }, { 0.9, 0.7, 0.22 }, { 0.7, 1, 0.16 }, { 1, 0.8, 0.1 }, { 0.8, 1, 0.2 } }
+	local steps = { { 1, 0.7, 0.18 }, { 0.7, 0.95, 0.12 }, { 0.95, 0.78, 0.22 }, { 0.78, 1, 0.16 }, { 1, 0.85, 0.1 }, { 0.85, 1, 0.2 } }
 	for i, st in ipairs(steps) do
-		local a = fl:CreateAnimation("Alpha")
-		a:SetFromAlpha(st[1]); a:SetToAlpha(st[2]); a:SetDuration(st[3]); a:SetOrder(i)
+		local an = fl:CreateAnimation("Alpha")
+		an:SetFromAlpha(st[1]); an:SetToAlpha(st[2]); an:SetDuration(st[3]); an:SetOrder(i)
 	end
 
-	local icon = f:CreateTexture(nil, "OVERLAY", nil, 2)
+	-- sparks: tiny embers drifting up and fading, each on its own rhythm
+	local sparks = {}
+	local SPARK = { { 0.25, 1.6, 0 }, { 0.6, 2.1, 0.7 }, { 0.8, 1.8, 1.3 }, { 0.4, 2.4, 0.4 }, { 0.15, 2.0, 1.6 } }
+	for _, sp in ipairs(SPARK) do
+		local e = fire:CreateTexture(nil, "OVERLAY", nil, 2)
+		e:SetSize(2, 2)
+		e:SetColorTexture(1, 0.75, 0.3, 1)
+		e:SetPoint("BOTTOM", fire, "BOTTOMLEFT", p:GetWidth() * sp[1], 2)
+		local g = e:CreateAnimationGroup()
+		g:SetLooping("REPEAT")
+		local up = g:CreateAnimation("Translation")
+		up:SetOffset(math.random(-4, 4), H * 0.7)
+		up:SetDuration(sp[2]); up:SetStartDelay(sp[3])
+		local fade = g:CreateAnimation("Alpha")
+		fade:SetFromAlpha(1); fade:SetToAlpha(0)
+		fade:SetDuration(sp[2]); fade:SetStartDelay(sp[3])
+		sparks[#sparks + 1] = g
+	end
+
+	local icon = fire:CreateTexture(nil, "OVERLAY", nil, 3)   -- above the firelight
 	icon:SetSize(14, 14)
 	icon:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 2, 2)
 	icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
-	local parts = { glow, wash, icon }
 	local function show(on, tex)
-		for _, t in ipairs(parts) do t:SetShown(on) end
+		fire:SetShown(on); icon:SetShown(on)
 		if on then
 			if tex then icon:SetTexture(tex) end
 			if not fl:IsPlaying() then fl:Play() end
+			for _, g in ipairs(sparks) do if not g:IsPlaying() then g:Play() end end
 		else
 			fl:Stop()
+			for _, g in ipairs(sparks) do g:Stop() end
 		end
 	end
 	show(false)

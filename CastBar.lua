@@ -132,13 +132,67 @@ local function castLabel(n)
 	return ok and label or n
 end
 
+-- Some casts (smelting, many recipes) carry the game's placeholder: the W logo
+-- or the question mark. Show the recipe's item, else the profession's icon.
+local PLACEHOLDER = { [136235] = true, [134400] = true,
+	["interface\\icons\\temp"] = true, ["interface\\icons\\inv_misc_questionmark"] = true }
+local BY_WORD = {   -- last resort, by the first word of the spell
+	Smelt = "Interface\\Icons\\Trade_Mining",
+	Mining = "Interface\\Icons\\Trade_Mining",
+	Disenchant = "Interface\\Icons\\INV_Enchant_Disenchant",
+	Fishing = "Interface\\Icons\\Trade_Fishing",
+	Skinning = "Interface\\Icons\\INV_Misc_Pelt_Wolf_01",
+	Herb = "Interface\\Icons\\Trade_Herbalism",
+}
+
+local function isPlaceholder(tex)
+	if tex == nil then return true end
+	local ok, hit = pcall(function()
+		return PLACEHOLDER[type(tex) == "string" and tex:lower() or tex] == true
+	end)
+	return ok and hit
+end
+
+local function castIcon(tex, n, spellID, tradeSkill)
+	if not isPlaceholder(tex) then return tex end
+	local found
+	pcall(function()
+		local ts = C_TradeSkillUI
+		-- the recipe's own icon (its product)
+		if spellID and ts and ts.GetRecipeInfo then
+			local r = ts.GetRecipeInfo(spellID)
+			if r and r.icon and not isPlaceholder(r.icon) then found = r.icon return end
+		end
+		-- the profession it belongs to
+		if spellID and ts and ts.GetTradeSkillLineForRecipe and GetProfessions then
+			local line = ts.GetTradeSkillLineForRecipe(spellID)
+			for _, idx in ipairs({ GetProfessions() }) do
+				if idx then
+					local _, icon, _, _, _, _, skillLine = GetProfessionInfo(idx)
+					if skillLine and skillLine == line then found = icon return end
+				end
+			end
+		end
+		local word = type(n) == "string" and n:match("^(%a+)")
+		if word and BY_WORD[word] then found = BY_WORD[word] return end
+		if tradeSkill and ts and ts.GetBaseProfessionInfo then
+			local info = ts.GetBaseProfessionInfo()
+			if info and info.professionID and C_TradeSkillUI.GetProfessionInfoByID then
+				local p = C_TradeSkillUI.GetProfessionInfoByID(info.professionID)
+				if p and p.icon then found = p.icon end
+			end
+		end
+	end)
+	return found or tex
+end
+
 local function begin(channel)
-	local n, tex, s, e, castID, _
+	local n, tex, s, e, castID, tradeSkill, spellID, _
 	local ok = pcall(function()
 		if channel then
-			n, _, tex, s, e = UnitChannelInfo("player")
+			n, _, tex, s, e, tradeSkill, _, spellID = UnitChannelInfo("player")
 		else
-			n, _, tex, s, e, _, castID = UnitCastingInfo("player")
+			n, _, tex, s, e, tradeSkill, castID, _, spellID = UnitCastingInfo("player")
 		end
 	end)
 	if not ok or not n then return false end
@@ -151,7 +205,7 @@ local function begin(channel)
 	state.s, state.e, state.channel, state.castID, state.fading = s, e, channel, castID, false
 	if not same then state.label, state.labelCast = castLabel(n), castID or n end
 	pcall(name.SetText, name, state.label)
-	pcall(icon.SetTexture, icon, tex)
+	pcall(icon.SetTexture, icon, castIcon(tex, n, spellID, tradeSkill))
 	color(channel and CHANNEL or CAST)
 	spark:Show()
 	holder:SetAlpha(1)
