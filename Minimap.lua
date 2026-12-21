@@ -1,0 +1,759 @@
+-- OxUI Minimap: square map in a gold frame, parchment zone banner on top,
+-- parchment footer with clock and coordinates. Round art and zoom buttons go.
+--
+--   ╔══════════════════════╗
+--   ║ [+]   Ashenvale   [o]║  <- banner: click for world map
+--   ║──────────────────────║
+--   ║✉                   ◆ ║
+--   ║        (map)         ║  <- mouse wheel zooms
+--   ║                      ║
+--   ║──────────────────────║
+--   ║ 14:05      45.2, 61.8║  <- footer: left calendar, right clock settings
+--   ║ ▣▣▣▣▣▣▣▣▣▣▣▣ ║  <- Blizzard's micro menu, scaled to fit
+--   ╚══════════════════════╝
+
+local _, A = ...
+
+local HEADER_H = 24
+local MARGIN   = 6      -- gap between the gold frame and the top-right screen corner
+local FOOTER_H = 18
+local OUT      = 4      -- how far the gold border sits outside the banner/footer
+
+-- PvP zone colors for the dot before the zone name.
+local PVP_INK = {
+	sanctuary = { 0.45, 0.70, 1.00 },
+	friendly  = { 0.35, 0.95, 0.40 },
+	hostile   = { 1.00, 0.30, 0.25 },
+	contested = { 1.00, 0.62, 0.15 },
+	arena     = { 1.00, 0.30, 0.25 },
+	combat    = { 1.00, 0.30, 0.25 },
+}
+
+-- Square shape for LibDBIcon and anything else that asks.
+function GetMinimapShape() return "SQUARE" end
+
+local header, footer, border, overlay, zoneText, zoneDot, clockText, coordText
+
+local function retireClutter()
+	local cluster = MinimapCluster
+	local list = {
+		-- retail names
+		cluster and cluster.BorderTop, cluster and cluster.ZoneTextButton,
+		MinimapCompassTexture, Minimap.ZoomIn, Minimap.ZoomOut, Minimap.ZoomHitArea,
+		GameTimeFrame, ExpansionLandingPageMinimapButton, TimeManagerClockButton,
+		-- older names, in case this client still has them
+		MinimapBorder, MinimapBorderTop, MinimapZoneTextButton, MiniMapWorldMapButton,
+		MinimapZoomIn, MinimapZoomOut, MinimapToggleButton, MinimapNorthTag,
+	}
+	for i = 1, #list do
+		if list[i] then A.Retire(list[i]) end
+	end
+end
+
+-- Day/night and calendar indicators come in several shapes across client
+-- versions (a moon/sun disc on this one). Anything on the map whose art says
+-- moon, sun, day/night or game time is retired.
+local ART_WORDS = { "moon", "daynight", "gametime", "dayandnight", "calendar" }   -- not "sun": it would match icons like Sunder Armor
+local function artMatches(region)
+	if not (region and region.IsObjectType and region:IsObjectType("Texture")) then return false end
+	local atlas = region.GetAtlas and region:GetAtlas()
+	local tex = region.GetTexture and region:GetTexture()
+	local s = ((type(atlas) == "string" and atlas or "") .. " " .. (type(tex) == "string" and tex or "")):lower()
+	for _, w in ipairs(ART_WORDS) do
+		if s:find(w, 1, true) then return true end
+	end
+	return false
+end
+
+local function retireDayNight()
+	local function scan(frame, depth)
+		if depth > 3 or frame == header or frame == footer or frame == micro or frame == drawer then return end
+		if frame ~= Minimap and frame ~= MinimapCluster and frame:IsObjectType("Button") then
+			local hit = false
+			for _, r in ipairs({ frame:GetRegions() }) do
+				if artMatches(r) then hit = true break end
+			end
+			if not hit and frame.GetNormalTexture then hit = artMatches(frame:GetNormalTexture()) end
+			if hit then A.Retire(frame) return end
+		end
+		for _, child in ipairs({ frame:GetChildren() }) do scan(child, depth + 1) end
+	end
+	if MinimapCluster then scan(MinimapCluster, 0) end
+	scan(Minimap, 0)
+end
+
+-- Move Blizzard's useful minimap buttons onto our frame. Called again whenever
+-- Blizzard lays the cluster out, since it re-anchors them.
+-- The map is pinned to the top-right corner of the screen (Edit Mode would
+-- otherwise leave room for Blizzard's round art that is gone now).
+local pinning
+local function pinMinimap()
+	if pinning or not header then return end
+	pinning = true
+	Minimap:ClearAllPoints()
+	Minimap:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -(OUT + MARGIN), -(HEADER_H + OUT + MARGIN))
+	pinning = false
+end
+
+local function placeButtons()
+	if not header then return end
+	pinMinimap()
+	local cluster = MinimapCluster
+
+	local tracking = (cluster and cluster.Tracking) or MiniMapTracking
+	if tracking then
+		tracking:SetParent(header)
+		tracking:ClearAllPoints()
+		tracking:SetPoint("RIGHT", header, "RIGHT", -3, 0)
+		tracking:SetScale(0.8)
+		tracking:SetFrameLevel(header:GetFrameLevel() + 2)
+		if tracking.Background then tracking.Background:SetAlpha(0) end
+	end
+
+	if A.LayoutDrawer then A.LayoutDrawer() end
+
+	local mail = (cluster and cluster.IndicatorFrame) or MiniMapMailFrame
+	if mail then
+		mail:SetParent(overlay)
+		mail:ClearAllPoints()
+		mail:SetPoint("TOPLEFT", Minimap, "TOPLEFT", 3, -3)
+	end
+
+	local diff = (cluster and cluster.InstanceDifficulty) or MiniMapInstanceDifficulty
+	if diff then
+		diff:SetParent(overlay)
+		diff:ClearAllPoints()
+		diff:SetPoint("TOPRIGHT", Minimap, "TOPRIGHT", -2, -2)
+	end
+end
+
+local function pvpType()
+	if C_PvP and C_PvP.GetZonePVPInfo then return (C_PvP.GetZonePVPInfo()) end
+	if GetZonePVPInfo then return (GetZonePVPInfo()) end
+end
+
+local function updateZone()
+	if not zoneText then return end
+	zoneText:SetText(GetMinimapZoneText() or "")
+	zoneDot:ClearAllPoints()
+	zoneDot:SetPoint("RIGHT", zoneText, "CENTER", -math.min(zoneText:GetStringWidth(), zoneText:GetWidth()) / 2 - 5, 0)
+	-- plain ink reads best; the PvP status shows as a colored dot instead
+	local c = PVP_INK[pvpType() or ""]
+	zoneText:SetTextColor(A.C.ink[1], A.C.ink[2], A.C.ink[3])
+	if c then
+		zoneDot:SetColorTexture(c[1], c[2], c[3], 1)
+		zoneDot:Show()
+	else
+		zoneDot:Hide()
+	end
+end
+
+local function safe(v)
+	return v ~= nil and not (issecretvalue and issecretvalue(v))
+end
+
+local function updateFooter()
+	if not footer or not footer:IsVisible() then return end
+
+	local clock = A.db.clock24 and date("%H:%M") or (date("%I:%M %p"):gsub("^0", ""))
+	local invites = C_Calendar and C_Calendar.GetNumPendingInvites and C_Calendar.GetNumPendingInvites()
+	if safe(invites) and invites > 0 then
+		clock = clock .. "  |cffff6040invite|r"
+	end
+	clockText:SetText(clock)
+
+	local coords = ""
+	if A.db.coords then
+		local map = C_Map.GetBestMapForUnit("player")
+		local pos = map and C_Map.GetPlayerMapPosition(map, "player")
+		if pos then
+			local x, y = pos:GetXY()
+			if safe(x) and safe(y) and (x > 0 or y > 0) then
+				coords = format("%.1f, %.1f", x * 100, y * 100)
+			end
+		end
+	end
+	coordText:SetText(coords)
+end
+
+local function squareMask()
+	Minimap:SetMaskTexture(A.WHITE)
+	for _, m in ipairs({ "SetArchBlobRingScalar", "SetArchBlobRingAlpha",
+	                     "SetQuestBlobRingScalar", "SetQuestBlobRingAlpha",
+	                     "SetTaskBlobRingScalar", "SetTaskBlobRingAlpha" }) do
+		if Minimap[m] then Minimap[m](Minimap, 0) end
+	end
+	if HybridMinimap then
+		if HybridMinimap.CircleMask then HybridMinimap.CircleMask:SetTexture(A.WHITE) end
+		if HybridMinimap.MapCanvas and HybridMinimap.MapCanvas.SetUseMaskTexture then
+			HybridMinimap.MapCanvas:SetUseMaskTexture(false)
+		end
+	end
+end
+
+local function build()
+	local lvl = Minimap:GetFrameLevel()
+
+	-- Banner
+	header = CreateFrame("Button", "OxUIMinimapHeader", Minimap)
+	header:SetPoint("BOTTOMLEFT", Minimap, "TOPLEFT", 0, 0)
+	header:SetPoint("BOTTOMRIGHT", Minimap, "TOPRIGHT", 0, 0)
+	header:SetHeight(HEADER_H)
+	header:SetFrameLevel(lvl + 3)
+	A.Parchment(header, "BOTTOM")
+	zoneText = header:CreateFontString(nil, "OVERLAY")
+	zoneText:SetFont(A.FONT_BODY, 13, "")
+	zoneText:SetJustifyH("CENTER")
+	zoneText:SetPoint("LEFT", 26, 1)
+	zoneText:SetPoint("RIGHT", -26, 1)
+	zoneText:SetWordWrap(false)
+	A.Ink(zoneText)
+	zoneText:SetShadowColor(0, 0, 0, 0)
+	zoneDot = header:CreateTexture(nil, "OVERLAY")
+	zoneDot:SetSize(6, 6)
+	zoneDot:SetPoint("RIGHT", zoneText, "CENTER", -(zoneText:GetStringWidth() / 2) - 6, 0)
+	header:RegisterForClicks("LeftButtonUp")
+	header:SetScript("OnClick", function() ToggleWorldMap() end)
+	header:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM", 0, -4)
+		GameTooltip:AddLine(GetRealZoneText() or "", 1, 0.82, 0.4)
+		local sub = GetSubZoneText()
+		if sub and sub ~= "" and sub ~= GetRealZoneText() then GameTooltip:AddLine(sub, 1, 1, 1) end
+		GameTooltip:AddLine("Click for the world map", 0.75, 0.75, 0.75)
+		GameTooltip:Show()
+	end)
+	header:SetScript("OnLeave", GameTooltip_Hide)
+
+	-- Footer
+	footer = CreateFrame("Button", "OxUIMinimapFooter", Minimap)
+	footer:SetPoint("TOPLEFT", Minimap, "BOTTOMLEFT", 0, 0)
+	footer:SetPoint("TOPRIGHT", Minimap, "BOTTOMRIGHT", 0, 0)
+	footer:SetHeight(FOOTER_H)
+	footer:SetFrameLevel(lvl + 3)
+	A.Parchment(footer, "TOP")
+	clockText = footer:CreateFontString(nil, "OVERLAY")
+	clockText:SetFont(A.FONT_BODY, 12, "")
+	clockText:SetPoint("LEFT", 6, 0)
+	A.Ink(clockText)
+	coordText = footer:CreateFontString(nil, "OVERLAY")
+	coordText:SetFont(A.FONT_BODY, 12, "")
+	coordText:SetPoint("RIGHT", -6, 0)
+	A.Ink(coordText)
+	footer:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	footer:SetScript("OnClick", function(_, button)
+		if button == "RightButton" then
+			if not TimeManagerFrame and C_AddOns then C_AddOns.LoadAddOn("Blizzard_TimeManager") end
+			if TimeManager_Toggle then TimeManager_Toggle() end
+		elseif ToggleCalendar then
+			ToggleCalendar()
+		end
+	end)
+	footer:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP", 0, 4)
+		local h, m = GetGameTime()
+		GameTooltip:AddLine(format("Realm time  %02d:%02d", h, m), 1, 0.82, 0.4)
+		GameTooltip:AddLine("Left-click: calendar", 0.75, 0.75, 0.75)
+		GameTooltip:AddLine("Right-click: clock and alarm", 0.75, 0.75, 0.75)
+		GameTooltip:Show()
+	end)
+	footer:SetScript("OnLeave", GameTooltip_Hide)
+
+	-- Layer for buttons that sit on the map itself (mail, difficulty)
+	overlay = CreateFrame("Frame", nil, Minimap)
+	overlay:SetAllPoints(Minimap)
+	overlay:SetFrameLevel(lvl + 4)
+
+	-- Gold frame around everything
+	border = A.Frame(Minimap, 16)
+	border:SetPoint("TOPLEFT", header, "TOPLEFT", -OUT, OUT)
+	border:SetPoint("BOTTOMRIGHT", footer, "BOTTOMRIGHT", OUT, -OUT)  -- re-anchored below the micro menu
+	border:SetBackdropBorderColor(A.C.gold[1], A.C.gold[2], A.C.gold[3], 1)
+	border:SetFrameLevel(lvl + 6)
+	border:EnableMouse(false)
+end
+
+---------------------------------------------------------------------------
+-- Button drawer: addon minimap buttons are collected into a parchment drawer
+-- that opens to the left of the map. The gem at the left of the banner
+-- toggles it; the open/closed state is remembered.
+---------------------------------------------------------------------------
+local drawer, toggle
+local collected, order = {}, {}
+local COLS, BTN, GAP, PAD = 5, 30, 3, 8
+
+local function nop() end
+
+-- Blizzard bits and map pins that live on the minimap but are not addon buttons.
+local SKIP = { "^OxUI", "^Minimap", "^MiniMap", "^GameTimeFrame", "^TimeManager",
+               "^QueueStatus", "^GatherMatePin", "^HandyNotes", "^QuestieFrame", "^Questie_",
+               "^RareScanner.*Pin", "^ExpansionLandingPage", "^AddonCompartment" }
+
+local function skipName(name)
+	for _, pat in ipairs(SKIP) do
+		if name:find(pat) then return true end
+	end
+	return false
+end
+
+local function grab(btn)
+	if not btn or collected[btn] or btn:IsProtected() then return end
+	collected[btn] = true
+	order[#order + 1] = btn
+	btn:SetParent(drawer)
+	btn:SetFrameLevel(drawer:GetFrameLevel() + 3)
+	btn:SetScale(1)
+	-- Addon libraries keep re-anchoring their buttons around the map; keep ours.
+	btn.OxSetPoint, btn.OxClearAllPoints = btn.SetPoint, btn.ClearAllPoints
+	btn.SetPoint, btn.ClearAllPoints = nop, nop
+	if btn.RegisterForDrag then btn:RegisterForDrag() end
+	btn:SetScript("OnDragStart", nil)
+	btn:SetScript("OnDragStop", nil)
+	btn:HookScript("OnShow", function() A.LayoutDrawer() end)
+	btn:HookScript("OnHide", function() A.LayoutDrawer() end)
+end
+
+local function sameKind(name)
+	return name:find("^LibDBIcon10_") or name:find("[Mm]ini[Mm]ap") or name:find("Minimap")
+end
+
+local function collect()
+	if not drawer or A.drawerOff then return end
+	local LDBI = LibStub and LibStub("LibDBIcon-1.0", true)
+	if LDBI and LDBI.GetButtonList then
+		for _, name in ipairs(LDBI:GetButtonList()) do
+			local b = LDBI:GetMinimapButton(name)
+			if b and not (b.db and b.db.hide) then grab(b) end
+		end
+	end
+	for _, child in ipairs({ Minimap:GetChildren() }) do
+		local name = child:GetName()
+		if name and child:IsObjectType("Button") and not skipName(name) and sameKind(name) then
+			local w = child:GetWidth()
+			if w >= 16 and w <= 40 then grab(child) end
+		end
+	end
+	A.LayoutDrawer()
+end
+
+function A.LayoutDrawer()
+	if not drawer then return end
+	local items = {}
+	local comp = AddonCompartmentFrame
+	if comp and comp:IsShown() then items[1] = comp end
+	for _, b in ipairs(order) do
+		if b:IsShown() then items[#items + 1] = b end
+	end
+	table.sort(items, function(a, b)
+		if a == comp then return true elseif b == comp then return false end
+		return (a:GetName() or "") < (b:GetName() or "")
+	end)
+
+	for i, b in ipairs(items) do
+		local col, row = (i - 1) % COLS, math.floor((i - 1) / COLS)
+		local set, clear = b.OxSetPoint or b.SetPoint, b.OxClearAllPoints or b.ClearAllPoints
+		if b == comp then
+			b:SetParent(drawer)
+			b:SetFrameLevel(drawer:GetFrameLevel() + 3)
+		end
+		clear(b)
+		set(b, "CENTER", drawer, "TOPLEFT", PAD + col * (BTN + GAP) + BTN / 2, -(PAD + row * (BTN + GAP) + BTN / 2))
+	end
+
+	local n = math.max(#items, 1)
+	local cols, rows = math.min(n, COLS), math.ceil(n / COLS)
+	drawer:SetSize(PAD * 2 + cols * BTN + (cols - 1) * GAP, PAD * 2 + rows * BTN + (rows - 1) * GAP)
+	drawer.empty:SetShown(#items == 0)
+	toggle.count = #items
+end
+
+-- Hover: the drawer slides out while the mouse is on the gem or the drawer,
+-- and closes a moment after it leaves both. Clicking the gem pins it open.
+local watcher = CreateFrame("Frame", nil, UIParent)
+watcher:Hide()
+local away = 0
+
+-- Is the cursor within `pad` of the frame's rectangle?
+local function over(f, pad)
+	if not f or not f:IsVisible() then return false end
+	local l, b, w, h = f:GetRect()
+	if not l then return false end
+	local x, y = GetCursorPosition()
+	local sc = f:GetEffectiveScale()
+	x, y = x / sc, y / sc
+	return x >= l - pad and x <= l + w + pad and y >= b - pad and y <= b + h + pad
+end
+
+watcher:SetScript("OnUpdate", function(self, el)
+	if A.db.drawerOpen then self:Hide() return end
+	if over(toggle, 4) or over(drawer, 8) then
+		away = 0
+	else
+		away = away + el
+		if away > 0.4 then
+			self:Hide()
+			A.FadeOut(drawer)
+		end
+	end
+end)
+
+local function setDrawer(open)
+	A.db.drawerOpen = open and true or false
+	toggle.icon:SetDesaturated(not open)
+	toggle.icon:SetAlpha(open and 1 or 0.75)
+	if open then
+		A.FadeIn(drawer)
+	elseif over(toggle, 4) or over(drawer, 8) then
+		away = 0; watcher:Show()      -- unpinned under the mouse: close once it leaves
+	elseif drawer:IsShown() then
+		A.FadeOut(drawer)
+	end
+end
+
+local function peek()
+	if A.drawerOff or A.db.drawerOpen then return end
+	away = 0
+	A.FadeIn(drawer)
+	watcher:Show()
+end
+
+function A.SetDrawer(open)
+	if drawer then setDrawer(open) else A.db.drawerOpen = open and true or false end
+end
+
+local function buildDrawer()
+	drawer = CreateFrame("Frame", "OxUIButtonDrawer", Minimap)
+	drawer:SetPoint("TOPRIGHT", border, "TOPLEFT", 2, -4)
+	drawer:SetFrameStrata("MEDIUM")
+	A.Parchment(drawer)
+	local edge = A.Frame(drawer, 14)
+	edge:SetPoint("TOPLEFT", -4, 4)
+	edge:SetPoint("BOTTOMRIGHT", 4, -4)
+	edge:SetBackdropBorderColor(A.C.gold[1], A.C.gold[2], A.C.gold[3], 1)
+	edge:SetFrameLevel(drawer:GetFrameLevel() + 1)
+	drawer.empty = drawer:CreateFontString(nil, "OVERLAY")
+	drawer.empty:SetFont(A.FONT_BODY, 10, "")
+	drawer.empty:SetPoint("CENTER")
+	drawer.empty:SetText("empty")
+	A.Ink(drawer.empty)
+
+	toggle = CreateFrame("Button", "OxUIDrawerToggle", header)
+	toggle:SetSize(16, 16)
+	toggle:SetPoint("LEFT", header, "LEFT", 5, 0)
+	toggle:SetFrameLevel(header:GetFrameLevel() + 2)
+	toggle.icon = toggle:CreateTexture(nil, "ARTWORK")
+	toggle.icon:SetAllPoints()
+	toggle.icon:SetTexture("Interface\\Icons\\INV_Misc_Gem_Topaz_02")
+	toggle.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	local hl = toggle:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetAllPoints()
+	hl:SetColorTexture(1, 1, 1, 0.25)
+	toggle:SetScript("OnClick", function() setDrawer(not A.db.drawerOpen) end)
+	toggle:SetScript("OnEnter", function(self)
+		peek()
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+		GameTooltip:AddLine("Addon buttons", 1, 0.82, 0.4)
+		if A.drawerOff then
+			GameTooltip:AddLine("HidingBar is collecting them; disable it to use this drawer.", 0.9, 0.9, 0.9, true)
+		else
+			GameTooltip:AddLine((self.count or 0) .. " collected. Hover to show; click to " .. (A.db.drawerOpen and "unpin (it is pinned open now)." or "pin it open."), 0.9, 0.9, 0.9)
+		end
+		GameTooltip:Show()
+	end)
+	toggle:SetScript("OnLeave", GameTooltip_Hide)
+
+	-- HidingBar grabs the same buttons; two collectors would fight over them.
+	local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
+	A.drawerOff = loaded and loaded("HidingBar") or false
+
+	setDrawer(A.db.drawerOpen)
+
+	local LDBI = LibStub and LibStub("LibDBIcon-1.0", true)
+	if LDBI and LDBI.RegisterCallback then
+		LDBI.RegisterCallback(A, "LibDBIcon_IconCreated", function() C_Timer.After(0, collect) end)
+	end
+end
+
+---------------------------------------------------------------------------
+-- Micro menu: Blizzard's micro buttons move into a strip under the footer,
+-- scaled to the map's width. Left alone while a vehicle or pet battle has
+-- borrowed them.
+---------------------------------------------------------------------------
+local micro, placingMicro
+
+local function borrowed()
+	return (OverrideActionBar and OverrideActionBar:IsShown())
+		or (PetBattleFrame and PetBattleFrame:IsShown())
+end
+
+-- The buttons are laid out one by one in a single row: placing MicroMenu as a
+-- block breaks when its Edit Mode layout is vertical.
+local function microButtonList()
+	local list, seen = {}, {}
+	local function add(b)
+		if b and not seen[b] and b.IsObjectType and b:IsObjectType("Button") then
+			seen[b] = true
+			list[#list + 1] = b
+		end
+	end
+	if MICRO_BUTTONS then
+		for _, name in ipairs(MICRO_BUTTONS) do add(_G[name]) end
+	end
+	if MicroMenu and #list == 0 then
+		for _, child in ipairs({ MicroMenu:GetChildren() }) do add(child) end
+	end
+	return list
+end
+
+-- Our own face for each micro button: a flat square icon with a thin edge,
+-- in place of Blizzard's beveled art. The Blizzard button stays underneath for
+-- the click, tooltip and alerts; its own textures are faded out.
+local MICRO_ICONS = {
+	CharacterMicroButton    = "portrait",
+	ProfessionMicroButton   = "Interface\\Icons\\Trade_BlackSmithing",
+	PlayerSpellsMicroButton = "Interface\\Icons\\INV_Misc_Book_09",
+	SpellbookMicroButton    = "Interface\\Icons\\INV_Misc_Book_09",
+	TalentMicroButton       = "Interface\\Icons\\Ability_Marksmanship",
+	AchievementMicroButton  = "Interface\\Icons\\Achievement_General",
+	QuestLogMicroButton     = "Interface\\Icons\\INV_Misc_Note_01",
+	GuildMicroButton        = "Interface\\Icons\\Ability_Warrior_RallyingCry",
+	SocialsMicroButton      = "Interface\\Icons\\Ability_Warrior_RallyingCry",
+	LFDMicroButton          = "Interface\\Icons\\INV_Misc_GroupLooking",
+	CollectionsMicroButton  = "Interface\\Icons\\Ability_Mount_RidingHorse",
+	EJMicroButton           = "Interface\\Icons\\INV_Misc_Head_Dragon_01",
+	StoreMicroButton        = "Interface\\Icons\\WoW_Token01",
+	MainMenuMicroButton     = "Interface\\Icons\\INV_Misc_Gear_01",
+	HelpMicroButton         = "Interface\\Icons\\INV_Misc_QuestionMark",
+}
+
+local function fadeArt(b)
+	for _, get in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetDisabledTexture", "GetHighlightTexture" }) do
+		local t = b[get] and b[get](b)
+		if t then t:SetAlpha(0) end
+	end
+	for _, k in ipairs({ "Background", "PushedBackground", "Portrait", "PortraitMask", "Shadow", "PushedShadow" }) do
+		if b[k] and b[k].SetAlpha then b[k]:SetAlpha(0) end
+	end
+	if b == CharacterMicroButton and MicroButtonPortrait then MicroButtonPortrait:SetAlpha(0) end
+end
+
+local function skinMicro(b)
+	local name = b:GetName()
+	local file = name and MICRO_ICONS[name]
+	if not file or b.oxSkin then return b.oxSkin end
+	fadeArt(b)
+	-- Blizzard swaps the atlases on state changes; fade them again
+	for _, m in ipairs({ "SetNormalAtlas", "SetPushedAtlas", "SetDisabledAtlas", "SetHighlightAtlas",
+	                     "SetNormalTexture", "SetPushedTexture", "SetHighlightTexture" }) do
+		if b[m] then hooksecurefunc(b, m, fadeArt) end
+	end
+
+	local sk = CreateFrame("Frame", nil, b)
+	sk:SetPoint("CENTER")
+	sk:EnableMouse(false)
+	local bg = sk:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints()
+	bg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
+	local icon = sk:CreateTexture(nil, "ARTWORK")
+	icon:SetPoint("TOPLEFT", 1, -1)
+	icon:SetPoint("BOTTOMRIGHT", -1, 1)
+	icon:SetTexCoord(0.1, 0.9, 0.1, 0.9)
+	if file == "portrait" then
+		local function portrait() SetPortraitTexture(icon, "player") end
+		portrait()
+		local ev = CreateFrame("Frame", nil, sk)
+		ev:RegisterEvent("UNIT_PORTRAIT_UPDATE")
+		ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+		ev:SetScript("OnEvent", function(_, _, unit) if unit == nil or unit == "player" then portrait() end end)
+		icon:SetTexCoord(0.15, 0.85, 0.15, 0.85)
+	else
+		icon:SetTexture(file)
+	end
+	local edge = A.Frame(sk, 6, true)
+	edge:SetAllPoints()
+	local hl = sk:CreateTexture(nil, "OVERLAY")
+	hl:SetAllPoints(icon)
+	hl:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.22)
+	hl:Hide()
+	sk.icon, sk.edge = icon, edge
+
+	b:HookScript("OnEnter", function()
+		hl:Show()
+		edge:SetBackdropBorderColor(A.C.amber[1], A.C.amber[2], A.C.amber[3], 1)
+	end)
+	b:HookScript("OnLeave", function()
+		hl:Hide()
+		edge:SetBackdropBorderColor(A.C.gold[1], A.C.gold[2], A.C.gold[3], 1)
+	end)
+	b:HookScript("OnMouseDown", function() icon:SetPoint("TOPLEFT", 2, -2); icon:SetPoint("BOTTOMRIGHT", 0, 0) end)
+	b:HookScript("OnMouseUp", function() icon:SetPoint("TOPLEFT", 1, -1); icon:SetPoint("BOTTOMRIGHT", -1, 1) end)
+	-- greyed while unavailable (talents before 10 and so on)
+	local function state()
+		local on = b:IsEnabled()
+		icon:SetDesaturated(not on)
+		sk:SetAlpha(on and 1 or 0.45)
+	end
+	for _, m in ipairs({ "Enable", "Disable", "SetEnabled" }) do hooksecurefunc(b, m, state) end
+	state()
+	b.oxSkin = sk
+	return sk
+end
+
+local function placeMicro()
+	if not micro or placingMicro or borrowed() then return end
+	local width = micro:GetWidth()
+	if not width or width <= 0 then return end
+	placingMicro = true
+
+	local shown = {}
+	for _, b in ipairs(microButtonList()) do
+		if b:IsShown() then shown[#shown + 1] = b end
+	end
+	if #shown > 0 then
+		local bw, bh = shown[1]:GetWidth(), shown[1]:GetHeight()
+		if bw <= 0 then bw, bh = 32, 40 end
+		local PAD, GAP = 4, 3                          -- strip edge, between icons
+		local cell = (width - 2 * PAD + GAP) / #shown  -- icon + gap
+		local sq = cell - GAP                          -- icon square, strip units
+		local scale = sq / bw
+		for i, b in ipairs(shown) do
+			b:SetParent(micro)
+			b:SetScale(scale)
+			b:ClearAllPoints()
+			-- offsets are in the button's own (scaled) units; the 2px rule on
+			-- top of the strip moves its visual middle down 1px
+			b:SetPoint("CENTER", micro, "LEFT", (PAD + (i - 1) * cell + sq / 2) / scale, -1 / scale)
+			local sk = skinMicro(b)
+			if sk then
+				sk:SetSize(bw, bw)   -- square: the button's width, which is sq on screen
+				-- clicks only on the square, not the button's taller frame
+				b:SetHitRectInsets(0, 0, (bh - bw) / 2, (bh - bw) / 2)
+			end
+		end
+		micro:SetHeight(sq + 2 * PAD + 2)
+	end
+	placingMicro = false
+end
+
+local function buildMicro()
+	micro = CreateFrame("Frame", "OxUIMicroMenu", Minimap)
+	micro:SetPoint("TOPLEFT", footer, "BOTTOMLEFT", 0, 0)
+	micro:SetPoint("TOPRIGHT", footer, "BOTTOMRIGHT", 0, 0)
+	micro:SetHeight(24)
+	micro:SetFrameLevel(footer:GetFrameLevel())
+	A.Parchment(micro, "TOP")
+	border:SetPoint("BOTTOMRIGHT", micro, "BOTTOMRIGHT", OUT, -OUT)
+
+	if MicroMenuContainer and MicroMenuContainer.Layout then hooksecurefunc(MicroMenuContainer, "Layout", placeMicro) end
+	if MicroMenu and MicroMenu.Layout then hooksecurefunc(MicroMenu, "Layout", placeMicro) end
+	for _, b in ipairs(microButtonList()) do
+		b:HookScript("OnShow", function() C_Timer.After(0, placeMicro) end)
+		b:HookScript("OnHide", function() C_Timer.After(0, placeMicro) end)
+	end
+	for _, fn in ipairs({ "UpdateMicroButtonsParent", "ResetMicroMenuPosition", "MoveMicroButtons" }) do
+		if _G[fn] then hooksecurefunc(fn, function() C_Timer.After(0, placeMicro) end) end
+	end
+	C_Timer.After(0, placeMicro)
+end
+
+-- Bag buttons: gone (your bag addon or the B key opens bags). /ox bags brings them back.
+local function hideBags()
+	if not A.db.hideBags then return end
+	if BagsBar then A.Retire(BagsBar) end
+	for _, name in ipairs({ "MainMenuBarBackpackButton", "CharacterBag0Slot", "CharacterBag1Slot",
+	                        "CharacterBag2Slot", "CharacterBag3Slot", "CharacterReagentBag0Slot",
+	                        "BagBarExpandToggle" }) do
+		if _G[name] then A.Retire(_G[name]) end
+	end
+end
+
+-- Other coordinate readouts on the minimap (the client or another addon) would
+-- double ours: find text that looks like "12.3, 45.6" and retire its frame.
+local function isCoords(text)
+	return type(text) == "string" and not (issecretvalue and issecretvalue(text))
+		and text:find("^%s*%(?%d+%.?%d*%s*,%s*%d+%.?%d*%)?%s*$") ~= nil
+end
+
+local function ours(frame)
+	while frame do
+		if frame == header or frame == footer or frame == micro or frame == drawer or frame == border then return true end
+		frame = frame:GetParent()
+	end
+	return false
+end
+
+local function retireForeignCoords()
+	if not A.db.coords then return end
+	local function scan(frame, depth)
+		if depth > 3 or ours(frame) then return end
+		for _, r in ipairs({ frame:GetRegions() }) do
+			if r:IsObjectType("FontString") and isCoords(r:GetText()) then
+				if frame ~= Minimap and frame ~= MinimapCluster then A.Retire(frame) else r:SetAlpha(0) end
+				return
+			end
+		end
+		for _, child in ipairs({ frame:GetChildren() }) do scan(child, depth + 1) end
+	end
+	if MinimapCluster then scan(MinimapCluster, 0) else scan(Minimap, 0) end
+end
+
+local function enableWheelZoom()
+	Minimap:EnableMouseWheel(true)
+	Minimap:SetScript("OnMouseWheel", function(self, delta)
+		local z = self:GetZoom() + (delta > 0 and 1 or -1)
+		self:SetZoom(math.max(0, math.min(self:GetZoomLevels() - 1, z)))
+	end)
+end
+
+function A.RefreshMinimap()
+	updateZone()
+	updateFooter()
+end
+
+A.Module("minimap", function()
+	build()
+	buildMicro()
+	hideBags()
+	buildDrawer()
+	squareMask()
+	retireClutter()
+	placeButtons()
+	enableWheelZoom()
+	hooksecurefunc(Minimap, "SetPoint", function() if not pinning then C_Timer.After(0, pinMinimap) end end)
+
+	if MinimapCluster then
+		for _, method in ipairs({ "SetHeaderUnderneath", "Layout", "SetRotateMinimap" }) do
+			if MinimapCluster[method] then hooksecurefunc(MinimapCluster, method, placeButtons) end
+		end
+	end
+
+	local ev = CreateFrame("Frame")
+	for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
+	                     "ZONE_CHANGED_NEW_AREA", "ADDON_LOADED", "EDIT_MODE_LAYOUTS_UPDATED" }) do
+		pcall(ev.RegisterEvent, ev, e)
+	end
+	ev:SetScript("OnEvent", function(_, event, arg)
+		if event == "ADDON_LOADED" then
+			if arg == "Blizzard_TimeManager" then A.Retire(TimeManagerClockButton) end
+			if arg == "Blizzard_HybridMinimap" then squareMask() end
+			return
+		end
+		if event == "PLAYER_ENTERING_WORLD" or event == "EDIT_MODE_LAYOUTS_UPDATED" then
+			squareMask()
+			retireClutter()
+			placeButtons()
+			placeMicro()
+			-- late addons create their buttons after login
+			collect()
+			C_Timer.After(3, collect)
+			C_Timer.After(10, collect)
+			C_Timer.After(2, retireForeignCoords)
+			C_Timer.After(2, retireDayNight)
+			C_Timer.After(8, retireDayNight)
+			C_Timer.After(8, retireForeignCoords)
+		end
+		updateZone()
+	end)
+
+	C_Timer.NewTicker(0.25, updateFooter)
+	A.RefreshMinimap()
+end)

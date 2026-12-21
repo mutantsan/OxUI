@@ -1,0 +1,502 @@
+-- OxUI Quest Tracker: Blizzard's objective tracker, restyled.
+--   * "All Objectives" is a parchment title strip in an iron frame; section
+--     headers ("Quests", ...) are light: amber small caps, a gem and a fading rule
+--   * each quest gets a level gem in its difficulty color (the "[8]" prefix is
+--     lifted out of the title), a warm title, and a faint rule above it
+--   * objective dashes become small amber diamonds, counts ("0/5") are picked
+--     out in amber (green when done), text is warm instead of white
+--   * sections sit on a dark wash that fades toward the right
+-- Blizzard keeps building the tracker; we restyle whatever it lays out.
+
+local _, A = ...
+
+-- Quest icons sit left of Blizzard's header edge; headers and backing reach
+-- out this far so the column lines up.
+local INDENT = 16
+local DIAMOND = A.MEDIA .. "diamond"
+
+local SECTIONS = {
+	"ScenarioObjectiveTracker", "UIWidgetObjectiveTracker", "CampaignQuestObjectiveTracker",
+	"QuestObjectiveTracker", "AdventureObjectiveTracker", "AchievementObjectiveTracker",
+	"MonthlyActivitiesObjectiveTracker", "ProfessionsRecipeTracker", "BonusObjectiveTracker",
+	"WorldQuestObjectiveTracker", "InitiativeTasksObjectiveTracker",
+}
+
+-- text colors
+local TITLE    = { 0.98, 0.88, 0.66 }
+local TITLE_HI = { 1.00, 0.96, 0.84 }
+local OBJ      = { 0.86, 0.81, 0.71 }
+local OBJ_HI   = { 1.00, 0.95, 0.85 }
+local OBJ_DONE = { 0.55, 0.53, 0.48 }
+local COUNT    = "ffffb84a"   -- amber
+local COUNT_OK = "ff7fc46a"   -- soft green
+
+local function gradient(t, dir, r, g, b, a1, a2)
+	t:SetColorTexture(1, 1, 1, 1)
+	t:SetGradient(dir, CreateColor(r, g, b, a1), CreateColor(r, g, b, a2))
+end
+
+local function gem(parent, size, layer)
+	local t = parent:CreateTexture(nil, layer or "ARTWORK")
+	t:SetTexture(DIAMOND)
+	t:SetSize(size, size)
+	return t
+end
+
+-- Blizzard's minimize buttons are red; make them quiet metal.
+local function tintButton(btn, c)
+	if not btn or btn.oxTint then return end
+	btn.oxTint = true
+	local function apply()
+		for _, r in ipairs({ btn:GetRegions() }) do
+			if r.SetDesaturated then
+				r:SetDesaturated(true)
+				r:SetVertexColor(c[1], c[2], c[3])
+			end
+		end
+	end
+	apply()
+	for _, m in ipairs({ "SetNormalAtlas", "SetPushedAtlas", "SetNormalTexture", "SetPushedTexture" }) do
+		if btn[m] then hooksecurefunc(btn, m, apply) end
+	end
+end
+
+local function keepColor(fs, c)
+	fs:SetTextColor(c[1], c[2], c[3])
+	hooksecurefunc(fs, "SetTextColor", function(t, r, g, b)
+		if r ~= c[1] or g ~= c[2] or b ~= c[3] then t:SetTextColor(c[1], c[2], c[3]) end
+	end)
+end
+
+---------------------------------------------------------------------------
+-- Headers
+---------------------------------------------------------------------------
+
+function A.TrackerCollapsed()
+	local t = ObjectiveTrackerFrame
+	if not t then return false end
+	if t.IsCollapsed then
+		local ok, c = pcall(t.IsCollapsed, t)
+		if ok then return c and true or false end
+	end
+	return (t.isCollapsed or t.collapsed) and true or false
+end
+
+local function styleTitle(h)
+	local strip = h:CreateTexture(nil, "BACKGROUND", nil, -7)
+	strip:SetPoint("TOPLEFT", -INDENT, -1)
+	strip:SetPoint("BOTTOMRIGHT", 2, 1)
+	strip:SetTexture(A.PARCHMENT)
+
+	local edge = A.Frame(h, 12, false)
+	local o = A.Outset(12)
+	edge:SetPoint("TOPLEFT", strip, "TOPLEFT", -o, o)
+	edge:SetPoint("BOTTOMRIGHT", strip, "BOTTOMRIGHT", o, -o)
+	edge:SetFrameLevel(math.max(0, h:GetFrameLevel() - 1))
+
+	local text = h.Text or h.text
+	if text then
+		text:SetFont(A.FONT_TITLE, 16, "")
+		A.Ink(text)
+		keepColor(text, A.C.ink)
+	end
+	tintButton(h.MinimizeButton, { 0.42, 0.28, 0.14 })
+
+	-- folded: the strip fades back until the mouse comes near it
+	local tracker = h:GetParent()
+	local collapsed = A.TrackerCollapsed
+	local want = 1
+	local function fade()
+		local to = (collapsed() and not h:IsMouseOver(4, -4, -4, 4)) and 0.35 or 1
+		if to == want then return end
+		want = to
+		local from = h:GetAlpha()
+		if UIFrameFade then
+			UIFrameFade(h, { mode = to > from and "IN" or "OUT", timeToFade = to > from and 0.18 or 0.4,
+				startAlpha = from, endAlpha = to })
+		else
+			h:SetAlpha(to)
+		end
+	end
+	C_Timer.NewTicker(0.2, fade)
+end
+
+local function styleSection(h)
+	local text = h.Text or h.text
+	if text then
+		text:SetFont(A.FONT_BODY, 12, "")
+		text:SetShadowColor(0, 0, 0, 0.9)
+		text:SetShadowOffset(1, -1)
+		keepColor(text, A.C.amber)
+		-- header labels in capitals
+		local busy
+		local function caps(fs, s)
+			if busy or type(s) ~= "string" or s == "" then return end
+			local up = s:upper()
+			if up ~= s then busy = true; fs:SetText(up); busy = false end
+		end
+		hooksecurefunc(text, "SetText", caps)
+		caps(text, text:GetText())
+
+		local g = gem(h, 9)
+		g:SetPoint("RIGHT", text, "LEFT", -4, 0)
+		g:SetVertexColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
+	end
+
+	local rule = h:CreateTexture(nil, "ARTWORK")
+	rule:SetHeight(1)
+	rule:SetPoint("BOTTOMLEFT", -INDENT, 1)
+	rule:SetPoint("BOTTOMRIGHT", 2, 1)
+	gradient(rule, "HORIZONTAL", A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.85, 0)
+	tintButton(h.MinimizeButton, A.C.bronze)
+end
+
+local function styleHeader(h, big)
+	if not h or h.ox then return end
+	h.ox = true
+	if h.Background then h.Background:SetAlpha(0) end
+	if h.Shadow then h.Shadow:SetAlpha(0) end
+	if big then styleTitle(h) else styleSection(h) end
+end
+
+local function backSection(m)
+	if not m or m.oxBack then return end
+	local bg = m:CreateTexture(nil, "BACKGROUND", nil, -8)
+	if m.Header then
+		bg:SetPoint("TOPLEFT", m.Header, "BOTTOMLEFT", -INDENT, 0)
+	else
+		bg:SetPoint("TOPLEFT", m, "TOPLEFT", -INDENT, 0)
+	end
+	bg:SetPoint("BOTTOMRIGHT", m, "BOTTOMRIGHT", 6, -6)
+	local u = A.C.umber
+	gradient(bg, "HORIZONTAL", u[1], u[2], u[3], 0.82, 0.38)
+	-- a thin bronze spine down the left edge
+	local spine = m:CreateTexture(nil, "BACKGROUND", nil, -7)
+	spine:SetWidth(1)
+	spine:SetPoint("TOPLEFT", bg, "TOPLEFT")
+	spine:SetPoint("BOTTOMLEFT", bg, "BOTTOMLEFT")
+	gradient(spine, "VERTICAL", A.C.bronze[1], A.C.bronze[2], A.C.bronze[3], 0, 0.6)
+	m.oxBack, m.oxSpine = bg, spine
+end
+
+---------------------------------------------------------------------------
+-- Quest blocks
+---------------------------------------------------------------------------
+
+local function conColor(level)
+	if GetQuestDifficultyColor then
+		local c = GetQuestDifficultyColor(level)
+		if c then return c.r, c.g, c.b end
+	end
+	return A.C.amber[1], A.C.amber[2], A.C.amber[3]
+end
+
+local function titleColor(block, fs)
+	local c = block:IsMouseOver() and TITLE_HI or TITLE
+	block.oxColoring = true
+	fs:SetTextColor(c[1], c[2], c[3])
+	block.oxColoring = false
+end
+
+local function styleBlock(block)
+	local fs = block.HeaderText
+	if not fs or block.ox then return end
+	block.ox = true
+
+	-- level gem, in the gutter left of the title
+	-- a faceted diamond: difficulty-colored rim, dark face, number in the middle
+	local badge = CreateFrame("Frame", nil, block)
+	badge:SetSize(28, 28)
+	badge:SetPoint("CENTER", fs, "LEFT", -17, 0)
+	local bd = badge:CreateTexture(nil, "BACKGROUND")
+	bd:SetAllPoints()
+	bd:SetTexture(DIAMOND)
+	local bf = badge:CreateTexture(nil, "BORDER")
+	bf:SetPoint("CENTER")
+	bf:SetSize(22, 22)
+	bf:SetTexture(DIAMOND)
+	bf:SetVertexColor(0.10, 0.075, 0.055, 1)
+	local num = badge:CreateFontString(nil, "OVERLAY")
+	num:SetFont(A.FONT_BODY, 9, "")
+	num:SetPoint("CENTER", 0, 0)
+	num:SetShadowColor(0, 0, 0, 1); num:SetShadowOffset(1, -1)
+	badge:Hide()
+	block.oxBadge = badge
+
+	fs:SetFont(A.FONT_BODY, 12, "")
+	fs:SetShadowColor(0, 0, 0, 1)
+	fs:SetShadowOffset(1, -1)
+
+	local busy
+	local function retitle(f, s)
+		if busy or type(s) ~= "string" then return end
+		-- the title may come wrapped in a color code (Questie colors titles by
+		-- difficulty that way): "|cffff8040[11] Deaths in the Family|r"
+		local plain = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+		local lvl, rest = plain:match("^%s*%[(%d+[%+%a]?)%]%s*(.*)$")
+		if lvl then
+			local r, g, b = conColor(tonumber(lvl:match("%d+")))
+			local hex = s:match("|c%x%x(%x%x%x%x%x%x)")
+			if hex then
+				r = tonumber(hex:sub(1, 2), 16) / 255
+				g = tonumber(hex:sub(3, 4), 16) / 255
+				b = tonumber(hex:sub(5, 6), 16) / 255
+			end
+			num:SetText(lvl)
+			num:SetTextColor(r, g, b)
+			bd:SetVertexColor(r * 0.85, g * 0.85, b * 0.85, 1)
+			num:SetFont(A.FONT_BODY, #lvl > 2 and 8 or 10, "")
+			badge:Show()
+			busy = true; f:SetText(rest); busy = false
+		else
+			badge:Hide()
+		end
+		titleColor(block, f)
+	end
+	hooksecurefunc(fs, "SetText", retitle)
+	hooksecurefunc(fs, "SetTextColor", function(f)
+		if not block.oxColoring then titleColor(block, f) end
+	end)
+	retitle(fs, fs:GetText())
+
+	-- faint rule above each quest
+	local rule = block:CreateTexture(nil, "BACKGROUND")
+	rule:SetHeight(1)
+	rule:SetPoint("BOTTOMLEFT", block, "TOPLEFT", 0, 4)
+	rule:SetPoint("BOTTOMRIGHT", block, "TOPRIGHT", -20, 4)
+	gradient(rule, "HORIZONTAL", A.C.bronze[1], A.C.bronze[2], A.C.bronze[3], 0.3, 0)
+	block.oxRule = rule
+end
+
+local function remapObjective(fs, r, g, b)
+	-- Blizzard's tracker colors are greys (normal / highlight / complete);
+	-- anything tinted (failed red, etc.) is left alone
+	if math.abs(r - g) > 0.02 or math.abs(g - b) > 0.02 then return end
+	local c = r >= 0.95 and OBJ_HI or (r >= 0.7 and OBJ or OBJ_DONE)
+	fs.oxColoring = true
+	fs:SetTextColor(c[1], c[2], c[3])
+	fs.oxColoring = false
+end
+
+local function styleLine(line)
+	local fs = line.Text
+	if not fs or line.ox then return end
+	line.ox = true
+
+	fs:SetShadowColor(0, 0, 0, 1)
+	fs:SetShadowOffset(1, -1)
+	hooksecurefunc(fs, "SetTextColor", function(f, r, g, b)
+		if not f.oxColoring then remapObjective(f, r, g, b) end
+	end)
+	remapObjective(fs, fs:GetTextColor())
+
+	-- counts in amber, green once done
+	local busy
+	local function recount(f, s)
+		if busy or type(s) ~= "string" then return end
+		if s:find("|c" .. COUNT, 1, true) or s:find("|c" .. COUNT_OK, 1, true) then return end
+		-- a leading color code (if any) is kept for the rest of the line
+		local cc, body = s:match("^(|c%x%x%x%x%x%x%x%x)(.*)$")
+		body = body or s
+		local pre, a, b, post = body:match("^([%s%-]*)(%d+)%s*/%s*(%d+)(.*)$")
+		if not a then return end
+		local col = tonumber(a) >= tonumber(b) and COUNT_OK or COUNT
+		busy = true
+		f:SetText(pre .. "|c" .. col .. a .. "/" .. b .. "|r" .. (cc or "") .. post)
+		busy = false
+	end
+	hooksecurefunc(fs, "SetText", recount)
+	recount(fs, fs:GetText())
+
+	if line.Dash then
+		line.Dash:SetAlpha(0)
+		local d = gem(line, 7)
+		d:SetPoint("CENTER", line.Dash, "LEFT", 1, 0)
+		d:SetVertexColor(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.9)
+		line.oxDot = d
+	end
+end
+
+local function refreshLine(line)
+	if line.oxDot then
+		local s = line.Dash:GetText()
+		line.oxDot:SetShown(line.Dash:IsShown() and s ~= nil and s:find("%S") ~= nil)
+	end
+end
+
+-- Walk whatever Blizzard has laid out: blocks have HeaderText, lines have Text
+-- plus a Dash or a check Icon.
+local function walkBlocks(container, blocks)
+	if not container then return end
+	for _, child in ipairs({ container:GetChildren() }) do
+		if child.HeaderText then
+			styleBlock(child)
+			if child:IsVisible() then blocks[#blocks + 1] = child end
+			for _, line in ipairs({ child:GetChildren() }) do
+				if line.Text and (line.Dash or line.Icon) then
+					styleLine(line)
+					refreshLine(line)
+				end
+			end
+		end
+	end
+end
+
+local function sectionFolded(m)
+	if m.IsCollapsed then
+		local ok, c = pcall(m.IsCollapsed, m)
+		if ok and c then return true end
+	end
+	if m.isCollapsed or m.collapsed then return true end
+	local cf = m.ContentsFrame
+	return cf ~= nil and not cf:IsVisible()
+end
+
+local function styleModule(m)
+	local blocks = {}
+	walkBlocks(m, blocks)
+	walkBlocks(m.ContentsFrame, blocks)
+	-- no rule above the first quest: the header's rule is there
+	local top, first = -math.huge, nil
+	for _, b in ipairs(blocks) do
+		b.oxRule:Show()
+		local t = b:GetTop()
+		if t and t > top then top, first = t, b end
+	end
+	if first then first.oxRule:Hide() end
+	-- The wash ends under the lowest quest actually showing (a folded section
+	-- can keep its old height); folded or empty sections get none at all.
+	if m.oxBack then
+		local low
+		for _, b in ipairs(blocks) do
+			local bt = b:GetBottom()
+			if bt and (not low or bt < low) then low = bt end
+		end
+		local mt = m:GetTop()
+		local any = low ~= nil and mt ~= nil and not sectionFolded(m)
+		if any then
+			m.oxBack:ClearAllPoints()
+			if m.Header then
+				m.oxBack:SetPoint("TOPLEFT", m.Header, "BOTTOMLEFT", -INDENT, 0)
+			else
+				m.oxBack:SetPoint("TOPLEFT", m, "TOPLEFT", -INDENT, 0)
+			end
+			m.oxBack:SetPoint("BOTTOMRIGHT", m, "TOPRIGHT", 6, (low - mt) - 6)
+		end
+		m.oxBack:SetShown(any)
+		m.oxSpine:SetShown(any)
+	end
+end
+
+local function styleAll()
+	local tracker = ObjectiveTrackerFrame
+	if not tracker then return end
+	styleHeader(tracker.Header, true)
+	for _, name in ipairs(SECTIONS) do
+		local m = _G[name]
+		if m then
+			styleHeader(m.Header, false)
+			backSection(m)
+			styleModule(m)
+		end
+	end
+	-- older layout
+	local blocks = ObjectiveTrackerBlocksFrame
+	if blocks then
+		for _, key in ipairs({ "QuestHeader", "AchievementHeader", "ScenarioHeader", "CampaignQuestHeader" }) do
+			styleHeader(blocks[key], false)
+		end
+		styleModule(blocks)
+	end
+end
+
+-- /ox trackerdebug: raw text of the first few quests, escapes visible
+function A.TrackerDebug()
+	local m = QuestObjectiveTracker or ObjectiveTrackerBlocksFrame
+	local n = 0
+	if not m then return A.Print("no quest tracker") end
+	for _, c in ipairs({ m, m.ContentsFrame }) do
+		for _, block in ipairs({ c:GetChildren() }) do
+			if block.HeaderText and n < 3 then
+				n = n + 1
+				A.Print("title: " .. (block.HeaderText:GetText() or "nil"):gsub("|", "||"))
+				for _, line in ipairs({ block:GetChildren() }) do
+					if line.Text then A.Print("  line: " .. (line.Text:GetText() or "nil"):gsub("|", "||")) end
+				end
+			end
+		end
+	end
+	if n == 0 then A.Print("no quest blocks found") end
+end
+
+-- Blizzard relayouts the tracker often; restyle once on the next frame.
+local pending
+local function queue()
+	if pending then return end
+	pending = true
+	C_Timer.After(0, function() pending = false; styleAll() end)
+end
+
+local function hookUpdates()
+	local function hook(obj, method)
+		if obj and type(obj[method]) == "function" then hooksecurefunc(obj, method, queue) end
+	end
+	hook(ObjectiveTrackerFrame, "Update")
+	hook(ObjectiveTrackerFrame, "SetCollapsed")
+	local mh = ObjectiveTrackerFrame and ObjectiveTrackerFrame.Header
+	if mh and mh.MinimizeButton then mh.MinimizeButton:HookScript("OnClick", queue) end
+	for _, name in ipairs(SECTIONS) do
+		local m = _G[name]
+		hook(m, "LayoutContents")
+		hook(m, "SetCollapsed")
+		if m and m.Header and m.Header.MinimizeButton then
+			m.Header.MinimizeButton:HookScript("OnClick", queue)
+		end
+		hook(m, "EndLayout")
+	end
+	if ObjectiveTracker_Update then hooksecurefunc("ObjectiveTracker_Update", queue) end
+end
+
+-- Folded or open survives /reload and relogs (per character); folded until
+-- you open it. Blizzard opens it again on every reload otherwise.
+local function collapse()
+	local t = ObjectiveTrackerFrame
+	local btn = t and t.Header and t.Header.MinimizeButton
+	if btn and btn:IsShown() then
+		btn:Click()
+	elseif t and t.SetCollapsed then
+		pcall(t.SetCollapsed, t, true)
+	elseif ObjectiveTracker_Collapse then
+		pcall(ObjectiveTracker_Collapse)
+	end
+end
+
+local function remember()
+	local t = ObjectiveTrackerFrame
+	local btn = t and t.Header and t.Header.MinimizeButton
+	if not btn or btn.oxRemember then return end
+	btn.oxRemember = true
+	btn:HookScript("OnClick", function()
+		C_Timer.After(0, function() A.char.trackerOpen = not A.TrackerCollapsed() end)
+	end)
+end
+
+local function restoreFold()
+	remember()
+	if A.char.trackerOpen ~= true and not A.TrackerCollapsed() then collapse() end
+end
+
+A.Module("tracker", function()
+	hookUpdates()
+	local ev = CreateFrame("Frame")
+	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+	ev:RegisterEvent("QUEST_LOG_UPDATE")
+	ev:SetScript("OnEvent", function(_, e)
+		queue()
+		if e == "PLAYER_ENTERING_WORLD" then
+			C_Timer.After(2, queue)
+			-- after Blizzard has built and shown the tracker
+			C_Timer.After(0.5, restoreFold)
+		end
+	end)
+end)

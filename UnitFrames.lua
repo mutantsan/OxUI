@@ -1,0 +1,880 @@
+-- OxUI Unit Frames: player, target, target of target.
+--
+--   ╔═══════╤════════════════════════════╗
+--   ║       │ Name               Elite 60║  <- parchment strip
+--   ║portrait│ 3,240 / 4,000        81% ║  <- big health bar
+--   ║       │ 2,100 / 3,000        70% ║  <- power bar
+--   ╚═══════╧════════════════════════════╝
+--
+-- Blizzard's player, pet and target frames are retired; a small pet frame sits under the player. Target gets a cast bar and
+-- auras (your debuffs on enemies, buffs on friends); the player gets combo
+-- point gems when the class uses them. Values may be "secret" on this client,
+-- so numbers go straight into widgets, and any math is done only on readable values.
+
+local _, A = ...
+
+local GREEN  = { 0.22, 0.58, 0.18 }   -- deep enough for white text (~3.6:1, plus outline)
+local BAR_BG = A.C.trough   -- style palette (Core); same tables, filled in at load
+local BLOOD  = A.C.blood    -- "Blood health bars": deep crimson fill
+
+local POWER = {
+	MANA        = { 0.20, 0.45, 0.90 },
+	RAGE        = { 0.72, 0.17, 0.12 },
+	ENERGY      = { 0.62, 0.46, 0.05 },   -- deep gold: white text on bright yellow was ~1.3:1
+	FOCUS       = { 0.72, 0.38, 0.10 },
+	RUNIC_POWER = { 0.10, 0.50, 0.70 },
+}
+
+local REACTION = {
+	hostile  = { 0.72, 0.17, 0.12 },
+	neutral  = { 0.64, 0.45, 0.07 },
+	friendly = { 0.22, 0.58, 0.18 },
+	tapped   = { 0.62, 0.60, 0.56 },
+}
+
+local DEFAULT_POS = {
+	player = { "CENTER", "UIParent", "CENTER", -235, -200 },
+	target = { "CENTER", "UIParent", "CENTER", 235, -200 },
+	tot    = { "CENTER", "UIParent", "CENTER", 450, -207 },
+	-- under the player; lower for classes with combo gems in between
+	pet    = { "TOPLEFT", "OxUI_player", "BOTTOMLEFT", 0,
+	           (select(2, UnitClass("player")) == "ROGUE" or select(2, UnitClass("player")) == "DRUID") and -40 or -16 },
+}
+
+local frames = {}
+
+---------------------------------------------------------------------------
+-- Secret-safe helpers
+---------------------------------------------------------------------------
+local function secret(v) return issecretvalue and issecretvalue(v) end
+local function readable(v) return v ~= nil and not secret(v) end
+
+local function abbr(v)
+	if v >= 1e6 then return format("%.1fm", v / 1e6) end
+	if v >= 1e5 then return format("%.0fk", v / 1e3) end
+	if v >= 1e4 then return format("%.1fk", v / 1e3) end
+	return BreakUpLargeNumbers and BreakUpLargeNumbers(v) or tostring(v)
+end
+
+local function setValues(bar, cur, max)
+	pcall(bar.SetMinMaxValues, bar, 0, max or 1)
+	pcall(bar.SetValue, bar, cur or 0)
+end
+
+local function valueText(fs, cur, max, compact)
+	if readable(cur) and readable(max) then
+		fs:SetText(compact and abbr(cur) or (abbr(cur) .. " / " .. abbr(max)))
+		return
+	end
+	local fmt = compact and "%s" or "%s / %s"
+	if AbbreviateNumbers and pcall(fs.SetFormattedText, fs, fmt, AbbreviateNumbers(cur), AbbreviateNumbers(max)) then return end
+	if pcall(fs.SetFormattedText, fs, fmt, cur, max) then return end
+	fs:SetText("")
+end
+
+local function percentText(fs, unit, cur, max, isPower)
+	if readable(cur) and readable(max) then
+		if max > 0 then fs:SetFormattedText("%d%%", math.floor(cur / max * 100 + 0.5)) else fs:SetText("") end
+		return
+	end
+	local curve = CurveConstants and CurveConstants.ScaleTo100
+	local ok, p
+	if isPower and UnitPowerPercent then
+		ok, p = pcall(UnitPowerPercent, unit, nil, false, curve)
+	elseif not isPower and UnitHealthPercent then
+		ok, p = pcall(UnitHealthPercent, unit, true, curve)
+	end
+	if ok and pcall(fs.SetFormattedText, fs, "%.0f%%", p) then return end
+	fs:SetText("")
+end
+
+local function flag(fn, unit, ...)
+	local ok, v = pcall(fn, unit, ...)
+	if ok and readable(v) then return v end
+end
+
+---------------------------------------------------------------------------
+-- Colors
+---------------------------------------------------------------------------
+local function classColor(unit)
+	local _, class = UnitClass(unit)
+	if not readable(class) then return end
+	local c = (C_ClassColor and C_ClassColor.GetClassColor(class)) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class])
+	return c and { c.r, c.g, c.b }
+end
+
+-- Class colors on paper: darken each one just enough for 4.5:1 against the
+-- darker parts of the paper (rogue yellow and priest white need the most).
+local PAPER_LUM = 0.42   -- relative luminance of the paper's mid tone
+local function lum(c)
+	local function f(v) return v <= 0.04045 and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4 end
+	return 0.2126 * f(c[1]) + 0.7152 * f(c[2]) + 0.0722 * f(c[3])
+end
+local inked = {}
+local function inkOnPaper(c)
+	local key = format("%.3f%.3f%.3f", c[1], c[2], c[3])
+	if inked[key] then return inked[key] end
+	local k = 1
+	while k > 0.15 and (PAPER_LUM + 0.05) / (lum({ c[1] * k, c[2] * k, c[3] * k }) + 0.05) < 4.5 do k = k - 0.02 end
+	inked[key] = { c[1] * k, c[2] * k, c[3] * k }
+	return inked[key]
+end
+
+local function healthColor(unit, key)
+	if key == "player" then return GREEN end
+	if flag(UnitIsTapDenied, unit) then return REACTION.tapped end
+	local r = flag(UnitReaction, unit, "player")
+	if not r then return GREEN end
+	return r <= 3 and REACTION.hostile or r == 4 and REACTION.neutral or REACTION.friendly
+end
+
+local function powerColor(unit)
+	local _, token = UnitPowerType(unit)
+	if readable(token) then
+		if POWER[token] then return POWER[token] end
+		local c = PowerBarColor and PowerBarColor[token]
+		if c then return { c.r, c.g, c.b } end
+	end
+	return POWER.MANA
+end
+
+---------------------------------------------------------------------------
+-- Widgets
+---------------------------------------------------------------------------
+local function newBar(parent, height, fontSize)
+	local bar = CreateFrame("StatusBar", nil, parent)
+	bar:SetHeight(height)
+	bar:SetStatusBarTexture(A.BAR)
+
+	local bg = bar:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints()
+	bg:SetColorTexture(BAR_BG[1], BAR_BG[2], BAR_BG[3], 1)
+
+
+	local holder = CreateFrame("Frame", nil, bar)
+	holder:SetAllPoints()
+	holder:SetFrameLevel(bar:GetFrameLevel() + 2)
+
+	bar.left = holder:CreateFontString(nil, "OVERLAY")
+	bar.left:SetFont(A.FONT_BODY, fontSize, "OUTLINE")
+	bar.left:SetPoint("LEFT", 5, 0)
+	bar.right = holder:CreateFontString(nil, "OVERLAY")
+	bar.right:SetFont(A.FONT_BODY, fontSize, "OUTLINE")
+	bar.right:SetPoint("RIGHT", -5, 0)
+	return bar
+end
+
+local function rule(parent, a, b, horizontal)
+	local t = parent:CreateTexture(nil, "OVERLAY")
+	t:SetColorTexture(A.C.bronze[1], A.C.bronze[2], A.C.bronze[3], 1)
+	if horizontal then
+		t:SetHeight(1)
+		t:SetPoint("TOPLEFT", a, "BOTTOMLEFT")
+		t:SetPoint("TOPRIGHT", a, "BOTTOMRIGHT")
+	else
+		t:SetWidth(2)
+		t:SetPoint("TOP", a, "TOP")
+		t:SetPoint("BOTTOM", a, "BOTTOM")
+	end
+	return t
+end
+
+---------------------------------------------------------------------------
+-- Frame
+---------------------------------------------------------------------------
+--   opts: width, portrait = "LEFT" | "RIGHT" | nil, nameH, hpH, powH, hpFont, powFont, compact
+local function create(key, unit, opts)
+	local f = CreateFrame("Button", "OxUI_" .. key, UIParent, "SecureUnitButtonTemplate")
+	f.key, f.unit, f.opts = key, unit, opts
+	local h = opts.nameH + opts.hpH + opts.powH + 2
+	f:SetSize(opts.width, h)
+	f:SetAttribute("unit", unit)
+	f:SetAttribute("*type1", "target")
+	f:SetAttribute("*type2", "togglemenu")
+	f:RegisterForClicks("AnyUp")
+	f:SetMovable(true)
+	f:SetClampedToScreen(true)
+
+	local bg = A.Panel(f, 0.95)
+	bg:SetAllPoints()
+
+	-- Bars area, leaving room for a square portrait on one side
+	local area = CreateFrame("Frame", nil, f)
+	area:SetPoint("TOP")
+	area:SetPoint("BOTTOM")
+	if opts.portrait == "LEFT" then
+		area:SetPoint("LEFT", h + 2, 0)
+		area:SetPoint("RIGHT")
+	elseif opts.portrait == "RIGHT" then
+		area:SetPoint("LEFT")
+		area:SetPoint("RIGHT", -(h + 2), 0)
+	else
+		area:SetPoint("LEFT")
+		area:SetPoint("RIGHT")
+	end
+
+	if opts.portrait then
+		local p = f:CreateTexture(nil, "ARTWORK")
+		p:SetSize(h, h)
+		p:SetPoint(opts.portrait)
+		p:SetTexCoord(0.14, 0.86, 0.14, 0.86)
+		f.portrait = p
+		local div = f:CreateTexture(nil, "OVERLAY")
+		div:SetColorTexture(A.C.bronze[1], A.C.bronze[2], A.C.bronze[3], 1)
+		div:SetWidth(2)
+		div:SetPoint("TOP")
+		div:SetPoint("BOTTOM")
+		div:SetPoint(opts.portrait == "LEFT" and "LEFT" or "RIGHT", p,
+			opts.portrait == "LEFT" and "RIGHT" or "LEFT", 0, 0)
+
+		f.raid = f:CreateTexture(nil, "OVERLAY")
+		f.raid:SetSize(18, 18)
+		f.raid:SetPoint("CENTER", p, "TOP", 0, 0)
+		f.raid:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
+		f.raid:Hide()
+
+		f.combat = f:CreateTexture(nil, "OVERLAY")
+		f.combat:SetSize(16, 16)
+		f.combat:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -1, 1)
+		f.combat:SetTexture("Interface\\Icons\\Ability_DualWield")
+		f.combat:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		f.combat:Hide()
+	end
+
+	-- Name strip
+	local strip = CreateFrame("Frame", nil, area)
+	strip:SetPoint("TOPLEFT")
+	strip:SetPoint("TOPRIGHT")
+	strip:SetHeight(opts.nameH)
+	A.Parchment(strip)
+	f.name = strip:CreateFontString(nil, "OVERLAY")
+	f.name:SetFont(A.FONT_BODY, opts.nameH >= 16 and 12 or 10, "")
+	f.name:SetPoint("LEFT", 5, 0)
+	f.name:SetWordWrap(false)
+	f.name:SetJustifyH("LEFT")
+	A.Ink(f.name)
+	f.level = strip:CreateFontString(nil, "OVERLAY")
+	f.level:SetFont(A.FONT_BODY, opts.nameH >= 16 and 12 or 10, "")
+	f.level:SetPoint("RIGHT", -5, 0)
+	A.Ink(f.level)
+	f.name:SetPoint("RIGHT", f.level, "LEFT", -4, 0)
+	rule(area, strip, nil, true)
+
+	f.hp = newBar(area, opts.hpH, opts.hpFont)
+	if A.db.bloodHealth ~= false then
+		f.hp:SetStatusBarTexture(A.BLOOD)
+		-- the reaction color moves to a thin strip along the top of the bar
+		f.hp.react = f.hp:CreateTexture(nil, "ARTWORK", nil, 7)
+		f.hp.react:SetPoint("TOPLEFT")
+		f.hp.react:SetPoint("TOPRIGHT")
+		f.hp.react:SetHeight(2)
+	end
+	f.hp:SetPoint("TOPLEFT", strip, "BOTTOMLEFT", 0, -1)
+	f.hp:SetPoint("TOPRIGHT", strip, "BOTTOMRIGHT", 0, -1)
+	rule(area, f.hp, nil, true)
+
+	f.pow = newBar(area, opts.powH, opts.powFont)
+	f.pow:SetPoint("TOPLEFT", f.hp, "BOTTOMLEFT", 0, -1)
+	f.pow:SetPoint("TOPRIGHT", f.hp, "BOTTOMRIGHT", 0, -1)
+
+	-- Gold frame
+	local border = A.Frame(f, opts.compact and 13 or 16)
+	border:SetPoint("TOPLEFT", -4, 4)
+	border:SetPoint("BOTTOMRIGHT", 4, -4)
+	border:SetBackdropBorderColor(A.C.gold[1], A.C.gold[2], A.C.gold[3], 1)
+	border:SetFrameLevel(f:GetFrameLevel() + 8)
+	f.border = border
+
+	frames[key] = f
+	return f
+end
+
+---------------------------------------------------------------------------
+-- Updates
+---------------------------------------------------------------------------
+local CLASSIFICATION = { elite = "Elite", rareelite = "Rare Elite", rare = "Rare", worldboss = "Boss" }
+
+local function updateName(f)
+	local u = f.unit
+	local name = UnitName(u)
+	f.name:SetText(readable(name) and name or "")
+	-- players: name in their class color
+	local cc = flag(UnitIsPlayer, u) and classColor(u)
+	if A.Flat() then
+		-- dark name strip: plain white reads best (darkened class colors vanished)
+		f.name:SetTextColor(1, 1, 1)
+	elseif cc then
+		local ink = inkOnPaper(cc)
+		f.name:SetTextColor(ink[1], ink[2], ink[3])
+	else
+		f.name:SetTextColor(A.C.ink[1], A.C.ink[2], A.C.ink[3])
+	end
+
+	local lvl = UnitLevel(u)
+	local tag = ""
+	if f.key ~= "player" then
+		local c = flag(UnitClassification, u)
+		if c and CLASSIFICATION[c] then tag = CLASSIFICATION[c] .. " " end
+	end
+	if readable(lvl) then
+		if lvl < 0 then
+			f.level:SetText(tag .. "??")
+			f.level:SetTextColor(0.62, 0.12, 0.08)
+		else
+			f.level:SetText(tag .. lvl)
+			local c = f.key ~= "player" and GetCreatureDifficultyColor and GetCreatureDifficultyColor(lvl)
+			if c then
+				f.level:SetTextColor(c.r * 0.62, c.g * 0.62, c.b * 0.62)
+			else
+				f.level:SetTextColor(A.C.ink[1], A.C.ink[2], A.C.ink[3])
+			end
+		end
+	else
+		f.level:SetText(tag)
+	end
+end
+
+local function updateHealth(f)
+	local u = f.unit
+	local cur, max = UnitHealth(u), UnitHealthMax(u)
+	local c = healthColor(u, f.key)
+	if f.hp.react then
+		f.hp:SetStatusBarColor(BLOOD[1], BLOOD[2], BLOOD[3])
+		f.hp.react:SetColorTexture(c[1], c[2], c[3], 1)
+	else
+		f.hp:SetStatusBarColor(c[1], c[2], c[3])
+	end
+	setValues(f.hp, cur, max)
+
+	local state
+	if flag(UnitIsConnected, u) == false then state = "Offline"
+	elseif flag(UnitIsGhost, u) then state = "Ghost"
+	elseif flag(UnitIsDead, u) then state = "Dead" end
+	if state then
+		f.hp.left:SetText(state)
+		f.hp.right:SetText("")
+		setValues(f.hp, 0, 1)
+		return
+	end
+	valueText(f.hp.left, cur, max, f.opts.compact)
+	percentText(f.hp.right, u, cur, max, false)
+end
+
+local function updatePower(f)
+	local u = f.unit
+	local cur, max = UnitPower(u), UnitPowerMax(u)
+	local c = powerColor(u)
+	f.pow:SetStatusBarColor(c[1], c[2], c[3])
+	setValues(f.pow, cur, max)
+	local none = readable(max) and max == 0
+	if not none then
+		local ok, z = pcall(function() return max == 0 end)
+		none = ok and z
+	end
+	if not none and not flag(UnitIsPlayer, u) then
+		-- NPCs without mana (most beasts and melee mobs) report power type mana with max 0;
+		-- when the numbers are hidden, a 0% bar that never moves is the giveaway
+		local ok, p = pcall(UnitPowerPercent or function() return nil end, u, nil, false)
+		none = ok and readable(p) and p == 0 and select(2, UnitPowerType(u)) == "MANA"
+	end
+	if none then
+		f.pow.left:SetText("")
+		f.pow.right:SetText("")
+		return
+	end
+	if f.opts.compact then
+		f.pow.left:SetText("")
+		f.pow.right:SetText("")
+	else
+		valueText(f.pow.left, cur, max, false)
+		percentText(f.pow.right, u, cur, max, true)
+	end
+end
+
+local function updatePortrait(f)
+	if not f.portrait then return end
+	SetPortraitTexture(f.portrait, f.unit)
+end
+
+local function updateRaidIcon(f)
+	if not f.raid then return end
+	local i = GetRaidTargetIndex(f.unit)
+	if readable(i) and i then
+		SetRaidTargetIconTexture(f.raid, i)
+		f.raid:Show()
+	else
+		f.raid:Hide()
+	end
+end
+
+local function updateAll(f)
+	if not UnitExists(f.unit) then return end
+	updateName(f)
+	updateHealth(f)
+	updatePower(f)
+	updatePortrait(f)
+	updateRaidIcon(f)
+	if f.UpdateExtra then f:UpdateExtra() end
+end
+
+local UNIT_EVENTS = {
+	UNIT_HEALTH = updateHealth, UNIT_MAXHEALTH = updateHealth, UNIT_CONNECTION = updateHealth,
+	UNIT_FACTION = updateHealth,
+	UNIT_POWER_UPDATE = updatePower, UNIT_POWER_FREQUENT = updatePower, UNIT_MAXPOWER = updatePower,
+	UNIT_DISPLAYPOWER = updatePower,
+	UNIT_NAME_UPDATE = updateName, UNIT_LEVEL = updateName, UNIT_CLASSIFICATION_CHANGED = updateName,
+	UNIT_PORTRAIT_MODEL_UPDATE = updatePortrait, UNIT_MODEL_CHANGED = updatePortrait,
+}
+
+local function wire(f)
+	for e in pairs(UNIT_EVENTS) do pcall(f.RegisterUnitEvent, f, e, f.unit) end
+	f:RegisterEvent("RAID_TARGET_UPDATE")
+	f:SetScript("OnEvent", function(self, event, ...)
+		local fn = UNIT_EVENTS[event]
+		if fn then fn(self)
+		elseif event == "RAID_TARGET_UPDATE" then updateRaidIcon(self)
+		else updateAll(self) end
+	end)
+	f:HookScript("OnShow", updateAll)
+	f:SetScript("OnEnter", function(self)
+		GameTooltip_SetDefaultAnchor(GameTooltip, self)
+		GameTooltip:SetUnit(self.unit)
+		GameTooltip:Show()
+	end)
+	f:SetScript("OnLeave", GameTooltip_Hide)
+end
+
+---------------------------------------------------------------------------
+-- Player extras: combat icon, combo point gems
+---------------------------------------------------------------------------
+-- Combo points: faceted amber gems centered under the player frame. They light
+-- only while you have a living target: in this world the points sit on the
+-- target, and a killing blow would otherwise leave one lit on the corpse.
+local GEM, STEP = 16, 26          -- diamond side (it shows ~23px wide when turned), spacing
+
+local function buildCombo(f)
+	local holder = CreateFrame("Frame", nil, f)
+	holder:SetSize(10, 26)
+	holder:SetPoint("TOP", f, "BOTTOM", 0, -8)
+	holder.gems = {}
+
+	local function diamond(g, layer, sub, size, r, gg, b, a)
+		local t = g:CreateTexture(nil, layer, nil, sub)
+		t:SetPoint("CENTER")
+		t:SetSize(size, size)
+		t:SetColorTexture(r, gg, b, a or 1)
+		t:SetRotation(math.rad(45))
+		return t
+	end
+
+	local function gem(i)
+		local g = holder.gems[i]
+		if g then return g end
+		g = CreateFrame("Frame", nil, holder)
+		g:SetSize(STEP, STEP)
+		diamond(g, "BACKGROUND", 0, GEM + 3, 0, 0, 0, 0.55)                  -- shadow
+		diamond(g, "BORDER", 0, GEM, 1.00, 0.84, 0.46)                        -- gold setting
+		diamond(g, "BORDER", 1, GEM - 3, 0.62, 0.42, 0.14)                    -- setting, lower bevel
+		diamond(g, "ARTWORK", 0, GEM - 5, 0.16, 0.09, 0.04)                   -- socket
+		g.fill = diamond(g, "ARTWORK", 1, GEM - 7, A.C.amber[1], A.C.amber[2], A.C.amber[3])
+		g.core = diamond(g, "ARTWORK", 2, GEM - 11, 1.00, 0.86, 0.50)         -- lit core
+		g.shine = g:CreateTexture(nil, "OVERLAY")
+		g.shine:SetSize(3, 3)
+		g.shine:SetPoint("CENTER", -2, 3)
+		g.shine:SetColorTexture(1, 1, 0.92, 0.9)
+
+		local pop = g:CreateAnimationGroup()
+		local sc = pop:CreateAnimation("Scale")
+		sc:SetScaleFrom(1.45, 1.45)
+		sc:SetScaleTo(1, 1)
+		sc:SetDuration(0.18)
+		sc:SetSmoothing("OUT")
+		sc:SetOrigin("CENTER", 0, 0)
+		g.pop = pop
+		holder.gems[i] = g
+		return g
+	end
+
+	local CP = Enum and Enum.PowerType and Enum.PowerType.ComboPoints or 4
+	local _, class = UnitClass("player")
+	local lastLit = 0
+
+	local function update()
+		local max = UnitPowerMax("player", CP)
+		local uses = class == "ROGUE" or (class == "DRUID" and select(2, UnitPowerType("player")) == "ENERGY")
+		if not uses or not readable(max) or max <= 0 then holder:Hide() return end
+		holder:Show()
+
+		local lit = 0
+		local cur = UnitPower("player", CP)
+		local living = UnitExists("target") and not flag(UnitIsDead, "target")
+		if living and readable(cur) then lit = cur end
+
+		holder:SetWidth(max * STEP)
+		for i = 1, math.max(max, #holder.gems) do
+			local g = gem(i)
+			if i > max then g:Hide() else
+				g:Show()
+				g:ClearAllPoints()
+				g:SetPoint("LEFT", holder, "LEFT", (i - 1) * STEP, 0)
+				local on = i <= lit
+				if on then
+					g.fill:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 1)
+				else
+					g.fill:SetColorTexture(BAR_BG[1], BAR_BG[2], BAR_BG[3], 1)
+				end
+				g.core:SetShown(on)
+				g.shine:SetShown(on)
+				if on and i > lastLit then g.pop:Play() end
+			end
+		end
+		lastLit = lit
+	end
+
+	local ev = CreateFrame("Frame", nil, holder)
+	pcall(ev.RegisterUnitEvent, ev, "UNIT_POWER_FREQUENT", "player")
+	pcall(ev.RegisterUnitEvent, ev, "UNIT_MAXPOWER", "player")
+	pcall(ev.RegisterUnitEvent, ev, "UNIT_DISPLAYPOWER", "player")
+	pcall(ev.RegisterUnitEvent, ev, "UNIT_HEALTH", "target")
+	pcall(ev.RegisterUnitEvent, ev, "UNIT_FLAGS", "target")
+	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+	ev:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
+	ev:RegisterEvent("PLAYER_TARGET_CHANGED")
+	ev:SetScript("OnEvent", update)
+	update()
+end
+
+local function playerExtras(f)
+	local ev = CreateFrame("Frame", nil, f)
+	ev:RegisterEvent("PLAYER_REGEN_DISABLED")
+	ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+	ev:SetScript("OnEvent", function(_, e)
+		local fight = e == "PLAYER_REGEN_DISABLED"
+		f.combat:SetShown(fight)
+		local c = fight and { 1, 0.45, 0.3 } or A.C.gold
+		f.border:SetBackdropBorderColor(c[1], c[2], c[3], 1)
+	end)
+	buildCombo(f)
+end
+
+---------------------------------------------------------------------------
+-- Target extras: cast bar, auras
+---------------------------------------------------------------------------
+local MAX_AURAS, AURA_SZ = 12, 24
+
+local function buildCastBar(f)
+	local cb = CreateFrame("StatusBar", nil, f)
+	cb:SetStatusBarTexture(A.BAR)
+	cb:SetHeight(14)
+	-- right under the frame, or under the aura row when the target has auras.
+	-- Iron: icon at the frame's left edge, then the casing (its finials reach
+	-- ~27px past the bar), ending just inside the frame's right edge.
+	function cb.place(hasAuras)
+		local y = hasAuras and -(8 + AURA_SZ + 14) or -12
+		cb:ClearAllPoints()
+		cb:SetPoint("TOPLEFT", f, "BOTTOMLEFT", A.Iron() and 54 or 18, y)
+		cb:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", A.Iron() and -28 or 0, y)
+	end
+	cb.place(false)
+	f.castBar = cb
+	cb:SetMinMaxValues(0, 1)
+	local bg = cb:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints()
+	bg:SetColorTexture(BAR_BG[1], BAR_BG[2], BAR_BG[3], 1)
+	cb.icon = cb:CreateTexture(nil, "ARTWORK")
+	cb.icon:SetSize(14, 14)
+	cb.icon:SetPoint("RIGHT", cb, "LEFT", -2, 0)
+	cb.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	cb.text = cb:CreateFontString(nil, "OVERLAY")
+	cb.text:SetFont(A.FONT_BODY, 10, "OUTLINE")
+	cb.text:SetPoint("LEFT", 4, 0)
+	cb.text:SetPoint("RIGHT", -4, 0)
+	cb.text:SetJustifyH("LEFT")
+	if A.Iron() then
+		A.BarCase(cb, nil, 14)
+		local ie = A.Frame(cb, 8, true)
+		ie:SetPoint("TOPLEFT", cb.icon, "TOPLEFT", -3, 3)
+		ie:SetPoint("BOTTOMRIGHT", cb.icon, "BOTTOMRIGHT", 3, -3)
+		cb.icon:ClearAllPoints()
+		cb.icon:SetPoint("TOPLEFT", cb, "TOPLEFT", -50, 0)   -- 4px in from the frame's left edge
+	else
+		local edge = A.Frame(cb, 8, true)
+		edge:SetPoint("TOPLEFT", cb.icon, "TOPLEFT", -3, 3)
+		edge:SetPoint("BOTTOMRIGHT", 3, -3)
+	end
+	cb:Hide()
+
+	local unit = f.unit
+	local function start(channel)
+		local name, _, tex, s, e, notInt
+		if channel then
+			name, _, tex, s, e, _, notInt = UnitChannelInfo(unit)
+		else
+			name, _, tex, s, e, _, _, notInt = UnitCastingInfo(unit)
+		end
+		if not name then return false end
+		cb.s, cb.e, cb.channel = s, e, channel
+		cb.t0, cb.est, cb.timer = GetTime(), nil, false
+		-- this client hands out the target's cast times as secret values: let
+		-- the status bar run the timer itself from a duration object if it can
+		local durFn = channel and UnitChannelDuration or UnitCastingDuration
+		if cb.SetTimerDuration and durFn then
+			local ok, d = pcall(durFn, unit)
+			if ok and d then
+				local dir = Enum.StatusBarTimerDirection
+				local interp = Enum.StatusBarInterpolation
+				cb.timer = pcall(cb.SetTimerDuration, cb, d,
+					interp and interp.Immediate or 0,
+					dir and (channel and dir.RemainingTime or dir.ElapsedTime) or nil) and true or false
+			end
+		end
+		-- last resort: the spell's listed cast time, timed from now
+		if not cb.timer then
+			local ok, info = pcall(C_Spell.GetSpellInfo, name)
+			if ok and info then
+				pcall(function() if info.castTime > 0 then cb.est = info.castTime end end)
+			end
+		end
+		pcall(cb.text.SetText, cb.text, name)
+		pcall(cb.icon.SetTexture, cb.icon, tex)
+		local ok, locked = pcall(function() return notInt and true or false end)
+		if ok and locked then cb:SetStatusBarColor(0.66, 0.64, 0.60) else cb:SetStatusBarColor(A.C.amber[1], A.C.amber[2], A.C.amber[3]) end
+		cb:Show()
+		return true
+	end
+	local function refresh()
+		if not (start(false) or start(true)) then cb:Hide() end
+	end
+	cb:SetScript("OnUpdate", function(self)
+		if self.timer then return end
+		local ok, v = pcall(function()
+			local p = (GetTime() * 1000 - self.s) / (self.e - self.s)
+			return self.channel and (1 - p) or p
+		end)
+		if not ok then
+			local el = GetTime() - self.t0
+			if self.est then
+				v = el * 1000 / self.est
+				if self.channel then v = 1 - v end
+				v = math.max(0, math.min(1, v))
+			else
+				-- no timing at all: an easing fill that shows the cast is live
+				v = 1 - math.exp(-el / 1.2)
+				if self.channel then v = 1 - v end
+			end
+			self:SetValue(v)
+			return
+		end
+		if v > 1.05 or v < -0.05 then self:Hide() return end
+		self:SetValue(v)
+	end)
+
+	local ev = CreateFrame("Frame", nil, f)
+	for _, e in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED",
+	                     "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_DELAYED",
+	                     "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP",
+	                     "UNIT_SPELLCAST_CHANNEL_UPDATE" }) do
+		pcall(ev.RegisterUnitEvent, ev, e, unit)
+	end
+	ev:RegisterEvent("PLAYER_TARGET_CHANGED")
+	ev:SetScript("OnEvent", refresh)
+end
+
+local function buildAuras(f)
+	local row = CreateFrame("Frame", nil, f)
+	row:SetPoint("TOPLEFT", f, "BOTTOMLEFT", -2, -8)
+	row:SetSize(MAX_AURAS * (AURA_SZ + 3), AURA_SZ)
+	row.buttons = {}
+
+	for i = 1, MAX_AURAS do
+		local b = CreateFrame("Frame", nil, row)
+		b:SetSize(AURA_SZ, AURA_SZ)
+		b:SetPoint("LEFT", (i - 1) * (AURA_SZ + 3), 0)
+		b.icon = b:CreateTexture(nil, "ARTWORK")
+		b.icon:SetPoint("TOPLEFT", 2, -2)
+		b.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+		b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		local be = A.Frame(b, 8, true)
+		be:SetAllPoints()
+		be:SetFrameLevel(b:GetFrameLevel() + 2)
+		b.cd = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
+		b.cd:SetAllPoints(b.icon)
+		b.cd:SetReverse(true)
+		-- countdown numbers do not fit 24px icons; they ran into each other
+		if b.cd.SetHideCountdownNumbers then b.cd:SetHideCountdownNumbers(true) end
+		if b.cd.SetDrawEdge then b.cd:SetDrawEdge(false) end
+		b.count = b:CreateFontString(nil, "OVERLAY")
+		b.count:SetFont(A.FONT_BODY, 10, "OUTLINE")
+		b.count:SetPoint("BOTTOMRIGHT", -1, 1)
+		b:EnableMouse(true)
+		b:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+			if self.auraID and GameTooltip.SetUnitAuraByAuraInstanceID then
+				pcall(GameTooltip.SetUnitAuraByAuraInstanceID, GameTooltip, f.unit, self.auraID)
+			end
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", GameTooltip_Hide)
+		b:Hide()
+		row.buttons[i] = b
+	end
+
+	local function update()
+		local unit = f.unit
+		local hostile = flag(UnitCanAttack, "player", unit)
+		local filter = (hostile == false) and "HELPFUL" or "HARMFUL|PLAYER"
+		local shown = 0
+		if UnitExists(unit) and C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+			for i = 1, 40 do
+				if shown >= MAX_AURAS then break end
+				local ok, data = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filter)
+				if not ok or not data then break end
+				shown = shown + 1
+				local b = row.buttons[shown]
+				pcall(b.icon.SetTexture, b.icon, data.icon)
+				b.auraID = data.auraInstanceID
+				if not pcall(function()
+					b.count:SetText(data.applications > 1 and data.applications or "")
+				end) then b.count:SetText("") end
+				if not pcall(function()
+					if data.duration > 0 then
+						b.cd:SetCooldown(data.expirationTime - data.duration, data.duration)
+					else
+						b.cd:Clear()
+					end
+				end) then b.cd:Clear() end
+				b:Show()
+			end
+		end
+		for i = shown + 1, MAX_AURAS do row.buttons[i]:Hide() end
+		if f.castBar then f.castBar.place(shown > 0) end
+	end
+
+	local ev = CreateFrame("Frame", nil, f)
+	pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", f.unit)
+	ev:RegisterEvent("PLAYER_TARGET_CHANGED")
+	ev:SetScript("OnEvent", update)
+end
+
+---------------------------------------------------------------------------
+-- Retire Blizzard's frames
+---------------------------------------------------------------------------
+local function retireBlizzard()
+	-- The cast bar can hang off the player frame; keep it alive.
+	if PlayerCastingBarFrame and PlayerCastingBarFrame:GetParent() == PlayerFrame then
+		PlayerCastingBarFrame:SetParent(UIParent)
+	end
+	for _, fr in ipairs({ PlayerFrame, TargetFrame, PetFrame, ComboFrame }) do
+		if fr then
+			fr:UnregisterAllEvents()
+			A.Retire(fr)
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- Positions and move mode
+---------------------------------------------------------------------------
+local function place(f)
+	local p = A.db.pos[f.key] or DEFAULT_POS[f.key]
+	f:ClearAllPoints()
+	f:SetPoint(p[1], _G[p[2]] or UIParent, p[3], p[4], p[5])
+end
+
+local function save(f)
+	local point, _, rel, x, y = f:GetPoint(1)
+	A.db.pos[f.key] = { point, "UIParent", rel, math.floor(x + 0.5), math.floor(y + 0.5) }
+end
+
+local handles = {}
+local function handle(f)
+	if handles[f] then return handles[f] end
+	local h = CreateFrame("Frame", nil, UIParent)
+	h:SetAllPoints(f)
+	h:SetFrameStrata("DIALOG")
+	h:EnableMouse(true)
+	h:RegisterForDrag("LeftButton")
+	local t = h:CreateTexture(nil, "BACKGROUND")
+	t:SetAllPoints()
+	t:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.35)
+	local label = h:CreateFontString(nil, "OVERLAY")
+	label:SetFont(A.FONT_TITLE, 14, "OUTLINE")
+	label:SetPoint("CENTER")
+	label:SetText(f.key == "tot" and "Target of target" or (f.key:gsub("^%l", string.upper)))
+	label:SetFont(A.FONT_TITLE, f.opts.compact and 11 or 14, "OUTLINE")
+	h:SetScript("OnDragStart", function() if not InCombatLockdown() then f:StartMoving() end end)
+	h:SetScript("OnDragStop", function() f:StopMovingOrSizing(); save(f) end)
+	handles[f] = h
+	return h
+end
+
+function A.MoveMode(cmd)
+	for _, f in pairs(frames) do
+		if cmd == "reset" then
+			A.db.pos[f.key] = nil
+			place(f)
+		elseif cmd == "unlock" then
+			if f.key ~= "player" then UnregisterUnitWatch(f); f:Show() end
+			handle(f):Show()
+		else
+			handle(f):Hide()
+			if f.key ~= "player" then RegisterUnitWatch(f) end
+		end
+	end
+	if cmd == "unlock" then A.Print("drag the frames, then /ox lock") end
+end
+
+---------------------------------------------------------------------------
+local function build()
+	retireBlizzard()
+
+	local player = create("player", "player", {
+		width = 270, portrait = "LEFT", nameH = 18, hpH = 26, powH = 16, hpFont = 13, powFont = 11,
+	})
+	wire(player)
+	player:RegisterEvent("PLAYER_ENTERING_WORLD")
+	playerExtras(player)
+
+	local target = create("target", "target", {
+		width = 270, portrait = "RIGHT", nameH = 18, hpH = 26, powH = 16, hpFont = 13, powFont = 11,
+	})
+	wire(target)
+	target:RegisterEvent("PLAYER_TARGET_CHANGED")
+	RegisterUnitWatch(target)
+	buildCastBar(target)
+	buildAuras(target)
+
+	local tot = create("tot", "targettarget", {
+		width = 130, nameH = 14, hpH = 16, powH = 5, hpFont = 10, powFont = 8, compact = true,
+	})
+	wire(tot)
+	tot:RegisterEvent("PLAYER_TARGET_CHANGED")
+	pcall(tot.RegisterUnitEvent, tot, "UNIT_TARGET", "target")
+	RegisterUnitWatch(tot)
+	-- targettarget has no events of its own; poll lightly while shown
+	local acc = 0
+	tot:HookScript("OnUpdate", function(self, el)
+		acc = acc + el
+		if acc > 0.2 then acc = 0; updateAll(self) end
+	end)
+
+	local pet = create("pet", "pet", {
+		width = 130, nameH = 14, hpH = 16, powH = 5, hpFont = 10, powFont = 8, compact = true,
+	})
+	wire(pet)
+	pcall(pet.RegisterUnitEvent, pet, "UNIT_PET", "player")
+	RegisterUnitWatch(pet)
+
+	for _, f in pairs(frames) do place(f) end
+	updateAll(player)
+end
+
+A.Module("unitframes", function()
+	if InCombatLockdown() then
+		local w = CreateFrame("Frame")
+		w:RegisterEvent("PLAYER_REGEN_ENABLED")
+		w:SetScript("OnEvent", function(self) self:UnregisterAllEvents(); build() end)
+	else
+		build()
+	end
+end)

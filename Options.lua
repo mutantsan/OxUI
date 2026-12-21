@@ -1,0 +1,556 @@
+-- OxUI Options: an "OxUI" button in the Esc menu opens this window
+-- (so does /ox). Groups down the left (General, Action bars, Cast bar, ...);
+-- each group's page has its on/off switch first, then its own settings and tools.
+
+local _, A = ...
+
+
+local win, reloadBtn
+local pending = false
+
+local function markReload()
+	pending = true
+	if reloadBtn then reloadBtn.glow:Show() end
+end
+
+---------------------------------------------------------------------------
+-- Widgets in the OxUI style
+---------------------------------------------------------------------------
+local function heading(parent, text)
+	local fs = parent:CreateFontString(nil, "OVERLAY")
+	fs:SetFont(A.FONT_TITLE, 15, "")
+	fs:SetTextColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
+	fs:SetShadowColor(0, 0, 0, 1)
+	fs:SetShadowOffset(1, -1)
+	fs:SetText(text)
+	local rule = parent:CreateTexture(nil, "ARTWORK")
+	rule:SetColorTexture(A.C.bronze[1], A.C.bronze[2], A.C.bronze[3], 0.8)
+	rule:SetHeight(1)
+	rule:SetPoint("TOPLEFT", fs, "BOTTOMLEFT", 0, -3)
+	rule:SetWidth(150)
+	return fs
+end
+
+local function button(parent, text, width, onClick)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(width, 24)
+	local bg = b:CreateTexture(nil, "BACKGROUND")
+	bg:SetPoint("TOPLEFT", 2, -2)
+	bg:SetPoint("BOTTOMRIGHT", -2, 2)
+	bg:SetTexture(A.PARCHMENT)
+	local fr = A.Frame(b, 8, true)
+	fr:SetAllPoints()
+	local hl = b:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetPoint("TOPLEFT", 3, -3)
+	hl:SetPoint("BOTTOMRIGHT", -3, 3)
+	hl:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.18)
+	b.glow = b:CreateTexture(nil, "ARTWORK")
+	b.glow:SetPoint("TOPLEFT", 3, -3)
+	b.glow:SetPoint("BOTTOMRIGHT", -3, 3)
+	b.glow:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.3)
+	b.glow:Hide()
+	local fs = b:CreateFontString(nil, "OVERLAY")
+	fs:SetFont(A.FONT_BODY, 11, "")
+	fs:SetPoint("CENTER", 0, 0)
+	A.Ink(fs)
+	fs:SetText(text)
+	b.label = fs
+	b:SetScript("OnClick", onClick)
+	b:SetScript("OnMouseDown", function() fs:SetPoint("CENTER", 1, -1) end)
+	b:SetScript("OnMouseUp", function() fs:SetPoint("CENTER", 0, 0) end)
+	return b
+end
+
+local checks = {}
+local function check(parent, text, get, set, note)
+	local c = CreateFrame("Button", nil, parent)
+	c:SetSize(300, 20)
+	local box = CreateFrame("Frame", nil, c)
+	box:SetSize(18, 18)
+	box:SetPoint("LEFT")
+	local bg = box:CreateTexture(nil, "BACKGROUND")
+	bg:SetPoint("TOPLEFT", 2, -2)
+	bg:SetPoint("BOTTOMRIGHT", -2, 2)
+	bg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
+	local fr = A.Frame(box, 7, true)
+	fr:SetAllPoints()
+	local tick = box:CreateTexture(nil, "OVERLAY")
+	tick:SetPoint("CENTER", 1, 0)
+	tick:SetSize(20, 20)
+	tick:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+	tick:SetVertexColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
+	local fs = c:CreateFontString(nil, "OVERLAY")
+	fs:SetFont(A.FONT_BODY, 12, "")
+	fs:SetPoint("LEFT", box, "RIGHT", 7, 0)
+	fs:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])
+	fs:SetText(text)
+	local hl = c:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetAllPoints()
+	hl:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.08)
+	c.refresh = function() tick:SetShown(get() and true or false) end
+	c:SetScript("OnClick", function()
+		set(not get())
+		c.refresh()
+	end)
+	if note then
+		c:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:AddLine(text, A.C.amber[1], A.C.amber[2], A.C.amber[3])
+			GameTooltip:AddLine(note, 1, 1, 1, true)
+			GameTooltip:Show()
+		end)
+		c:SetScript("OnLeave", GameTooltip_Hide)
+	end
+	checks[#checks + 1] = c
+	return c
+end
+
+---------------------------------------------------------------------------
+-- Slider in the OxUI style: dark trough, amber fill, diamond thumb.
+---------------------------------------------------------------------------
+local sliders = {}
+-- With `onRelease`, set() runs once when the mouse lets go, not on every step.
+local function slider(parent, text, lo, hi, step, get, set, fmt, onRelease)
+	local holder = CreateFrame("Frame", nil, parent)
+	holder:SetSize(300, 40)
+	local label = holder:CreateFontString(nil, "OVERLAY")
+	label:SetFont(A.FONT_BODY, 12, "")
+	label:SetPoint("TOPLEFT")
+	label:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])
+	label:SetText(text)
+	local value = holder:CreateFontString(nil, "OVERLAY")
+	value:SetFont(A.FONT_BODY, 12, "")
+	value:SetPoint("TOPRIGHT", -40, 0)
+	value:SetTextColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
+
+	local sl = CreateFrame("Slider", nil, holder)
+	sl:SetOrientation("HORIZONTAL")
+	sl:SetPoint("TOPLEFT", 4, -20)
+	sl:SetPoint("TOPRIGHT", -44, -20)
+	sl:SetHeight(14)
+	sl:SetMinMaxValues(lo, hi)
+	sl:SetValueStep(step)
+	sl:SetObeyStepOnDrag(true)
+	local trough = sl:CreateTexture(nil, "BACKGROUND")
+	trough:SetPoint("LEFT"); trough:SetPoint("RIGHT")
+	trough:SetHeight(6)
+	trough:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
+	local fr = A.Frame(sl, 6, true)
+	fr:SetPoint("TOPLEFT", trough, "TOPLEFT", -2, 2)
+	fr:SetPoint("BOTTOMRIGHT", trough, "BOTTOMRIGHT", 2, -2)
+	local fill = sl:CreateTexture(nil, "ARTWORK")
+	fill:SetPoint("LEFT", trough, "LEFT")
+	fill:SetHeight(6)
+	fill:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.8)
+	local thumb = sl:CreateTexture(nil, "OVERLAY")
+	thumb:SetSize(12, 12)
+	thumb:SetColorTexture(1, 0.86, 0.5, 1)
+	thumb:SetRotation(math.rad(45))
+	sl:SetThumbTexture(thumb)
+
+	local function show(v)
+		value:SetText(fmt and fmt(v) or tostring(v))
+		local w = sl:GetWidth()
+		fill:SetWidth(math.max(1, w * (v - lo) / (hi - lo)))
+	end
+	local quiet, last = false, nil
+	sl:SetScript("OnValueChanged", function(_, v)
+		v = math.floor(v / step + 0.5) * step
+		show(v)
+		last = v
+		if not quiet and not onRelease then set(v) end
+	end)
+	if onRelease then
+		sl:SetScript("OnMouseUp", function()
+			if last and last ~= get() then set(last) end
+		end)
+	end
+	holder.refresh = function()
+		quiet = true
+		sl:SetValue(get())
+		quiet = false
+		show(get())
+	end
+	sl:SetScript("OnSizeChanged", function() show(get()) end)
+	sliders[#sliders + 1] = holder
+	return holder
+end
+
+local function note(parent, text)
+	local fs = parent:CreateFontString(nil, "OVERLAY")
+	fs:SetFont(A.FONT_BODY, 10, "")
+	fs:SetWidth(320)
+	fs:SetJustifyH("LEFT")
+	fs:SetTextColor(0.75, 0.80, 0.72)
+	fs:SetText(text)
+	return fs
+end
+
+---------------------------------------------------------------------------
+-- Groups. Each entry: a part key (its on/off switch, nil for General),
+-- then a list of items: check / slider / button / note.
+---------------------------------------------------------------------------
+local moving = false
+---------------------------------------------------------------------------
+-- Dropdown: a button showing the current choice; click opens the list below.
+-- options = { { key, label }, ... }
+---------------------------------------------------------------------------
+local choices = {}
+local function choice(parent, text, options, get, set)
+	local holder = CreateFrame("Frame", nil, parent)
+	holder:SetSize(300, 52)
+	local label = holder:CreateFontString(nil, "OVERLAY")
+	label:SetFont(A.FONT_BODY, 12, "")
+	label:SetPoint("TOPLEFT")
+	label:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])
+	label:SetText(text)
+
+	local function labelOf(key)
+		for _, o in ipairs(options) do if o[1] == key then return o[2] end end
+		return tostring(key)
+	end
+
+	local list
+	local box = button(holder, "", 220, function()
+		if list:IsShown() then list:Hide() else list:Show() end
+	end)
+	box:SetPoint("TOPLEFT", 0, -20)
+	box.label:ClearAllPoints()
+	box.label:SetPoint("LEFT", 10, 0)
+	local arrow = box:CreateFontString(nil, "OVERLAY")
+	arrow:SetFont(A.FONT_BODY, 11, "")
+	arrow:SetPoint("RIGHT", -10, 0)
+	A.Ink(arrow)
+	arrow:SetText("v")
+
+	list = CreateFrame("Frame", nil, box)
+	list:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -2)
+	list:SetSize(220, #options * 22 + 8)
+	list:SetFrameStrata("FULLSCREEN_DIALOG")
+	local bg = A.Panel(list, 0.98)
+	bg:SetAllPoints()
+	A.Wrap(list, list, 10, true)
+	list:Hide()
+	list:EnableMouse(true)
+	for i, o in ipairs(options) do
+		local row = CreateFrame("Button", nil, list)
+		row:SetSize(212, 22)
+		row:SetPoint("TOPLEFT", 4, -4 - (i - 1) * 22)
+		local fs = row:CreateFontString(nil, "OVERLAY")
+		fs:SetFont(A.FONT_BODY, 11, "")
+		fs:SetPoint("LEFT", 8, 0)
+		fs:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])
+		fs:SetText(o[2])
+		local hl = row:CreateTexture(nil, "HIGHLIGHT")
+		hl:SetAllPoints()
+		hl:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.18)
+		row:SetScript("OnClick", function()
+			list:Hide()
+			if o[1] ~= get() then set(o[1]) end
+			holder.refresh()
+		end)
+	end
+
+	holder.refresh = function() box.label:SetText(labelOf(get())) end
+	holder:SetScript("OnHide", function() list:Hide() end)
+	choices[#choices + 1] = holder
+	return holder
+end
+
+local moveButtons = {}
+local function toggleMove()
+	if InCombatLockdown() then A.Print("not in combat") return end
+	moving = not moving
+	if A.MoveMode then A.MoveMode(moving and "unlock" or "lock") end
+	for _, b in ipairs(moveButtons) do b.label:SetText(moving and "Lock frames" or "Move frames") end
+end
+local function resetPositions()
+	if InCombatLockdown() then return end
+	if A.MoveMode then A.MoveMode("reset") end
+end
+
+local function refreshBars() if A.RefreshActionButtons then A.RefreshActionButtons() end end
+
+local GROUPS = {
+	{ name = "General", items = {
+		{ "button", "Show hidden frames", function() wipe(A.db.hidden); markReload() end },
+		{ "note", "To hide anything for good: hover it and type /ox hide. Show hidden frames brings them all back after a reload." },
+	} },
+	{ name = "Style", items = {
+		{ "choice", "Look", function()
+			local o = {}
+			for _, st in ipairs(A.STYLES) do o[#o + 1] = { st.key, st.name } end
+			return o
+		end, function() return A.Style() end, function(v) A.db.style = v; markReload() end },
+		{ "note", "Forged iron: dark iron frames, aged paper, charcoal panels.\nGold: the same with thin gold frames.\nTokyo Night, Nord, One Dark Pro, Black'n'White: flat themes with 1px borders, solid panels and a mono font.\n\nTakes effect after reloading the UI. New art needs one full game restart the first time." },
+	} },
+	{ name = "Action bars", part = "actionbars", items = {
+		{ "slider", "Size (Edit Mode icon size)", 50, 200, 10, function() return math.floor((A.db.barScale or 0.7) * 10 + 0.5) * 10 end,
+			function(v)
+				if A.SetBarSize and A.SetBarSize(v) then A.db.barScale = v / 100 end
+			end, function(v) return v .. "%" end, true },
+		{ "check", "Show empty slots", function() return A.db.showEmpty ~= false end,
+			function(v) A.db.showEmpty = v; refreshBars() end,
+			"Empty slots are drawn faded; off, they are invisible (you can still drag spells onto them)." },
+		{ "check", "Show keybinds", function() return A.db.showKeybinds ~= false end,
+			function(v) A.db.showKeybinds = v; refreshBars() end },
+		{ "check", "Flash when ready", function() return A.db.readyFlash ~= false end,
+			function(v) A.db.readyFlash = v end,
+			"A button flashes once when its cooldown runs out (not after the global cooldown)." },
+		{ "button", "Line up bars", function()
+			if A.SetBarSize then A.SetBarSize(math.floor((A.db.barScale or 0.7) * 100 + 0.5)) end
+		end },
+		{ "note", "Size is Edit Mode's Icon Size for every action bar, saved in your Edit Mode layout (a custom one: Blizzard's presets can't be changed). The bars along the bottom shrink together around their bottom-center, so your arrangement keeps its shape. Moved bars in Edit Mode? Line up bars takes the new arrangement as the shape." },
+	} },
+	{ name = "Cast bar", part = "castbar", items = {
+		{ "button", "Move frames", toggleMove, true },
+		{ "button", "Reset positions", resetPositions },
+		{ "note", "Sits just above the action bars until you drag it somewhere; Reset puts it back there." },
+	} },
+	{ name = "Cooldowns", part = "cooldowns", label = "Cooldown panel (paladin for now)", items = {
+		{ "check", "Faded out of combat", function() return A.db.cdFadeOOC ~= false end,
+			function(v) A.db.cdFadeOOC = v end },
+		{ "check", "Pulse on missing buffs", function() return A.db.cdPulse ~= false end,
+			function(v) A.db.cdPulse = v; if A.CooldownsRefresh then A.CooldownsRefresh() end end,
+			"Aura, blessing and (in combat) seal glow when they're missing." },
+		{ "button", "Move frames", toggleMove, true },
+		{ "button", "Reset positions", resetPositions },
+		{ "note", "Seal and its time left, your important cooldowns, a swing timer and the cast bar, in one panel above the action bars. The swing timer reads your hits on the target (no combat log on this client), so in groups it can now and then be reset by someone else's melee." },
+	} },
+	{ name = "Unit frames", part = "unitframes", items = {
+		{ "check", "Blood health bars", function() return A.db.bloodHealth ~= false end,
+			function(v) A.db.bloodHealth = v; markReload() end,
+			"Crimson liquid health fills, with friend/foe shown as a thin colored line on top. Off: health colored by reaction. Takes effect after reloading the UI." },
+		{ "button", "Move frames", toggleMove, true },
+		{ "button", "Reset positions", resetPositions },
+	} },
+	{ name = "Minimap", part = "minimap", items = {
+		{ "check", "24-hour clock", function() return A.db.clock24 end,
+			function(v) A.db.clock24 = v; if A.RefreshMinimap then A.RefreshMinimap() end end },
+		{ "check", "Coordinates", function() return A.db.coords end,
+			function(v) A.db.coords = v; if A.RefreshMinimap then A.RefreshMinimap() end end },
+		{ "check", "Addon button drawer pinned open", function() return A.db.drawerOpen end,
+			function(v) if A.SetDrawer then A.SetDrawer(v) end end },
+		{ "check", "Hide bag buttons", function() return A.db.hideBags end,
+			function(v) A.db.hideBags = v; markReload() end, "Takes effect after reloading the UI." },
+	} },
+	{ name = "XP bar", part = "xpbar", items = {} },
+	{ name = "Level-up banner", part = "levelup", items = {
+		{ "button", "Preview", function() if A.PreviewLevelUp then A.PreviewLevelUp() end end },
+	} },
+	{ name = "Chat", part = "chat", items = {
+		{ "check", "Hide chat", function() return A.char.chatHidden end,
+			function(v) if A.SetChatHidden then A.SetChatHidden(v) end end },
+		{ "check", "Damage meter in a chat tab", function() return A.db.modules.meter ~= false end,
+			function(v) A.db.modules.meter = v; markReload() end, "Takes effect after reloading the UI." },
+		{ "button", "Rebuild chat tabs", function() if A.SetupChatTabs then A.SetupChatTabs() end end },
+	} },
+	{ name = "Buffs", part = "buffs", items = {} },
+	{ name = "Tooltips", part = "tooltip", items = {} },
+	{ name = "Quest tracker", part = "tracker", items = {} },
+	{ name = "Character", part = "character", label = "Enchant labels on the character sheet", items = {} },
+	{ name = "Poisons", part = "poisons", label = "Poison button (rogues)", items = {
+		{ "check", "Swap hands", function() return A.db.poisons and A.db.poisons.swap end,
+			function() if A.PoisonCommand then A.PoisonCommand("swap") end end,
+			"Left-click poisons the off hand, right-click the main hand." },
+	} },
+}
+
+---------------------------------------------------------------------------
+-- Window
+---------------------------------------------------------------------------
+local pages, tabs = {}, {}
+
+local function selectGroup(i)
+	for j, p in ipairs(pages) do
+		p:SetShown(i == j)
+		tabs[j].sel:SetShown(i == j)
+		tabs[j].bar:SetShown(i == j)
+		tabs[j].text:SetTextColor(unpack(i == j and { 1, 0.86, 0.5 } or { 0.85, 0.82, 0.74 }))
+	end
+	A.char.optionsGroup = i
+end
+
+local function buildPage(parent, g)
+	local page = CreateFrame("Frame", nil, parent)
+	page:SetPoint("TOPLEFT", 196, -58)
+	page:SetPoint("BOTTOMRIGHT", -24, 56)
+	local h = heading(page, g.name)
+	h:SetPoint("TOPLEFT")
+	local y = -30
+	local function put(w, height)
+		w:SetPoint("TOPLEFT", 0, y)
+		y = y - height
+	end
+	if g.part then
+		local key = g.part
+		put(check(page, g.label or "Enabled",
+			function() return A.db.modules[key] ~= false end,
+			function(v) A.db.modules[key] = v; markReload() end,
+			"Turns this part of OxUI on or off. Takes effect after reloading the UI."), 34)
+	end
+	for _, it in ipairs(g.items) do
+		local kind = it[1]
+		if kind == "check" then
+			put(check(page, it[2], it[3], it[4], it[5]), 26)
+		elseif kind == "slider" then
+			put(slider(page, it[2], it[3], it[4], it[5], it[6], it[7], it[8], it[9]), 48)
+		elseif kind == "button" then
+			local b = button(page, it[2], 170, it[3])
+			if it[4] then moveButtons[#moveButtons + 1] = b end
+			put(b, 32)
+		elseif kind == "choice" then
+			put(choice(page, it[2], it[3](), it[4], it[5]), 60)
+		elseif kind == "note" then
+			local n = note(page, it[2])
+			put(n, n:GetStringHeight() + 10)
+		end
+	end
+	if not g.part and #g.items == 0 then page:Hide() end
+	return page
+end
+
+local function build()
+	win = CreateFrame("Frame", "OxUIOptions", UIParent)
+	win:SetSize(580, 460)
+	win:SetPoint("CENTER", 0, 40)
+	win:SetFrameStrata("DIALOG")
+	win:SetToplevel(true)
+	win:EnableMouse(true)
+	win:SetMovable(true)
+	win:SetClampedToScreen(true)
+	win:RegisterForDrag("LeftButton")
+	win:SetScript("OnDragStart", win.StartMoving)
+	win:SetScript("OnDragStop", win.StopMovingOrSizing)
+	tinsert(UISpecialFrames, "OxUIOptions")   -- Esc closes it
+
+	local bg = A.Panel(win, 1)
+	bg:SetAllPoints()
+	local edge = A.Wrap(win, win, 18)
+	edge:SetFrameLevel(win:GetFrameLevel() + 10)
+
+	-- title strip
+	local title = CreateFrame("Frame", nil, win)
+	title:SetPoint("TOPLEFT")
+	title:SetPoint("TOPRIGHT")
+	title:SetHeight(40)
+	A.Parchment(title, "BOTTOM")
+	local t = title:CreateFontString(nil, "OVERLAY")
+	t:SetFont(A.FONT_TITLE, 22, "")
+	t:SetPoint("CENTER", 0, 1)
+	A.Ink(t)
+	t:SetText("OxUI")
+	local gem = title:CreateTexture(nil, "OVERLAY")
+	gem:SetSize(22, 22)
+	gem:SetPoint("RIGHT", t, "LEFT", -10, 0)
+	gem:SetTexture("Interface\\Icons\\INV_Misc_Gem_Topaz_02")
+	gem:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	local gem2 = title:CreateTexture(nil, "OVERLAY")
+	gem2:SetSize(22, 22)
+	gem2:SetPoint("LEFT", t, "RIGHT", 10, 0)
+	gem2:SetTexture("Interface\\Icons\\INV_Misc_Gem_Emerald_02")
+	gem2:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+	local close = button(title, "X", 26, function() win:Hide() end)
+	close:SetPoint("RIGHT", -10, 0)
+
+	-- sidebar: a darker inset column of group names
+	local side = CreateFrame("Frame", nil, win)
+	side:SetPoint("TOPLEFT", 14, -52)
+	side:SetPoint("BOTTOMLEFT", 14, 52)
+	side:SetWidth(160)
+	local sbg = side:CreateTexture(nil, "BACKGROUND", nil, 1)
+	sbg:SetAllPoints()
+	sbg:SetColorTexture(0, 0, 0, 0.28)
+	local sfr = A.Frame(side, 10, true)
+	sfr:SetAllPoints()
+
+	for i, g in ipairs(GROUPS) do
+		local tab = CreateFrame("Button", nil, side)
+		tab:SetHeight(24)
+		tab:SetPoint("TOPLEFT", 4, -6 - (i - 1) * 25)
+		tab:SetPoint("TOPRIGHT", -4, -6 - (i - 1) * 25)
+		tab.sel = tab:CreateTexture(nil, "BACKGROUND", nil, 2)
+		tab.sel:SetAllPoints()
+		tab.sel:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.16)
+		tab.bar = tab:CreateTexture(nil, "ARTWORK")
+		tab.bar:SetPoint("TOPLEFT"); tab.bar:SetPoint("BOTTOMLEFT")
+		tab.bar:SetWidth(3)
+		tab.bar:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 1)
+		local hl = tab:CreateTexture(nil, "HIGHLIGHT")
+		hl:SetAllPoints()
+		hl:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.08)
+		tab.text = tab:CreateFontString(nil, "OVERLAY")
+		tab.text:SetFont(A.FONT_BODY, 12, "")
+		tab.text:SetPoint("LEFT", 12, 0)
+		tab.text:SetText(g.name)
+		-- a small dot for parts that are switched off
+		tab.off = tab:CreateTexture(nil, "OVERLAY")
+		tab.off:SetSize(6, 6)
+		tab.off:SetPoint("RIGHT", -8, 0)
+		tab.off:SetColorTexture(0.55, 0.50, 0.42, 1)
+		tab.part = g.part
+		tab:SetScript("OnClick", function() selectGroup(i) end)
+		tabs[i] = tab
+		pages[i] = buildPage(win, g)
+	end
+
+	reloadBtn = button(win, "Reload UI", 150, ReloadUI)
+	reloadBtn:SetPoint("BOTTOMRIGHT", -20, 18)
+	local n = win:CreateFontString(nil, "OVERLAY")
+	n:SetFont(A.FONT_BODY, 10, "")
+	n:SetPoint("RIGHT", reloadBtn, "LEFT", -12, 0)
+	n:SetTextColor(0.75, 0.80, 0.72)
+	n:SetText("Turning parts on or off needs a reload")
+
+	win:SetScript("OnShow", function()
+		for _, c in ipairs(checks) do c.refresh() end
+		for _, sl in ipairs(sliders) do sl.refresh() end
+		for _, ch in ipairs(choices) do ch.refresh() end
+		for _, tab in ipairs(tabs) do
+			tab.off:SetShown(tab.part ~= nil and A.db.modules[tab.part] == false)
+		end
+		reloadBtn.glow:SetShown(pending)
+	end)
+	selectGroup(math.min(A.char.optionsGroup or 1, #GROUPS))
+	win:Hide()
+end
+
+function A.ToggleOptions()
+	if not win then build() end
+	if win:IsShown() then A.FadeOut(win) else A.FadeIn(win) end
+end
+
+---------------------------------------------------------------------------
+-- Esc menu button
+---------------------------------------------------------------------------
+local function openFromMenu()
+	if GameMenuFrame and GameMenuFrame:IsShown() then HideUIPanel(GameMenuFrame) end
+	A.ToggleOptions()
+end
+
+local menu = CreateFrame("Frame")
+menu:RegisterEvent("PLAYER_LOGIN")
+menu:SetScript("OnEvent", function()
+	if not GameMenuFrame then return end
+	if GameMenuFrame.InitButtons and GameMenuFrame.AddButton then
+		-- current menu: rebuilt each time it opens
+		hooksecurefunc(GameMenuFrame, "InitButtons", function(self)
+			self:AddButton("|cffffb84dOx|rUI", openFromMenu)
+		end)
+	elseif GameMenuButtonAddons then
+		-- older menu: fixed buttons, add one under AddOns
+		local b = CreateFrame("Button", "GameMenuButtonOxUI", GameMenuFrame, "GameMenuButtonTemplate")
+		b:SetText("|cffffb84dOx|rUI")
+		b:SetPoint("TOP", GameMenuButtonAddons, "BOTTOM", 0, -1)
+		b:SetScript("OnClick", openFromMenu)
+		GameMenuFrame:HookScript("OnShow", function(self)
+			self:SetHeight(self:GetHeight() + b:GetHeight() + 2)
+			local below = GameMenuButtonLogout
+			if below then
+				local p, rel, rp, x, y = below:GetPoint(1)
+				if rel ~= b then below:SetPoint(p, b, rp, x, y) end
+			end
+		end)
+	end
+end)

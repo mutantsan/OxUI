@@ -1,0 +1,25 @@
+## Interface: 16001
+## Title: |cffffb84dOx|rUI
+## Notes: An opinionated, warm fantasy look: square minimap in a gold frame, parchment banners, amber tooltips and chat.
+## Author: mutantsan
+## Version: 0.1.0
+## SavedVariables: OxUIDB
+## SavedVariablesPerCharacter: OxUICharDB
+## IconTexture: Interface\Icons\INV_Misc_Gem_Topaz_02
+
+Core.lua
+Minimap.lua
+Tooltip.lua
+Chat.lua
+UnitFrames.lua
+ActionBars.lua
+Tracker.lua
+Meter.lua
+Character.lua
+XPBar.lua
+Buffs.lua
+LevelUp.lua
+CastBar.lua
+Cooldowns.lua
+Poisons.lua
+Options.lua

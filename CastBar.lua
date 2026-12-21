@@ -1,0 +1,277 @@
+-- OxUI Cast Bar: Blizzard's player cast bar is replaced by one in the
+-- OxUI look, centered above the action bars.
+--   * forged iron casing (gold frame in the gold style), framed spell icon on the left
+--   * spell name left, time left on the right, a bright spark at the edge of the fill
+--   * casts fill amber, channels drain in steel blue
+--   * success flashes pale gold, interrupted/failed turns red with the reason, then fades
+--   * moves with the unit frames: /ox unlock, drag, /ox lock (/ox reset puts it back)
+
+local _, A = ...
+
+local W, H = 260, 16
+local DEFAULT = { "BOTTOM", "UIParent", "BOTTOM", 0, 205 }
+
+local CAST    = A.C.amber
+local CHANNEL = A.C.steel
+local DONE    = { 1.00, 0.90, 0.55 }
+local FAIL    = { 0.78, 0.20, 0.16 }
+
+local holder, bar, spark, icon, name, timer
+local state = {}   -- s, e (ms), channel, castID, fading
+local preview = false
+
+---------------------------------------------------------------------------
+-- Build
+---------------------------------------------------------------------------
+local function build()
+	holder = CreateFrame("Frame", "OxUICastBar", UIParent)
+	holder:SetSize(W, H)
+	holder:SetFrameStrata("MEDIUM")
+	holder:SetMovable(true)
+	holder:SetClampedToScreen(true)
+	holder:Hide()
+
+	bar = CreateFrame("StatusBar", nil, holder)
+	bar:SetAllPoints()
+	bar:SetStatusBarTexture(A.BAR)
+	bar:SetMinMaxValues(0, 1)
+
+	local bg = bar:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints()
+	bg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
+
+	spark = bar:CreateTexture(nil, "OVERLAY")
+	spark:SetTexture("Interface\\CastingBar\\UI-CastingBar-Spark")
+	spark:SetBlendMode("ADD")
+	spark:SetSize(20, H * 2.2)
+
+	-- text sits above the casing
+	local over = CreateFrame("Frame", nil, holder)
+	over:SetAllPoints()
+	over:SetFrameLevel(bar:GetFrameLevel() + 6)
+
+	name = over:CreateFontString(nil, "OVERLAY")
+	name:SetFont(A.FONT_BODY, 11, "OUTLINE")
+	name:SetPoint("LEFT", 6, 0)
+	name:SetPoint("RIGHT", -44, 0)
+	name:SetJustifyH("LEFT")
+	name:SetWordWrap(false)
+	name:SetTextColor(1, 0.95, 0.85)
+
+	timer = over:CreateFontString(nil, "OVERLAY")
+	timer:SetFont(A.FONT_BODY, 10, "OUTLINE")
+	timer:SetPoint("RIGHT", -6, 0)
+	timer:SetTextColor(0.93, 0.88, 0.78)
+
+	icon = holder:CreateTexture(nil, "ARTWORK")
+	icon:SetSize(H + 8, H + 8)
+	icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+	local edge
+	if A.Iron() then
+		edge = A.BarCase(bar, holder, H)
+		icon:SetPoint("RIGHT", holder, "LEFT", -34, 0)   -- clear of the finial
+	else
+		edge = A.Wrap(holder, bar, 12)
+		icon:SetPoint("RIGHT", holder, "LEFT", -8, 0)
+	end
+	edge:SetFrameLevel(bar:GetFrameLevel() + 3)
+	local ie = A.Frame(holder, 10, true)
+	ie:SetPoint("TOPLEFT", icon, "TOPLEFT", -4, 4)
+	ie:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 4, -4)
+	ie:SetFrameLevel(bar:GetFrameLevel() + 4)
+end
+
+-- Unless dragged somewhere, the bar sits just above the action bars.
+local function place()
+	if not holder then return end
+	holder:ClearAllPoints()
+	-- built into the Cooldowns panel when that is on
+	if A.castSlot then
+		holder:SetPoint("CENTER", A.castSlot)
+		return
+	end
+	local p = A.db.pos.castbar
+	if p then
+		holder:SetPoint(p[1], _G[p[2]] or UIParent, p[3], p[4], p[5])
+		return
+	end
+	local top, cx = A.ActionBarsTop and A.ActionBarsTop()
+	if top and cx then
+		-- the iron casing reaches ~13px past the bar, the icon frame a bit more
+		holder:SetPoint("BOTTOM", UIParent, "BOTTOMLEFT", cx + 15, top + 18)
+	else
+		holder:SetPoint(DEFAULT[1], UIParent, DEFAULT[3], DEFAULT[4], DEFAULT[5])
+	end
+end
+A.PlaceCastBar = place
+
+---------------------------------------------------------------------------
+-- Running a cast
+---------------------------------------------------------------------------
+local function color(c) bar:SetStatusBarColor(c[1], c[2], c[3]) end
+
+local function begin(channel)
+	local n, tex, s, e, castID, _
+	local ok = pcall(function()
+		if channel then
+			n, _, tex, s, e = UnitChannelInfo("player")
+		else
+			n, _, tex, s, e, _, castID = UnitCastingInfo("player")
+		end
+	end)
+	if not ok or not n then return false end
+	if UIFrameFadeRemoveFrame then UIFrameFadeRemoveFrame(holder) end
+	state.s, state.e, state.channel, state.castID, state.fading = s, e, channel, castID, false
+	pcall(name.SetText, name, n)
+	pcall(icon.SetTexture, icon, tex)
+	color(channel and CHANNEL or CAST)
+	spark:Show()
+	holder:SetAlpha(1)
+	holder:Show()
+	return true
+end
+
+-- Finish with a flash: success (pale gold, full) or failure (red, with reason).
+local function finish(success, reason)
+	if not holder:IsShown() or state.fading then return end
+	state.fading = true
+	spark:Hide()
+	timer:SetText("")
+	if success then
+		color(DONE)
+		bar:SetValue(1)
+	else
+		color(FAIL)
+		bar:SetValue(1)
+		name:SetText(reason or INTERRUPTED or "Interrupted")
+	end
+	A.FadeOut(holder, success and 0.35 or 0.7)
+end
+
+local function onUpdate()
+	if state.fading or preview then return end
+	local ok, p, left = pcall(function()
+		local now = GetTime() * 1000
+		local p = (now - state.s) / (state.e - state.s)
+		return state.channel and (1 - p) or p, (state.e - now) / 1000
+	end)
+	if not ok then bar:SetValue(1) return end
+	if p > 1.02 or p < -0.02 then
+		if state.channel then finish(true) else bar:SetValue(1) end
+		return
+	end
+	p = math.max(0, math.min(1, p))
+	bar:SetValue(p)
+	spark:ClearAllPoints()
+	spark:SetPoint("CENTER", bar, "LEFT", W * p, 0)
+	timer:SetFormattedText("%.1f", math.max(0, left))
+end
+
+local function same(a, b)
+	local ok, r = pcall(function() return a == b end)
+	return ok and r
+end
+
+local function onEvent(_, e, unit, castID)
+	if preview then return end
+	if e == "UNIT_SPELLCAST_START" or e == "UNIT_SPELLCAST_DELAYED" then
+		begin(false)
+	elseif e == "UNIT_SPELLCAST_CHANNEL_START" or e == "UNIT_SPELLCAST_CHANNEL_UPDATE" then
+		begin(true)
+	elseif e == "UNIT_SPELLCAST_SUCCEEDED" then
+		if not state.channel and same(castID, state.castID) then finish(true) end
+	elseif e == "UNIT_SPELLCAST_INTERRUPTED" then
+		if state.channel or same(castID, state.castID) then finish(false, INTERRUPTED) end
+	elseif e == "UNIT_SPELLCAST_FAILED" then
+		-- FAILED also fires for spam-clicks while another cast runs: only ours counts
+		if not state.channel and same(castID, state.castID) then finish(false, FAILED) end
+	elseif e == "UNIT_SPELLCAST_CHANNEL_STOP" then
+		if state.channel then finish(true) end
+	elseif e == "UNIT_SPELLCAST_STOP" then
+		if not state.channel and same(castID, state.castID) and not state.fading then
+			-- stopped without success or interrupt (e.g. moved): quietly fade
+			A.FadeOut(holder, 0.3)
+			state.fading = true
+		end
+	elseif e == "PLAYER_ENTERING_WORLD" then
+		if not (begin(false) or begin(true)) then holder:Hide() end
+	end
+end
+
+---------------------------------------------------------------------------
+-- Move mode: joins the unit frames' /ox unlock | lock | reset
+---------------------------------------------------------------------------
+local handle
+local function move(cmd)
+	if cmd == "reset" then
+		A.db.pos.castbar = nil
+		place()
+		return
+	end
+	if A.castSlot then return end   -- it moves with the Cooldowns panel
+	if not handle then
+		handle = CreateFrame("Frame", nil, UIParent)
+		handle:SetAllPoints(holder)
+		handle:SetFrameStrata("DIALOG")
+		handle:EnableMouse(true)
+		handle:RegisterForDrag("LeftButton")
+		local t = handle:CreateTexture(nil, "BACKGROUND")
+		t:SetPoint("TOPLEFT", -4, 4)
+		t:SetPoint("BOTTOMRIGHT", 4, -4)
+		t:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.35)
+		handle:SetScript("OnDragStart", function() holder:StartMoving() end)
+		handle:SetScript("OnDragStop", function()
+			holder:StopMovingOrSizing()
+			local point, _, rel, x, y = holder:GetPoint(1)
+			A.db.pos.castbar = { point, "UIParent", rel, math.floor(x + 0.5), math.floor(y + 0.5) }
+		end)
+	end
+	if cmd == "unlock" then
+		preview = true
+		name:SetText("Cast bar")
+		timer:SetText("")
+		pcall(icon.SetTexture, icon, "Interface\\Icons\\INV_Misc_Gem_Topaz_02")
+		color(CAST)
+		bar:SetValue(0.6)
+		spark:Hide()
+		holder:SetAlpha(1)
+		holder:Show()
+		handle:Show()
+	else
+		preview = false
+		handle:Hide()
+		if not (begin(false) or begin(true)) then holder:Hide() end
+	end
+end
+
+A.Module("castbar", function()
+	for _, f in ipairs({ PlayerCastingBarFrame, OverlayPlayerCastingBarFrame, CastingBarFrame }) do
+		if f then
+			f:UnregisterAllEvents()
+			A.Retire(f)
+		end
+	end
+	build()
+	-- earlier versions saved a spot far above the bars; start fresh once
+	if not A.db.castbarV2 then A.db.pos.castbar = nil; A.db.castbarV2 = true end
+	place()
+	holder:SetScript("OnUpdate", onUpdate)
+
+	local ev = CreateFrame("Frame")
+	for _, e in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED",
+	                     "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_SUCCEEDED",
+	                     "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP",
+	                     "UNIT_SPELLCAST_CHANNEL_UPDATE" }) do
+		pcall(ev.RegisterUnitEvent, ev, e, "player")
+	end
+	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+	ev:SetScript("OnEvent", onEvent)
+
+	-- ride along with the unit frames' move mode
+	local orig = A.MoveMode
+	A.MoveMode = function(cmd)
+		if orig then orig(cmd) elseif cmd == "unlock" then A.Print("drag the cast bar, then /ox lock") end
+		move(cmd)
+	end
+end)

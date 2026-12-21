@@ -1,0 +1,240 @@
+-- OxUI XP Bar: Blizzard's status tracking bars are replaced by one jeweled
+-- bar centered under the main action bar.
+--   * experience in steel blue inside a forged casing, rested XP as a paler run ahead of it
+--   * tick marks every 10%, fill glides instead of jumping
+--   * hover: a tooltip with level, numbers, percent, to go, rested, reputation
+--   * while leveling, a watched reputation ("Show as Experience Bar") runs as a
+--     strip in the bottom half of the same trough, in its standing's color
+--   * at max level (or XP off) it shows the watched reputation instead
+
+local _, A = ...
+
+local H        = 12
+local XP_COLOR = A.C.steel
+local RESTED   = { 0.58, 0.74, 0.88, 0.45 }   -- pale steel run ahead of the fill
+
+local REP_H    = 6                          -- rep strip height while leveling: half the trough
+
+local bar, fill, rested, repFill, repLine
+local target, shown = 0, 0
+
+local function fmt(n)
+	return BreakUpLargeNumbers and BreakUpLargeNumbers(n) or tostring(n)
+end
+
+local function maxLevel()
+	local max = GetMaxLevelForPlayerExpansion and GetMaxLevelForPlayerExpansion()
+		or (GetMaxPlayerLevel and GetMaxPlayerLevel()) or 60
+	return UnitLevel("player") >= max or (IsXPUserDisabled and IsXPUserDisabled())
+end
+
+local mode = "xp"
+local info = {}   -- what the tooltip shows, filled by update()
+
+-- Watched faction: name, standing label, value and span within the standing, color.
+local function watched()
+	local data = C_Reputation and C_Reputation.GetWatchedFactionData and C_Reputation.GetWatchedFactionData()
+	if not data or not data.name or data.name == "" then return end
+	local lo, hi, v = data.currentReactionThreshold or 0, data.nextReactionThreshold or 1, data.currentStanding or 0
+	local c = FACTION_BAR_COLORS and FACTION_BAR_COLORS[data.reaction] or { r = 0.4, g = 0.7, b = 0.3 }
+	local standing = _G["FACTION_STANDING_LABEL" .. (data.reaction or 4)] or ""
+	return data.name, standing, v - lo, math.max(1, hi - lo), c
+end
+
+-- XP fills the whole trough, or leaves the bottom strip to the reputation.
+local function layout(withRep)
+	for _, f in ipairs({ fill, rested }) do
+		f:ClearAllPoints()
+		f:SetPoint("TOPLEFT")
+		f:SetPoint("TOPRIGHT")
+		f:SetPoint("BOTTOM", bar, "BOTTOM", 0, withRep and REP_H or 0)
+	end
+	repFill:SetShown(withRep)
+	repLine:SetShown(withRep)
+end
+
+local function update()
+	if not maxLevel() then
+		mode = "xp"
+		local cur, max = UnitXP("player"), UnitXPMax("player")
+		local rest = GetXPExhaustion() or 0
+		if max <= 0 then max = 1 end
+		fill:SetStatusBarColor(XP_COLOR[1], XP_COLOR[2], XP_COLOR[3])
+		fill:SetMinMaxValues(0, max)
+		rested:SetMinMaxValues(0, max)
+		rested:SetValue(math.min(cur + rest, max))
+		rested:SetShown(rest > 0)
+		target = cur
+		info = { xp = { level = UnitLevel("player"), cur = cur, max = max, rest = rest } }
+		local rname, standing, rv, rspan, c = watched()
+		layout(rname ~= nil)
+		if rname then
+			repFill:SetStatusBarColor(c.r, c.g, c.b)
+			repFill:SetMinMaxValues(0, rspan)
+			repFill:SetValue(rv)
+			info.rep = { name = rname, standing = standing, cur = rv, max = rspan, c = c }
+		end
+		bar:Show()
+		return
+	end
+
+	mode = "rep"
+	local rname, standing, rv, rspan, c = watched()
+	if not rname then bar:Hide() return end
+	layout(false)
+	fill:SetStatusBarColor(c.r, c.g, c.b)
+	fill:SetMinMaxValues(0, rspan)
+	rested:Hide()
+	target = rv
+	info = { rep = { name = rname, standing = standing, cur = rv, max = rspan, c = c } }
+	bar:Show()
+end
+
+-- Line the bar up under the main action bar, whatever Edit Mode did with it.
+local function place()
+	if InCombatLockdown() then return end
+	local main = MainActionBar or MainMenuBar
+	local ui = UIParent:GetEffectiveScale()
+	bar:ClearAllPoints()
+	if main and main:GetCenter() then
+		local s = main:GetEffectiveScale() / ui
+		local cx = main:GetCenter() * s
+		local w = main:GetWidth() * s
+		bar:SetPoint("BOTTOM", UIParent, "BOTTOMLEFT", cx, 14)
+		bar:SetWidth(math.max(200, w - 8))
+	else
+		bar:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 14)
+		bar:SetWidth(520)
+	end
+end
+
+function A.PlaceXPBar() if bar then place() end end
+
+local function build()
+	bar = CreateFrame("Frame", "OxUIXPBar", UIParent)
+	bar:SetHeight(H)
+	bar:SetFrameStrata("LOW")
+
+	local bg = bar:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints()
+	bg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
+
+	rested = CreateFrame("StatusBar", nil, bar)
+	rested:SetAllPoints()
+	rested:SetStatusBarTexture(A.BAR)
+	rested:SetStatusBarColor(RESTED[1], RESTED[2], RESTED[3], RESTED[4])
+
+	fill = CreateFrame("StatusBar", nil, bar)
+	fill:SetAllPoints()
+	fill:SetStatusBarTexture(A.BAR)
+	fill:SetFrameLevel(rested:GetFrameLevel() + 1)
+
+	-- reputation strip along the bottom, with a dark seam above it
+	repFill = CreateFrame("StatusBar", nil, bar)
+	repFill:SetPoint("BOTTOMLEFT")
+	repFill:SetPoint("BOTTOMRIGHT")
+	repFill:SetHeight(REP_H)
+	repFill:SetStatusBarTexture(A.BAR)
+	repFill:SetFrameLevel(fill:GetFrameLevel())
+	repLine = repFill:CreateTexture(nil, "OVERLAY")
+	repLine:SetHeight(1)
+	repLine:SetPoint("LEFT", repFill, "TOPLEFT")      -- straddles the boundary
+	repLine:SetPoint("RIGHT", repFill, "TOPRIGHT")
+	repLine:SetColorTexture(0.08, 0.06, 0.04, 1)
+	repFill:Hide()
+	repLine:Hide()
+
+	-- tick marks every 10%
+	local ticks = CreateFrame("Frame", nil, bar)
+	ticks:SetAllPoints()
+	ticks:SetFrameLevel(fill:GetFrameLevel() + 1)
+	for i = 1, 9 do
+		local t = ticks:CreateTexture(nil, "OVERLAY")
+		t:SetColorTexture(0.20, 0.12, 0.05, 0.55)
+		t:SetWidth(1)
+		ticks:HookScript("OnSizeChanged", function(_, w)
+			t:ClearAllPoints()
+			t:SetPoint("TOPLEFT", bar, "TOPLEFT", w * i / 10, 0)
+			t:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", w * i / 10, 0)
+		end)
+	end
+
+	local edge
+	if A.Iron() then
+		edge = A.BarCase(bar, nil, H)
+	else
+		edge = A.Wrap(bar, bar, 12)
+	end
+	edge:SetFrameLevel(ticks:GetFrameLevel() + 2)
+
+
+	bar:EnableMouse(true)
+	bar:SetScript("OnEnter", function(self)
+		local tt = GameTooltip
+		tt:SetOwner(self, "ANCHOR_TOP", 0, 6)
+		local acc, dim = A.C.amber, { 0.70, 0.70, 0.70 }
+		local function pct(a, b) return format("%d%%", math.floor(a / b * 100)) end
+		local x = info.xp
+		if x then
+			tt:AddDoubleLine("Experience", "Level " .. x.level, acc[1], acc[2], acc[3], 1, 1, 1)
+			tt:AddDoubleLine(fmt(x.cur) .. " / " .. fmt(x.max), pct(x.cur, x.max), 1, 1, 1, 1, 1, 1)
+			tt:AddDoubleLine("To level", fmt(x.max - x.cur), dim[1], dim[2], dim[3], 1, 1, 1)
+			if x.rest > 0 then
+				tt:AddDoubleLine("Rested", fmt(x.rest) .. "  (" .. pct(x.rest, x.max) .. ")",
+					dim[1], dim[2], dim[3], RESTED[1], RESTED[2], RESTED[3])
+			end
+		end
+		local r = info.rep
+		if r then
+			if x then tt:AddLine(" ") end
+			tt:AddDoubleLine(r.name, r.standing, acc[1], acc[2], acc[3], r.c.r, r.c.g, r.c.b)
+			tt:AddDoubleLine(fmt(r.cur) .. " / " .. fmt(r.max), pct(r.cur, r.max), 1, 1, 1, 1, 1, 1)
+			tt:AddDoubleLine("To next standing", fmt(r.max - r.cur), dim[1], dim[2], dim[3], 1, 1, 1)
+		end
+		tt:Show()
+	end)
+	bar:SetScript("OnLeave", GameTooltip_Hide)
+
+	-- glide toward the real value
+	bar:SetScript("OnUpdate", function(_, el)
+		if shown ~= target then
+			local d = target - shown
+			if math.abs(d) < 1 or d < 0 then shown = target else shown = shown + d * math.min(1, el * 6) end
+			fill:SetValue(shown)
+		end
+	end)
+end
+
+A.Module("xpbar", function()
+	for _, f in ipairs({ StatusTrackingBarManager, MainStatusTrackingBarContainer, SecondaryStatusTrackingBarContainer }) do
+		if f then
+			if f.UnregisterAllEvents then f:UnregisterAllEvents() end
+			A.Retire(f)
+		end
+	end
+	build()
+	local ev = CreateFrame("Frame")
+	for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_XP_UPDATE", "UPDATE_EXHAUSTION", "PLAYER_LEVEL_UP",
+	                     "UPDATE_FACTION", "DISABLE_XP_GAIN", "ENABLE_XP_GAIN", "EDIT_MODE_LAYOUTS_UPDATED",
+	                     "PLAYER_REGEN_ENABLED" }) do
+		pcall(ev.RegisterEvent, ev, e)
+	end
+	ev:SetScript("OnEvent", function(_, e)
+		if e == "PLAYER_ENTERING_WORLD" or e == "EDIT_MODE_LAYOUTS_UPDATED" or e == "PLAYER_REGEN_ENABLED" then
+			place()
+			C_Timer.After(1, place)
+		end
+		update()
+		if e == "PLAYER_ENTERING_WORLD" then shown = target; fill:SetValue(shown) end
+	end)
+	-- ticking "Show as Experience Bar" may not fire UPDATE_FACTION everywhere
+	local function later() C_Timer.After(0.1, update) end
+	if C_Reputation then
+		for _, m in ipairs({ "SetWatchedFactionByIndex", "SetWatchedFactionByID", "SetWatchedFaction" }) do
+			if C_Reputation[m] then hooksecurefunc(C_Reputation, m, later) end
+		end
+	end
+	if SetWatchedFactionIndex then hooksecurefunc("SetWatchedFactionIndex", later) end
+	place()
+	update()
+end)

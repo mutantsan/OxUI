@@ -1,0 +1,561 @@
+-- OxUI Action Bars: restyles Blizzard's bars in place, so Edit Mode layouts,
+-- paging and keybinds keep working.
+--
+--   * each bar sits on a soft umber backing (no frame: stacked bars touch)
+--   * buttons become square icons with a thin gold edge; round masks,
+--     slot art and dividers go
+--   * hover / pressed / checked are soft amber washes
+--   * short hotkeys (s1, c2, M4, WU); macro names hidden
+--   * empty slots fade back to 30%
+--   * the gryphons stay
+
+local _, A = ...
+
+local PREFIXES = {
+	"ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton",
+	"MultiBarRightButton", "MultiBarLeftButton", "MultiBar5Button",
+	"MultiBar6Button", "MultiBar7Button", "StanceButton", "PetActionButton",
+}
+
+local SHORT = {
+	{ "^s%-", "s" }, { "^c%-", "c" }, { "^a%-", "a" }, { "^m%-", "m" },
+	{ "SHIFT%-", "s" }, { "CTRL%-", "c" }, { "ALT%-", "a" }, { "META%-", "m" },
+	{ "Mouse Button ", "M" }, { "BUTTON", "M" }, { "Middle Mouse", "M3" },
+	{ "Mouse Wheel Up", "WU" }, { "Mouse Wheel Down", "WD" },
+	{ "MOUSEWHEELUP", "WU" }, { "MOUSEWHEELDOWN", "WD" },
+	{ "Num Pad ", "N" }, { "NUMPAD", "N" }, { "Page Up", "PU" }, { "Page Down", "PD" },
+	{ "Spacebar", "Sp" }, { "SPACE", "Sp" }, { "Insert", "Ins" }, { "Delete", "Del" },
+	{ "Home", "Hm" }, { "End", "En" }, { "Backspace", "BS" }, { "Capslock", "Cp" },
+}
+
+local function shorten(text)
+	if not text or text == "" or text == RANGE_INDICATOR then return text end
+	for _, p in ipairs(SHORT) do text = text:gsub(p[1], p[2]) end
+	return text
+end
+
+local function fade(region)
+	if region and region.SetAlpha then region:SetAlpha(0) end
+end
+
+local function wash(tex, r, g, b, a, icon)
+	if not tex then return end
+	tex:SetColorTexture(r, g, b, a)
+	tex:ClearAllPoints()
+	tex:SetAllPoints(icon)
+end
+
+local function shortHotkey(btn)
+	local hk = btn.HotKey or _G[btn:GetName() .. "HotKey"]
+	if not hk then return end
+	local t = hk:GetText()
+	local s = shorten(t)
+	if s ~= t then hk:SetText(s) end
+end
+
+-- Empty slots fade back to 30% so the buttons that do something stand out,
+-- or vanish entirely with "show empty slots" off. Hotkeys follow "show keybinds".
+local framed = {}
+local function paintEmpty(btn)
+	if not btn.oxBg then return end
+	local has = true
+	if btn.action then
+		local ok, h = pcall(HasAction, btn.action)
+		has = not ok or h and true or false
+	end
+	local a = has and 1 or (A.db.showEmpty ~= false and 0.3 or 0)
+	btn.oxBg:SetAlpha(a)
+	btn.oxEdge:SetAlpha(a)
+	local hk = btn.HotKey or _G[btn:GetName() .. "HotKey"]
+	if hk then hk:SetAlpha((A.db.showKeybinds ~= false and a > 0) and 1 or 0) end
+end
+
+---------------------------------------------------------------------------
+-- Ready flash: when a real cooldown (longer than the global one) runs out,
+-- the icon flashes once. Timed from when the cooldown was first set, since
+-- the cooldown's own numbers can be secret on this client.
+---------------------------------------------------------------------------
+local function buildFlash(btn, icon)
+	local f = CreateFrame("Frame", nil, btn)
+	f:SetAllPoints(icon)
+	f:SetFrameLevel(btn:GetFrameLevel() + 4)
+	f:SetAlpha(0)
+	local wash = f:CreateTexture(nil, "OVERLAY")
+	wash:SetAllPoints()
+	wash:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.55)
+	wash:SetBlendMode("ADD")
+	local star = f:CreateTexture(nil, "OVERLAY", nil, 1)
+	star:SetPoint("CENTER")
+	star:SetSize(icon:GetWidth() * 2.2, icon:GetHeight() * 2.2)
+	star:SetTexture("Interface\\Cooldown\\star4")
+	star:SetBlendMode("ADD")
+	star:SetVertexColor(1, 0.85, 0.5)
+	local ag = f:CreateAnimationGroup()
+	local up = ag:CreateAnimation("Alpha")
+	up:SetFromAlpha(0); up:SetToAlpha(1); up:SetDuration(0.12); up:SetOrder(1)
+	local down = ag:CreateAnimation("Alpha")
+	down:SetFromAlpha(1); down:SetToAlpha(0); down:SetDuration(0.45); down:SetOrder(2)
+	local spin = ag:CreateAnimation("Rotation")
+	spin:SetTarget(star)
+	spin:SetDegrees(-90); spin:SetDuration(0.57); spin:SetOrder(1)
+	ag:SetScript("OnFinished", function() f:SetAlpha(0) end)
+	return ag
+end
+
+local function hookFlash(btn, icon, cd)
+	if not cd then return end
+	local anim
+	local function mark() if not cd.oxSince then cd.oxSince = GetTime() end end
+	for _, m in ipairs({ "SetCooldown", "SetCooldownDuration", "SetCooldownFromDurationObject",
+	                     "SetCooldownUNIX" }) do
+		if cd[m] then hooksecurefunc(cd, m, mark) end
+	end
+	if cd.Clear then hooksecurefunc(cd, "Clear", function() cd.oxSince = nil end) end
+	cd:HookScript("OnCooldownDone", function()
+		local since = cd.oxSince
+		cd.oxSince = nil
+		if not since or GetTime() - since < 2.2 then return end   -- the global cooldown
+		if A.db.readyFlash == false or not btn:IsVisible() then return end
+		anim = anim or buildFlash(btn, icon)
+		anim:Stop()
+		anim:Play()
+	end)
+end
+
+local skinned = {}
+local function skinButton(btn)
+	if not btn or skinned[btn] then return end
+	skinned[btn] = true
+	local name = btn:GetName()
+	local icon = btn.icon or btn.Icon or _G[name .. "Icon"]
+	if not icon then return end
+
+	-- square icon, inset so the gold edge has room
+	if btn.IconMask then icon:RemoveMaskTexture(btn.IconMask); fade(btn.IconMask) end
+	icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	icon:ClearAllPoints()
+	icon:SetPoint("TOPLEFT", 2, -2)
+	icon:SetPoint("BOTTOMRIGHT", -2, 2)
+
+	-- Blizzard art out
+	fade(btn.NormalTexture or (btn.GetNormalTexture and btn:GetNormalTexture()))
+	fade(_G[name .. "NormalTexture"])
+	fade(btn.SlotArt)
+	fade(btn.SlotBackground)
+	fade(btn.RightDivider)
+	fade(btn.BottomDivider)
+	fade(btn.Name or _G[name .. "Name"])        -- macro names
+	fade(btn.FloatingBG or _G[name .. "FloatingBG"])
+
+	-- our slot
+	local bg = btn:CreateTexture(nil, "BACKGROUND", nil, -8)
+	btn.oxBg = bg
+	bg:SetAllPoints(icon)
+	bg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 0.85)
+
+	local edge = A.Frame(btn, 8, true)
+	btn.oxEdge = edge
+	edge:SetAllPoints()
+	edge:SetBackdropBorderColor(A.C.gold[1], A.C.gold[2], A.C.gold[3], 1)
+	edge:SetFrameLevel(btn:GetFrameLevel() + 1)
+	edge:EnableMouse(false)
+
+	-- states as amber washes over the icon
+	local a = A.C.amber
+	wash(btn:GetHighlightTexture(), 1, 0.95, 0.8, 0.22, icon)
+	-- Pressed: Blizzard re-sizes its pushed texture (smaller than the icon), so it is
+	-- faded out and our own wash over the whole icon follows the button state instead.
+	local pushed = btn.GetPushedTexture and btn:GetPushedTexture()
+	if pushed then pushed:SetAlpha(0) end
+	if btn.SetPushedAtlas then hooksecurefunc(btn, "SetPushedAtlas", function(b) local t = b:GetPushedTexture(); if t then t:SetAlpha(0) end end) end
+	if btn.SetPushedTexture then hooksecurefunc(btn, "SetPushedTexture", function(b) local t = b:GetPushedTexture(); if t then t:SetAlpha(0) end end) end
+	local press = btn:CreateTexture(nil, "OVERLAY", nil, 6)
+	press:SetAllPoints(icon)
+	press:SetColorTexture(a[1], a[2], a[3], 0.35)
+	press:Hide()
+	btn.oxPress = press
+	hooksecurefunc(btn, "SetButtonState", function(b, st) press:SetShown(st == "PUSHED") end)
+	btn:HookScript("OnMouseDown", function() press:Show() end)
+	btn:HookScript("OnMouseUp", function() press:Hide() end)
+	btn:HookScript("OnHide", function() press:Hide() end)
+	wash(btn.GetCheckedTexture and btn:GetCheckedTexture(), a[1], a[2], a[3], 0.30, icon)
+
+	local cd = btn.cooldown or _G[name .. "Cooldown"]
+	if cd then cd:ClearAllPoints(); cd:SetAllPoints(icon) end
+	hookFlash(btn, icon, cd)
+
+	-- text
+	local hk = btn.HotKey or _G[name .. "HotKey"]
+	if hk then
+		hk:SetFont(A.FONT_BODY, 14, "OUTLINE")
+		hk:ClearAllPoints()
+		-- the full icon width, so longer binds ("sM4") aren't cut to "..."
+		hk:SetPoint("TOPLEFT", icon, "TOPLEFT", 1, -2)
+		hk:SetPoint("TOPRIGHT", icon, "TOPRIGHT", -1, -2)
+		hk:SetWordWrap(false)
+		hk:SetJustifyH("RIGHT")
+	end
+	local count = btn.Count or _G[name .. "Count"]
+	if count then
+		count:SetFont(A.FONT_BODY, 12, "OUTLINE")
+		count:ClearAllPoints()
+		count:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", -1, 2)
+	end
+
+	if btn.UpdateHotkeys then hooksecurefunc(btn, "UpdateHotkeys", shortHotkey) end
+	shortHotkey(btn)
+	if btn.Update then hooksecurefunc(btn, "Update", paintEmpty) end
+	paintEmpty(btn)
+end
+
+local function frameBar(bar)
+	if not bar or framed[bar] then return end
+
+	-- Soft umber backing only: stacked bars sit too close for a frame each.
+	local bg = bar:CreateTexture(nil, "BACKGROUND", nil, -8)
+	bg:SetPoint("TOPLEFT", -1, 1)
+	bg:SetPoint("BOTTOMRIGHT", 1, -1)
+	bg:SetColorTexture(A.C.umber[1], A.C.umber[2], A.C.umber[3], 0.5)
+	framed[bar] = bg
+
+	fade(bar.BorderArt)
+	fade(bar.Background)
+	if bar.ActionBarPageNumber and bar.ActionBarPageNumber.Text then
+		bar.ActionBarPageNumber.Text:SetFont(A.FONT_TITLE, 13, "OUTLINE")
+	end
+end
+
+-- Live: re-apply empty-slot and keybind settings to every button.
+function A.RefreshActionButtons()
+	for btn in pairs(skinned) do paintEmpty(btn) end
+	for _, bg in pairs(framed) do bg:SetShown(A.db.showEmpty ~= false) end
+end
+
+local function skinAll()
+	for _, prefix in ipairs(PREFIXES) do
+		for i = 1, 12 do skinButton(_G[prefix .. i]) end
+	end
+	for _, bar in ipairs({ MainActionBar or MainMenuBar, MultiBarBottomLeft, MultiBarBottomRight,
+	                       MultiBarRight, MultiBarLeft, MultiBar5, MultiBar6, MultiBar7,
+	                       StanceBar, PetActionBar }) do
+		frameBar(bar)
+	end
+	A.RefreshActionButtons()
+end
+
+---------------------------------------------------------------------------
+-- Size: set through Edit Mode's own "Icon Size" setting on every action bar,
+-- so Blizzard keeps it like any Edit Mode choice. (Scaling the bars ourselves
+-- fought Blizzard's layout passes, which reset them.) Edit Mode can't save
+-- into its preset layouts, so a custom layout has to be active.
+---------------------------------------------------------------------------
+-- The bar holding the stance (paladin auras, forms) / pet buttons, whatever it is named.
+local function stanceBar() return StanceBar or (StanceButton1 and StanceButton1:GetParent()) end
+local function petBar() return PetActionBar or (PetActionButton1 and PetActionButton1:GetParent()) end
+
+local function allBars()
+	local t = {}
+	for _, b in ipairs({ MainActionBar or MainMenuBar, MultiBarBottomLeft, MultiBarBottomRight,
+	                     MultiBarRight, MultiBarLeft, MultiBar5, MultiBar6, MultiBar7,
+	                     StanceBar, PetActionBar }) do
+		if b then t[#t + 1] = b end
+	end
+	return t
+end
+
+-- The pet bar (10 slots) and possess bar (2 slots) belong on screen only with
+-- a pet / while possessing. Re-applying an Edit Mode layout can leave them shown
+-- empty, so put them away when they have no business being there.
+local function tidyBars()
+	if InCombatLockdown() then return end
+	local pet = PetActionBar
+	if pet and pet:IsShown() and not (UnitExists("pet") and PetHasActionBar and PetHasActionBar()) then pet:Hide() end
+	local pos = PossessActionBar or PossessBar
+	if pos and pos:IsShown() and not (IsPossessBarVisible and IsPossessBarVisible()) then pos:Hide() end
+end
+A.TidyBars = tidyBars
+
+-- Bars Edit Mode doesn't manage (stance/pet on some clients): put where Line up said.
+local placingTop = false
+local function placeTopBars()
+	if InCombatLockdown() or not A.db.topBars then return end
+	placingTop = true
+	for name, p in pairs(A.db.topBars) do
+		local bar = _G[name]
+		if bar then
+			local k = UIParent:GetEffectiveScale() / bar:GetEffectiveScale()
+			bar:ClearAllPoints()
+			bar:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", p[1] * k, p[2] * k)
+			if not bar.oxTopHooked then
+				bar.oxTopHooked = true
+				hooksecurefunc(bar, "SetPoint", function()
+					if not placingTop then C_Timer.After(0, placeTopBars) end
+				end)
+			end
+		end
+	end
+	placingTop = false
+end
+A.PlaceTopBars = placeTopBars
+
+local function relayout()
+	tidyBars()
+	placeTopBars()
+	if A.PlaceXPBar then A.PlaceXPBar() end
+	if A.PlaceCooldowns then A.PlaceCooldowns() end
+	if A.PlaceCastBar then A.PlaceCastBar() end
+end
+
+local function numPresets()
+	local ok, n = pcall(function() return #EditModePresetLayoutManager:GetCopyOfPresetLayouts() end)
+	return ok and n or 2
+end
+
+-- Returns true if the active Edit Mode layout took the size.
+-- Writes Icon Size into the layout data itself (C_EditMode.GetLayouts/SaveLayouts),
+-- then hands the updated layouts to Edit Mode so it applies them now.
+local SYS_ACTIONBAR = Enum.EditModeSystem and Enum.EditModeSystem.ActionBar or 0
+local SET_ICONSIZE  = Enum.EditModeActionBarSetting and Enum.EditModeActionBarSetting.IconSize or 3
+
+local function toPct(v) return (v or 0) >= 50 and v or (50 + (v or 5) * 10) end
+local function fromPct(old, pct) return (old or 0) >= 50 and pct or math.floor((pct - 50) / 10 + 0.5) end
+
+-- Screen position (UIParent units) of a named point of a rect.
+local function pointOf(pt, l, b, w, h)
+	local x = pt:find("LEFT") and l or pt:find("RIGHT") and l + w or l + w / 2
+	local y = pt:find("BOTTOM") and b or pt:find("TOP") and b + h or b + h / 2
+	return x, y
+end
+
+local function rectOf(bar)
+	local l, b, w, h = bar:GetRect()
+	if not l or w <= 0 then return end
+	local k = bar:GetEffectiveScale() / UIParent:GetEffectiveScale()
+	return l * k, b * k, w * k, h * k
+end
+
+-- Layout data helpers -------------------------------------------------------
+
+-- The active custom layout, or nil plus a reason.
+local function activeLayout()
+	if not (C_EditMode and C_EditMode.GetLayouts and C_EditMode.SaveLayouts) then
+		return nil, nil, "this client has no Edit Mode API; set Icon Size in Edit Mode by hand"
+	end
+	local info = C_EditMode.GetLayouts()
+	local idx = info and info.activeLayout
+	if not idx then return nil, nil, "couldn't read your Edit Mode layout" end
+	local layout = info.layouts and info.layouts[idx - numPresets()]
+	if idx <= numPresets() or not layout then
+		return nil, nil, "your Edit Mode layout is a Blizzard preset, which can't be changed. In Edit Mode, copy it to a new layout, then try again."
+	end
+	return info, layout
+end
+
+local function saveAndApply(info)
+	local ok, err = pcall(C_EditMode.SaveLayouts, info)
+	if not ok then return false, "Edit Mode refused the change: " .. tostring(err) end
+	local m = EditModeManagerFrame
+	if m and m.UpdateLayoutInfo then pcall(m.UpdateLayoutInfo, m, C_EditMode.GetLayouts()) end
+	tidyBars()
+	C_Timer.After(0.3, relayout)
+	return true
+end
+
+---------------------------------------------------------------------------
+-- Line up: a fixed arrangement built from the bars' current sizes and order,
+-- never from earlier positions, so pressing it again can't drift.
+--   * wide bars (rows) stack bottom-up in their current vertical order,
+--     centered, a small even gap apart
+--   * compact blocks (e.g. 3x4 side bars) sit left/right of the stack, by
+--     which side they are on now, bottom-aligned with it, outward in order
+--   * the stance bar (paladin auras, forms, stances) sits on top of the stack
+--     at its left edge, the pet bar on top at its right edge
+-- Only the bars along the bottom of the screen take part.
+---------------------------------------------------------------------------
+local ROW_GAP, SIDE_GAP = 3, 6
+
+function A.LineUpBars(quiet)
+	local function fail(msg) if not quiet then A.Print(msg) end return false end
+	if InCombatLockdown() then return fail("not in combat") end
+	local info, layout, why = activeLayout()
+	if not info then return fail(why) end
+
+	local byIndex = {}
+	for _, bar in ipairs(allBars()) do
+		if bar.systemIndex and bar:GetName() then byIndex[bar.systemIndex] = bar end
+	end
+
+	local rows, blocks, sysOf, tops = {}, {}, {}, {}
+	local TOP = {}
+	if stanceBar() then TOP[stanceBar()] = "left" end
+	if petBar() then TOP[petBar()] = "right" end
+	local minB, sumX, n = nil, 0, 0
+	for _, sys in ipairs(layout.systems or {}) do
+		local bar = sys.system == SYS_ACTIONBAR and byIndex[sys.systemIndex]
+		if bar and bar:IsShown() then
+			local l, b, w, h = rectOf(bar)
+			if l and b < UIParent:GetHeight() * 0.35 then
+				local e = { bar = bar, l = l, b = b, w = w, h = h, cx = l + w / 2 }
+				sysOf[bar] = sys
+				if not TOP[bar] then
+					if w >= h * 2 then rows[#rows + 1] = e else blocks[#blocks + 1] = e end
+					minB = math.min(minB or b, b)
+					if w >= h * 2 then sumX, n = sumX + e.cx, n + 1 end
+				end
+			end
+		end
+	end
+	if #rows == 0 then return fail("no action bars along the bottom to line up") end
+
+	-- rows: main bar first, then by current height on screen
+	local main = MainActionBar or MainMenuBar
+	table.sort(rows, function(x, y)
+		if x.bar == main then return true elseif y.bar == main then return false end
+		return x.b < y.b
+	end)
+	local cx = sumX / n
+	local y, stackW = minB, 0
+	local placed = {}
+	for _, r in ipairs(rows) do
+		placed[r.bar] = { cx - r.w / 2, y }
+		y = y + r.h + ROW_GAP
+		stackW = math.max(stackW, r.w)
+	end
+
+	-- stance bar / pet bar: on top of the stack, at its left / right edge. Found by
+	-- their buttons; if Edit Mode doesn't manage one, it is placed directly.
+	A.db.topBars = {}
+	for bar, side in pairs(TOP) do
+		local l, b, w, h = rectOf(bar)
+		if l and bar:IsShown() then
+			local x = side == "left" and (cx - stackW / 2) or (cx + stackW / 2 - w)
+			local sys
+			for _, s2 in ipairs(layout.systems or {}) do
+				if bar.system ~= nil and s2.system == bar.system and s2.systemIndex == bar.systemIndex then sys = s2 end
+			end
+			if sys then
+				sysOf[bar] = sys
+				placed[bar] = { x, y }
+			elseif bar:GetName() then
+				A.db.topBars[bar:GetName()] = { math.floor(x + 0.5), math.floor(y + 0.5) }
+			end
+		end
+	end
+
+	-- blocks: left or right of the stack, nearest first
+	table.sort(blocks, function(x, y2) return math.abs(x.cx - cx) < math.abs(y2.cx - cx) end)
+	local leftEdge, rightEdge = cx - stackW / 2, cx + stackW / 2
+	for _, bl in ipairs(blocks) do
+		if bl.cx < cx then
+			leftEdge = leftEdge - SIDE_GAP - bl.w
+			placed[bl.bar] = { leftEdge, minB }
+		else
+			placed[bl.bar] = { rightEdge + SIDE_GAP, minB }
+			rightEdge = rightEdge + SIDE_GAP + bl.w
+		end
+	end
+
+	-- center the whole arrangement (side blocks included) on the screen; the
+	-- rows' old center only decided which side each block goes to
+	local shift = UIParent:GetWidth() / 2 - (leftEdge + rightEdge) / 2
+	for _, p in pairs(placed) do p[1] = p[1] + shift end
+	for _, p in pairs(A.db.topBars) do p[1] = math.floor(p[1] + shift + 0.5) end
+
+	for bar, p in pairs(placed) do
+		local sys = sysOf[bar]
+		sys.anchorInfo = { point = "BOTTOMLEFT", relativeTo = "UIParent", relativePoint = "BOTTOMLEFT",
+		                   offsetX = math.floor(p[1] + 0.5), offsetY = math.floor(p[2] + 0.5) }
+		sys.anchorInfo2 = nil
+		sys.isInDefaultPosition = false
+	end
+	local ok, err = saveAndApply(info)
+	if not ok then return fail(err) end
+	return true
+end
+
+-- Size: Edit Mode's Icon Size on every action bar, then line the bars up at
+-- the new size. Returns true if Edit Mode took it.
+function A.SetBarSize(pct, quiet)
+	local function fail(msg) if not quiet then A.Print(msg) end return false end
+	pct = math.max(50, math.min(200, math.floor(pct / 10) * 10))   -- Edit Mode steps of 10
+	if InCombatLockdown() then return fail("not in combat") end
+	local info, layout, why = activeLayout()
+	if not info then return fail(why) end
+	local n = 0
+	for _, sys in ipairs(layout.systems or {}) do
+		if sys.system == SYS_ACTIONBAR then
+			for _, st in ipairs(sys.settings or {}) do
+				if st.setting == SET_ICONSIZE then st.value = fromPct(st.value, pct); n = n + 1 end
+			end
+		end
+	end
+	if n == 0 then return fail("no action bar Icon Size found in your Edit Mode layout") end
+	local ok, err = saveAndApply(info)
+	if not ok then return fail(err) end
+	-- the bars have their new size on the next frame: line them up then
+	C_Timer.After(0.15, function() A.LineUpBars(true) end)
+	return true
+end
+
+-- Top edge and center of the bars along the bottom (UIParent units), for the cast bar.
+function A.ActionBarsTop()
+	local ui = UIParent:GetEffectiveScale()
+	local top, minL, maxR
+	for _, bar in ipairs(allBars()) do
+		if bar:IsShown() then
+			local l, b, w, h = bar:GetRect()
+			if l and w > 0 then
+				local k = bar:GetEffectiveScale() / ui
+				if b * k < UIParent:GetHeight() * 0.35 then
+					top = math.max(top or 0, (b + h) * k)
+					minL = math.min(minL or l * k, l * k)
+					maxR = math.max(maxR or (l + w) * k, (l + w) * k)
+				end
+			end
+		end
+	end
+	return top, minL and (minL + maxR) / 2
+end
+
+A.Module("actionbars", function()
+	local function go()
+		skinAll()
+		-- undo the scale earlier versions forced on the bars
+		for _, bar in ipairs(allBars()) do
+			if math.abs(bar:GetScale() - 1) > 0.001 then bar:SetScale(1) end
+		end
+		local sizer = CreateFrame("Frame")
+		sizer:RegisterEvent("PLAYER_ENTERING_WORLD")
+		sizer:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
+		sizer:SetScript("OnEvent", function(_, e)
+			-- the 75% asked for once: hand it to Edit Mode a single time
+			-- once: hand the size to Edit Mode and line the bars up
+			if e == "EDIT_MODE_LAYOUTS_UPDATED" and not A.db.barsAligned then
+				C_Timer.After(1, function()
+					if not A.db.barsAligned and A.SetBarSize(math.floor((A.db.barScale or 0.7) * 100 + 0.5), true) then
+						A.db.barsAligned = true
+					end
+				end)
+			end
+			relayout()
+			C_Timer.After(0.5, relayout)
+		end)
+		if EditModeManagerFrame then EditModeManagerFrame:HookScript("OnHide", function() C_Timer.After(0.2, relayout) end) end
+		local ev = CreateFrame("Frame")
+		ev:RegisterEvent("UPDATE_BINDINGS")
+		ev:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
+		ev:RegisterEvent("ACTIONBAR_PAGE_CHANGED")
+		ev:RegisterEvent("UPDATE_BONUS_ACTIONBAR")
+		ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+		ev:SetScript("OnEvent", function()
+			for btn in pairs(skinned) do shortHotkey(btn); paintEmpty(btn) end
+		end)
+	end
+	if InCombatLockdown() then
+		local w = CreateFrame("Frame")
+		w:RegisterEvent("PLAYER_REGEN_ENABLED")
+		w:SetScript("OnEvent", function(self) self:UnregisterAllEvents(); go() end)
+	else
+		go()
+	end
+end)
