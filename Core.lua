@@ -503,7 +503,7 @@ A.HIDEABLE = {
 		local ind = cl() and cl().IndicatorFrame
 		return { ind and ind.MailFrame, MiniMapMailFrame }
 	end },
-	{ key = "drawer", label = "Addon button drawer (the gem)", frames = function() return { OxUIDrawerToggle } end },
+	{ key = "drawer", label = "Addon button drawer (the arrow)", frames = function() return { OxUIDrawerToggle } end },
 	{ key = "micro", label = "Micro menu under the minimap", frames = function() return { OxUIMicroMenu } end },
 	{ key = "bags", label = "Bag buttons", get = function() return A.db.hideBags end, set = function(v) A.db.hideBags = v end },
 
@@ -1059,7 +1059,7 @@ SlashCmdList.OXUI = function(msg)
 		print("  /ox chat setup - rebuild the Guild / Group / Whispers tabs")
 		print("  /ox unlock | lock - move things around (grid snap; Shift: free; right-click a handle: reset it)")
 		print("  /ox reset - put everything back where it started")
-		print("  /ox toggle minimap|tooltip|chat|unitframes|actionbars|tracker|meter|character|xpbar|buffs|poisons|levelup|castbar|cooldowns - turn a part off or on")
+		print("  /ox toggle minimap|tooltip|chat|unitframes|actionbars|tracker|meter|character|xpbar|buffs|poisons|levelup|castbar|cooldowns|raidframes|skins - turn a part off or on")
 	end
 	if A.RefreshMinimap then A.RefreshMinimap() end
 end

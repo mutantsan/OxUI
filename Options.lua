@@ -591,6 +591,9 @@ local function build()
 	win:Hide()
 end
 
+-- the addon compartment (the toc's AddonCompartmentFunc) opens the settings
+function OxUI_Toggle() if A.ToggleOptions then A.ToggleOptions() end end
+
 function A.ToggleOptions()
 	if not win then build() end
 	if win:IsShown() then A.FadeOut(win) else A.FadeIn(win) end

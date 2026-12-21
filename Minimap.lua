@@ -528,8 +528,10 @@ local function buildDrawer()
 	toggle:SetFrameLevel(header:GetFrameLevel() + 2)
 	toggle.icon = toggle:CreateTexture(nil, "ARTWORK")
 	toggle.icon:SetAllPoints()
-	toggle.icon:SetTexture("Interface\\Icons\\INV_Misc_Gem_Topaz_02")
-	toggle.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	-- an arrow pointing left: the drawer slides out that way
+	toggle.icon:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
+	toggle.icon:SetTexCoord(1, 0, 0, 1)   -- the art points right; mirrored
+	toggle.icon:SetVertexColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
 	local hl = toggle:CreateTexture(nil, "HIGHLIGHT")
 	hl:SetAllPoints()
 	hl:SetColorTexture(1, 1, 1, 0.25)
