@@ -40,8 +40,22 @@ local function hook(tt)
 	paint(tt)
 end
 
+-- tooltip size, applied right away
+local function applyScale(v)
+	for _, name in ipairs({ "GameTooltip", "ItemRefTooltip", "ShoppingTooltip1", "ShoppingTooltip2", "EmbeddedItemTooltip" }) do
+		local tt = _G[name]
+		if tt and tt.SetScale then pcall(tt.SetScale, tt, (v or A.Tune("tt.scale")) / 100) end
+	end
+end
+
+A.Tunable("Tooltips", "tt.scale", "Size", 100, 70, 150, 5, { fmt = A.PCT, live = applyScale })
+A.Tunable("Tooltips", "tt.hpH", "Health bar height", 8, 2, 16, 1, { fmt = A.PX,
+	live = function(v) if GameTooltipStatusBar then GameTooltipStatusBar:SetHeight(v) end end })
+
 A.Module("tooltip", function()
 	for _, name in ipairs(TOOLTIPS) do hook(resolve(name)) end
+	applyScale()
+	if GameTooltipStatusBar and A.Tune("tt.hpH") ~= 8 then GameTooltipStatusBar:SetHeight(A.Tune("tt.hpH")) end
 
 	if SharedTooltip_SetBackdropStyle then
 		hooksecurefunc("SharedTooltip_SetBackdropStyle", function(tt) paint(tt) end)

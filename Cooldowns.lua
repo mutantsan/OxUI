@@ -419,7 +419,7 @@ local function build()
 	-- cast bar slot (no idle casing: it appears only while casting)
 	castSlot = CreateFrame("Frame", nil, panel)
 	castSlot:SetSize(260, 16)
-	castSlot:SetPoint("TOPLEFT", lower, "TOPLEFT", (W - 260) / 2 + 20, -(ICON + 10 + ICON + 22))
+	castSlot:SetPoint("TOPLEFT", lower, "TOPLEFT", (W - A.Tune("cb.w")) / 2 + 20, -(ICON + 10 + ICON + 22))
 
 	panel:SetHeight(ICON + 10 + ICON + 22 + 16)
 end
@@ -787,6 +787,7 @@ end
 local attacking, lastSwing, speed = false, nil, nil
 local shooting, lastShot, shotName = false, nil, nil
 local fsr   -- time of the last spell that cost mana
+local timerIdle = false  -- nothing to time: the panel looks four times a second instead of every frame
 local MELEE = { WOUND = true, MISS = true, DODGE = true, PARRY = true, BLOCK = true, ABSORB = true, RESIST = true, DEFLECT = true, EVADE = true, IMMUNE = true }
 
 -- "Speed 1.80" on a weapon's tooltip (any one-word label, decimal point or comma)
@@ -857,6 +858,9 @@ local function onTargetCombat(action, damageType)
 		-- the same swing twice (a proc lands with it), or someone else's hit;
 		-- with no trustworthy speed yet, only collapse near-simultaneous events
 		if gap < (sure and s * 0.7 or 0.9) then return end
+		-- in a group most early hits are someone else's: with a known speed, only a gap
+		-- close to it (or a long one, after a missed reading) counts as your swing
+		if sure and IsInGroup() and gap < s * 0.9 then return end
 		-- learn the real speed (haste) from gaps close to the weapon's own speed;
 		-- a missed reading makes a double gap, which is ignored
 		local base = tipSpeed or learned
@@ -916,6 +920,7 @@ local function onCast(spellID)
 		lastShot = now
 	elseif costsMana(spellID) then
 		fsr = now
+		timerIdle = false
 	end
 end
 
@@ -983,6 +988,7 @@ end
 local lastKind = false   -- false: icon and label not set yet
 local function tickTimer()
 	local kind, frac, left = currentTimer()
+	timerIdle = kind == nil
 	if conf.bar then
 		-- thin bar under the key timer
 		if not kind then
@@ -1050,7 +1056,17 @@ local function fade()
 end
 
 ---------------------------------------------------------------------------
+local P = "Cooldowns"
+A.Tunable(P, "cd.w",     "Panel width", 350, 240, 600, 10, { fmt = A.PX })
+A.Tunable(P, "cd.icon",  "Cooldown icon size", 30, 18, 48, 1, { fmt = A.PX })
+A.Tunable(P, "cd.gap",   "Cooldown icon spacing", 4, 0, 16, 1, { fmt = A.PX })
+A.Tunable(P, "cd.max",   "Cooldown icons shown", 10, 1, 10, 1)
+A.Tunable(P, "cd.top",   "Stance and buff icon size", 24, 14, 40, 1, { fmt = A.PX })
+A.Tunable(P, "cd.swing", "Attack timer height", 6, 3, 16, 1, { fmt = A.PX })
+
 A.Module("cooldowns", function()
+	W, ICON, GAP = A.Tune("cd.w"), A.Tune("cd.icon"), A.Tune("cd.gap")
+	MAX_CDS, TOP_SZ, SWING_H = A.Tune("cd.max"), A.Tune("cd.top"), A.Tune("cd.swing")
 	class = select(2, UnitClass("player"))
 	conf = CLASS[class]
 	if not conf then return end
@@ -1062,9 +1078,14 @@ A.Module("cooldowns", function()
 	A.castSlot = castSlot
 	if A.PlaceCastBar then A.PlaceCastBar() end
 
-	local acc, imb = 0, 0
+	local acc, imb, idle = 0, 0, 0
 	panel:SetScript("OnUpdate", function(_, el)
-		tickTimer()
+		if timerIdle then
+			idle = idle + el
+			if idle > 0.25 then idle = 0; tickTimer() end
+		else
+			tickTimer()
+		end
 		acc = acc + el
 		if acc > 0.1 then acc = 0; tickMain() end
 		-- weapon imbues have no aura event; look every second
@@ -1112,7 +1133,7 @@ A.Module("cooldowns", function()
 			rebuild()
 			place()
 		end
-		if e == "PLAYER_ENTER_COMBAT" then attacking, lastSwing = true, nil end   -- first hit starts the clock
+		if e == "PLAYER_ENTER_COMBAT" then attacking, lastSwing, timerIdle = true, nil, false end   -- first hit starts the clock
 		if e == "PLAYER_LEAVE_COMBAT" then attacking, lastSwing = false, nil end
 		-- out of combat, or the target died / is gone: no swing to wait for
 		if e == "PLAYER_REGEN_ENABLED" then attacking, lastSwing, shooting, lastShot = false, nil, false, nil end
@@ -1120,7 +1141,7 @@ A.Module("cooldowns", function()
 			local ok, gone = pcall(function() return (not UnitExists("target") or UnitIsDead("target")) and true or false end)
 			if ok and gone then attacking, lastSwing, shooting, lastShot = false, nil, false, nil end
 		end
-		if e == "START_AUTOREPEAT_SPELL" then shooting, lastShot = true, nil end
+		if e == "START_AUTOREPEAT_SPELL" then shooting, lastShot, timerIdle = true, nil, false end
 		if e == "STOP_AUTOREPEAT_SPELL" then shooting, lastShot = false, nil end
 		if e == "UNIT_AURA" or e == "UNIT_INVENTORY_CHANGED" or e == "PLAYER_ENTERING_WORLD"
 			or e == "PLAYER_REGEN_DISABLED" or e == "PLAYER_REGEN_ENABLED" then

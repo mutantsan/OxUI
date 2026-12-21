@@ -208,6 +208,7 @@ local defaults = {
 	hide = { daynight = true },   -- Hide anything page (A.HIDEABLE keys)
 	np = { width = 124, height = 10, nameSize = 10, healthText = "percent", level = true,
 	       classColors = true, cast = true, auras = 5, fade = 70, targetScale = 110 },
+	tune = {},          -- fine-tuning values that differ from the defaults (A.Tune)
 	ct = {},            -- combat text (CombatText.lua fills its defaults)
 	gatherSize = 100,   -- herb and ore highlight icon size, percent
 	gatherRange = 15,   -- herb and ore highlight reach, yards   -- nameplates
@@ -694,6 +695,41 @@ saved:SetScript("OnEvent", function()
 end)
 
 ---------------------------------------------------------------------------
+-- Fine-tuning: the small numbers of every part (sizes, gaps, fonts, opacity)
+-- as settings. A part declares them at file load and reads them when it
+-- builds; the settings window lists them on the part's page.
+--   A.Tunable(page, key, label, default, min, max, step, opts)
+--     opts.fmt   function(v) -> text      opts.live  function(v): applied now
+--                                          (otherwise a reload is needed)
+--   A.Tune(key) -> the saved value or the default
+---------------------------------------------------------------------------
+A.TUNABLES = {}   -- [page name] = { spec, ... } in declaration order
+local tuneDefault = {}
+
+function A.Tunable(page, key, label, default, min, max, step, opts)
+	A.TUNABLES[page] = A.TUNABLES[page] or {}
+	local spec = { key = key, label = label, default = default, min = min, max = max, step = step or 1 }
+	if opts then for k, v in pairs(opts) do spec[k] = v end end
+	table.insert(A.TUNABLES[page], spec)
+	tuneDefault[key] = default
+end
+
+function A.Tune(key)
+	local v = A.db and A.db.tune and A.db.tune[key]
+	if v == nil then return tuneDefault[key] end
+	return v
+end
+
+function A.SetTune(key, v)
+	A.db.tune = A.db.tune or {}
+	A.db.tune[key] = (v ~= tuneDefault[key]) and v or nil
+end
+
+-- percent helpers for opacity / scale sliders
+A.PCT = function(v) return v .. "%" end
+A.PX  = function(v) return v .. " px" end
+
+---------------------------------------------------------------------------
 -- Modules
 ---------------------------------------------------------------------------
 A.modules = {}
@@ -1011,7 +1047,7 @@ SlashCmdList.OXUI = function(msg)
 		if A.SetMeterFrame then A.SetMeterFrame(strtrim(msg):match("%S+%s+(%S+)")) end
 		return
 	elseif cmd == "poisons" then
-		if A.PoisonCommand then A.PoisonCommand(arg or "") else A.Print("the poison button is for rogues") end
+		if A.PoisonCommand then A.PoisonCommand(arg or "") else A.Print("the weapon button part is off") end
 		return
 	elseif cmd == "barsize" then
 		local n = tonumber(arg)
@@ -1101,7 +1137,7 @@ SlashCmdList.OXUI = function(msg)
 		print("  /ox unhide - bring back everything hidden that way")
 		print("  /ox what - name the thing under the mouse (for reporting)")
 		print("  /ox meter FrameName - which frame is the damage meter (from /fstack)")
-		print("  /ox poisons swap | reset - poison button: switch hands, or put it back")
+		print("  /ox poisons swap | reset - weapon button (poisons, oils, stones): switch hands, or put it back")
 		print("  /ox barsize 70 - action bar size in percent (50-200, sets Edit Mode's Icon Size)")
 		print("  /ox levelup - preview the level-up banner")
 		print("  /ox combattext - preview the combat text")

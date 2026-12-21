@@ -207,7 +207,11 @@ local function build()
 	end)
 end
 
+A.Tunable("XP bar", "xp.h", "Height", 12, 6, 30, 1, { fmt = A.PX })
+A.Tunable("XP bar", "xp.repH", "Reputation strip height (while leveling)", 6, 2, 15, 1, { fmt = A.PX })
+
 A.Module("xpbar", function()
+	H, REP_H = A.Tune("xp.h"), A.Tune("xp.repH")
 	for _, f in ipairs({ StatusTrackingBarManager, MainStatusTrackingBarContainer, SecondaryStatusTrackingBarContainer }) do
 		if f then
 			if f.UnregisterAllEvents then f:UnregisterAllEvents() end

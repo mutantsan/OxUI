@@ -51,7 +51,7 @@ local function build()
 	over:SetFrameLevel(bar:GetFrameLevel() + 6)
 
 	name = over:CreateFontString(nil, "OVERLAY")
-	name:SetFont(A.FONT_BODY, 11, "OUTLINE")
+	name:SetFont(A.FONT_BODY, A.Tune("cb.font"), "OUTLINE")
 	name:SetPoint("LEFT", 6, 0)
 	name:SetPoint("RIGHT", -44, 0)
 	name:SetJustifyH("LEFT")
@@ -59,7 +59,7 @@ local function build()
 	name:SetTextColor(1, 0.95, 0.85)
 
 	timer = over:CreateFontString(nil, "OVERLAY")
-	timer:SetFont(A.FONT_BODY, 10, "OUTLINE")
+	timer:SetFont(A.FONT_BODY, math.max(7, A.Tune("cb.font") - 1), "OUTLINE")
 	timer:SetPoint("RIGHT", -6, 0)
 	timer:SetTextColor(0.93, 0.88, 0.78)
 
@@ -301,7 +301,12 @@ local function previewOff()
 	if not (begin(false) or begin(true)) then holder:Hide() end
 end
 
+A.Tunable("Cast bar", "cb.w", "Width", 260, 140, 500, 4, { fmt = A.PX })
+A.Tunable("Cast bar", "cb.h", "Height", 16, 8, 36, 1, { fmt = A.PX })
+A.Tunable("Cast bar", "cb.font", "Text size", 11, 7, 18, 1)
+
 A.Module("castbar", function()
+	W, H = A.Tune("cb.w"), A.Tune("cb.h")
 	for _, f in ipairs({ PlayerCastingBarFrame, OverlayPlayerCastingBarFrame, CastingBarFrame }) do
 		if f then
 			f:UnregisterAllEvents()

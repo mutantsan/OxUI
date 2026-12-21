@@ -96,7 +96,7 @@ local function styleTitle(h)
 
 	local text = h.Text or h.text
 	if text then
-		text:SetFont(A.FONT_TITLE, 13, "")
+		text:SetFont(A.FONT_TITLE, A.Tune("tr.headFont"), "")
 		-- flush with the strip's left edge (Blizzard leaves a wide indent)
 		text:ClearAllPoints()
 		text:SetPoint("LEFT", strip, "LEFT", 6, 0)
@@ -138,7 +138,7 @@ end
 local function styleSection(h)
 	local text = h.Text or h.text
 	if text then
-		text:SetFont(A.FONT_BODY, 12, "")
+		text:SetFont(A.FONT_BODY, A.Tune("tr.sectionFont"), "")
 		text:SetShadowColor(0, 0, 0, 0.9)
 		text:SetShadowOffset(1, -1)
 		keepColor(text, A.C.amber)
@@ -220,14 +220,15 @@ local function styleBlock(block)
 	-- level gem, in the gutter left of the title
 	-- a faceted diamond: difficulty-colored rim, dark face, number in the middle
 	local badge = CreateFrame("Frame", nil, block)
-	badge:SetSize(28, 28)
+	local bs = A.Tune("tr.badge")
+	badge:SetSize(bs, bs)
 	badge:SetPoint("CENTER", fs, "LEFT", -17, 0)
 	local bd = badge:CreateTexture(nil, "BACKGROUND")
 	bd:SetAllPoints()
 	bd:SetTexture(DIAMOND)
 	local bf = badge:CreateTexture(nil, "BORDER")
 	bf:SetPoint("CENTER")
-	bf:SetSize(22, 22)
+	bf:SetSize(bs * 22 / 28, bs * 22 / 28)
 	bf:SetTexture(DIAMOND)
 	bf:SetVertexColor(0.10, 0.075, 0.055, 1)
 	local num = badge:CreateFontString(nil, "OVERLAY")
@@ -237,7 +238,7 @@ local function styleBlock(block)
 	badge:Hide()
 	block.oxBadge = badge
 
-	fs:SetFont(A.FONT_BODY, 12, "")
+	fs:SetFont(A.FONT_BODY, A.Tune("tr.titleFont"), "")
 	fs:SetShadowColor(0, 0, 0, 1)
 	fs:SetShadowOffset(1, -1)
 
@@ -520,6 +521,12 @@ local function placeTracker()
 	t.oxMoved = p ~= nil
 	placingTracker = false
 end
+
+local P = "Quest tracker"
+A.Tunable(P, "tr.headFont",    "Header text size", 13, 9, 20, 1)
+A.Tunable(P, "tr.sectionFont", "Section text size", 12, 8, 18, 1)
+A.Tunable(P, "tr.titleFont",   "Quest title text size", 12, 8, 18, 1)
+A.Tunable(P, "tr.badge",       "Level gem size", 28, 18, 40, 1, { fmt = A.PX })
 
 A.Module("tracker", function()
 	hookUpdates()

@@ -58,7 +58,7 @@ local function skin(btn)
 		if btn.UpdateDuration then hooksecurefunc(btn, "UpdateDuration", showExact) end
 		local dur = btn.Duration or btn.duration or (btn:GetName() and _G[btn:GetName() .. "Duration"])
 		if dur then
-			dur:SetFont(A.FONT_BODY, 10, "OUTLINE")
+			dur:SetFont(A.FONT_BODY, A.Tune("buffs.timeFont"), "OUTLINE")
 			dur:ClearAllPoints()
 			dur:SetPoint("TOP", icon, "BOTTOM", 0, -4)
 			dur:SetTextColor(1, 0.92, 0.78)
@@ -68,7 +68,7 @@ local function skin(btn)
 		end
 		local count = btn.Count or btn.count or (btn:GetName() and _G[btn:GetName() .. "Count"])
 		if count then
-			count:SetFont(A.FONT_BODY, 11, "OUTLINE")
+			count:SetFont(A.FONT_BODY, A.Tune("buffs.countFont"), "OUTLINE")
 			count:ClearAllPoints()
 			count:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 1, 1)
 		end
@@ -89,6 +89,9 @@ local function skinContainer(frame)
 		if child.Icon or child.icon then skin(child) end
 	end
 end
+
+A.Tunable("Buffs", "buffs.timeFont", "Time left text size", 10, 7, 16, 1)
+A.Tunable("Buffs", "buffs.countFont", "Stack count text size", 11, 7, 18, 1)
 
 A.Module("buffs", function()
 	for _, frame in ipairs({ BuffFrame, DebuffFrame }) do

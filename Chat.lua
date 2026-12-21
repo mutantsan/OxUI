@@ -144,7 +144,11 @@ function A.SetupChatTabs()
 	end
 
 	-- Whispers land in the Whispers tab instead of popping out new windows.
-	if C_CVar and C_CVar.SetCVar then C_CVar.SetCVar("whisperMode", "inline") end
+	-- Set once per account, so a later choice in Blizzard's settings is kept.
+	if not A.db.whisperModeSet and C_CVar and C_CVar.SetCVar then
+		pcall(C_CVar.SetCVar, "whisperMode", "inline")
+		A.db.whisperModeSet = true
+	end
 
 	if general and FCF_SelectDockFrame then FCF_SelectDockFrame(general) end
 	A.char.chatTabsDone = true
@@ -590,7 +594,15 @@ local function placeChat()
 	placingChat = false
 end
 
+local P = "Chat"
+A.Tunable(P, "chat.bg",    "Background opacity", 90, 0, 100, 5, { fmt = A.PCT })
+A.Tunable(P, "chat.tabW",  "Tab width", 38, 26, 60, 1, { fmt = A.PX })
+A.Tunable(P, "chat.icon",  "Tab icon size", 18, 12, 28, 1, { fmt = A.PX })
+A.Tunable(P, "chat.sb",    "Scroll bar width", 5, 2, 12, 1, { fmt = A.PX })
+
 A.Module("chat", function()
+	BG_ALPHA, TAB_W = A.Tune("chat.bg") / 100, A.Tune("chat.tabW")
+	ICON_SZ, SB_W = A.Tune("chat.icon"), A.Tune("chat.sb")
 	A.FrameChats()
 	if ChatFrame1 then
 		hooksecurefunc(ChatFrame1, "SetPoint", function()

@@ -62,6 +62,7 @@ local function button(parent, text, width, onClick)
 end
 
 local checks = {}
+local refreshAll   -- every widget and sidebar mark, after any change (defined with the window)
 local function check(parent, text, get, set, note)
 	local c = CreateFrame("Button", nil, parent)
 	c:SetSize(300, 20)
@@ -90,7 +91,7 @@ local function check(parent, text, get, set, note)
 	c.refresh = function() tick:SetShown(get() and true or false) end
 	c:SetScript("OnClick", function()
 		set(not get())
-		c.refresh()
+		if refreshAll then refreshAll() else c.refresh() end
 	end)
 	if note then
 		c:SetScript("OnEnter", function(self)
@@ -276,7 +277,31 @@ local function npRefresh() if A.NameplatesRefresh then A.NameplatesRefresh() end
 
 local function refreshBars() if A.RefreshActionButtons then A.RefreshActionButtons() end end
 
-local GROUPS = {
+local GROUPS
+GROUPS = {
+	{ name = "Modules", items = function()
+		-- every part of OxUI; the same switches as on each part's own page
+		local names = {}
+		for _, g in ipairs(GROUPS) do
+			if g.part then names[g.part] = g.name end
+		end
+		names.meter = names.meter or "Damage meter tab"
+		names.raidframes = names.raidframes or "Raid frames"
+		local list = {}
+		for _, m in ipairs(A.modules) do
+			list[#list + 1] = { key = m.name, label = names[m.name] or (m.name:gsub("^%l", string.upper)) }
+		end
+		table.sort(list, function(a, b) return a.label:lower() < b.label:lower() end)
+		local items = {}
+		for _, m in ipairs(list) do
+			local key = m.key
+			items[#items + 1] = { "check", m.label,
+				function() return A.db.modules[key] ~= false end,
+				function(v) A.db.modules[key] = v; markReload() end,
+				"Takes effect after reloading the UI." }
+		end
+		return items
+	end },
 	{ name = "General", items = {
 		{ "button", "Show hidden frames", function() wipe(A.db.hidden); markReload() end },
 	} },
@@ -338,6 +363,9 @@ local GROUPS = {
 		{ "button", "Line up bars", function()
 			if A.SetBarSize then A.SetBarSize(math.floor((A.db.barScale or 0.7) * 100 + 0.5)) end
 		end },
+		{ "button", "Restore Edit Mode", function()
+			if A.RestoreEditLayout then A.RestoreEditLayout() end
+		end, nil, "Puts your Edit Mode layout back the way it was before OxUI first changed it." },
 	} },
 	{ name = "Cast bar", part = "castbar", items = {
 		{ "button", "Move frames", toggleMove, true },
@@ -410,6 +438,9 @@ local GROUPS = {
 		{ "check", "Icons on incoming numbers", function() return A.db.ct and A.db.ct.iconsIn end,
 			function(v) A.db.ct.iconsIn = v end,
 			"Damage shows its school's icon (fire, frost, a blade for physical...); your own heals and potions show the spell's icon." },
+		{ "check", "Others' hits on your target", function() return A.db.ct and A.db.ct.others end,
+			function(v) A.db.ct.others = v end,
+			"In a group, hits that don't look like yours show small and grey. Off: hidden." },
 		{ "check", "Icons on outgoing numbers", function() return A.db.ct and A.db.ct.iconsOut end,
 			function(v) A.db.ct.iconsOut = v end,
 			"The spell you just cast, or a generic melee icon for a white hit. Worked out from timing (no combat log here), so now and then a hit can get the wrong icon." },
@@ -476,16 +507,22 @@ local GROUPS = {
 	{ name = "Tooltips", part = "tooltip", items = {} },
 	{ name = "Quest tracker", part = "tracker", items = {} },
 	{ name = "Character", part = "character", label = "Enchant labels on the character sheet", items = {} },
-	{ name = "Poisons", part = "poisons", label = "Poison button (rogues)", items = {
+	{ name = "Weapons & consumables", part = "poisons", label = "Weapon and consumables button", items = {
 		{ "check", "Swap hands", function() return A.db.poisons and A.db.poisons.swap end,
 			function() if A.PoisonCommand then A.PoisonCommand("swap") end end,
-			"Left-click poisons the off hand, right-click the main hand." },
+			"Left-click coats the off hand, right-click the main hand." },
+		{ "check", "Glow when a weapon has nothing on it", function() return A.PoisonGlow and A.PoisonGlow() end,
+			function(v) if A.PoisonGlow then A.PoisonGlow(v) end end,
+			"Per character. On by default for rogues." },
 	} },
 }
 
--- the sidebar in alphabetical order, General kept on top as the landing page
+-- the sidebar in alphabetical order, with General (the landing page) and
+-- Modules pinned on top
+local PINNED = { General = 1, Modules = 2 }
 table.sort(GROUPS, function(a, b)
-	if a.name == "General" or b.name == "General" then return a.name == "General" and b.name ~= "General" end
+	local pa, pb = PINNED[a.name] or 99, PINNED[b.name] or 99
+	if pa ~= pb then return pa < pb end
 	return a.name:lower() < b.name:lower()
 end)
 
@@ -494,7 +531,9 @@ end)
 ---------------------------------------------------------------------------
 local pages, tabs = {}, {}
 
+local current = 1
 local function selectGroup(i)
+	current = i
 	for j, p in ipairs(pages) do
 		p:SetShown(i == j)
 		tabs[j].sel:SetShown(i == j)
@@ -523,7 +562,10 @@ local function buildPage(parent, g)
 	local h = heading(page, g.name)
 	h:SetPoint("TOPLEFT")
 	local y = -30
-	local function put(w, height)
+	-- what the search box looks through: { widget, lowercased text }
+	holder.found = {}
+	local function put(w, height, text)
+		if text then holder.found[#holder.found + 1] = { w = w, text = text:lower() } end
 		w:SetPoint("TOPLEFT", 0, y)
 		y = y - height
 		page:SetHeight(-y + 10)
@@ -533,21 +575,32 @@ local function buildPage(parent, g)
 		put(check(page, g.label or "Enabled",
 			function() return A.db.modules[key] ~= false end,
 			function(v) A.db.modules[key] = v; markReload() end,
-			"Turns this part of OxUI on or off. Takes effect after reloading the UI."), 34)
+			"Turns this part of OxUI on or off. Takes effect after reloading the UI."), 34, g.label or "Enabled")
 	end
 	local items = type(g.items) == "function" and g.items() or g.items
 	for _, it in ipairs(items) do
 		local kind = it[1]
+		-- label plus tooltip, color codes stripped
+		local text = (it[2] or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+		if kind == "check" and type(it[5]) == "string" then text = text .. " " .. it[5] end
 		if kind == "check" then
-			put(check(page, it[2], it[3], it[4], it[5]), 26)
+			put(check(page, it[2], it[3], it[4], it[5]), 26, text)
 		elseif kind == "slider" then
-			put(slider(page, it[2], it[3], it[4], it[5], it[6], it[7], it[8], it[9]), 48)
+			put(slider(page, it[2], it[3], it[4], it[5], it[6], it[7], it[8], it[9]), 48, text)
 		elseif kind == "button" then
 			local b = button(page, it[2], 170, it[3])
 			if it[4] then moveButtons[#moveButtons + 1] = b end
-			put(b, 32)
+			if it[5] then
+				b:HookScript("OnEnter", function(self)
+					GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+					GameTooltip:SetText(it[5], 1, 1, 1, 1, true)
+					GameTooltip:Show()
+				end)
+				b:HookScript("OnLeave", GameTooltip_Hide)
+			end
+			put(b, 32, text)
 		elseif kind == "choice" then
-			put(choice(page, it[2], it[3](), it[4], it[5]), 60)
+			put(choice(page, it[2], it[3](), it[4], it[5]), 60, text)
 		elseif kind == "note" then
 			local n = note(page, it[2])
 			put(n, n:GetStringHeight() + 10)
@@ -557,7 +610,34 @@ local function buildPage(parent, g)
 			put(hh, 28)
 		end
 	end
-	if not g.part and #items == 0 then holder:Hide() end
+	-- Fine-tuning: the part's small numbers (A.Tunable), applied on release
+	local tun = A.TUNABLES and A.TUNABLES[g.name]
+	if tun and #tun > 0 then
+		y = y - 8
+		put(heading(page, "Fine-tuning"), 28)
+		local tsliders = {}
+		for _, t in ipairs(tun) do
+			local key = t.key
+			local w = slider(page, t.label, t.min, t.max, t.step,
+				function() return A.Tune(key) end,
+				function(v)
+					A.SetTune(key, v)
+					if t.live then pcall(t.live, v) else markReload() end
+				end, t.fmt, true)
+			tsliders[#tsliders + 1] = w
+			put(w, 48, t.label)
+		end
+		put(button(page, "Reset fine-tuning", 170, function()
+			local reload = false
+			for _, t in ipairs(tun) do
+				A.SetTune(t.key, t.default)
+				if t.live then pcall(t.live, t.default) else reload = true end
+			end
+			if reload then markReload() end
+			for _, w in ipairs(tsliders) do if w.refresh then w.refresh() end end
+		end), 32, "reset fine-tuning")
+	end
+	if not g.part and #items == 0 and not tun then holder:Hide() end
 	return holder
 end
 
@@ -608,10 +688,13 @@ local function build()
 
 	-- the group list scrolls (mouse wheel) when there are more groups than room
 	local scroll = CreateFrame("ScrollFrame", nil, side)
-	scroll:SetPoint("TOPLEFT", 0, -2)
+	scroll:SetPoint("TOPLEFT", 0, -32)
 	scroll:SetPoint("BOTTOMRIGHT", 0, 2)
 	local list = CreateFrame("Frame", nil, scroll)
-	list:SetSize(160, #GROUPS * 25 + 8)
+	-- a rule under the pinned pages (General, Modules)
+	local GAP = 11
+	local rule, ruleAfter
+	list:SetSize(160, #GROUPS * 25 + 8 + GAP)
 	scroll:SetScrollChild(list)
 	scroll:EnableMouseWheel(true)
 	scroll:SetScript("OnMouseWheel", function(self, delta)
@@ -622,8 +705,12 @@ local function build()
 	for i, g in ipairs(GROUPS) do
 		local tab = CreateFrame("Button", nil, list)
 		tab:SetHeight(24)
-		tab:SetPoint("TOPLEFT", 4, -4 - (i - 1) * 25)
-		tab:SetPoint("TOPRIGHT", -4, -4 - (i - 1) * 25)
+		if PINNED[g.name] and GROUPS[i + 1] and not PINNED[GROUPS[i + 1].name] then
+			rule = list:CreateTexture(nil, "ARTWORK")
+			rule:SetHeight(1)
+			rule:SetColorTexture(A.C.bronze[1], A.C.bronze[2], A.C.bronze[3], 0.7)
+			ruleAfter = i
+		end
 		tab.sel = tab:CreateTexture(nil, "BACKGROUND", nil, 2)
 		tab.sel:SetAllPoints()
 		tab.sel:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.16)
@@ -649,6 +736,95 @@ local function build()
 		pages[i] = buildPage(win, g)
 	end
 
+	-- Search: the sidebar keeps only pages with a match (page name, option
+	-- names, tooltips) and matching options on the page get an amber wash.
+	local query = ""
+	local function matches(i)
+		if query == "" then return true end
+		local g = GROUPS[i]
+		if g.name:lower():find(query, 1, true) then return true end
+		for _, f in ipairs(pages[i].found) do
+			if f.text:find(query, 1, true) then return true end
+		end
+	end
+	local function layoutTabs()
+		local y, first = -4, nil
+		for i, tab in ipairs(tabs) do
+			local show = matches(i)
+			tab:SetShown(show)
+			if show then
+				first = first or i
+				tab:ClearAllPoints()
+				tab:SetPoint("TOPLEFT", 4, y)
+				tab:SetPoint("TOPRIGHT", -4, y)
+				y = y - 25
+				if rule and i == ruleAfter and query == "" then
+					rule:ClearAllPoints()
+					rule:SetPoint("TOPLEFT", 10, y - math.floor(GAP / 2) + 1)
+					rule:SetPoint("TOPRIGHT", -10, y - math.floor(GAP / 2) + 1)
+					y = y - GAP
+				end
+			end
+			-- washes on matching options
+			local hit = query ~= "" and GROUPS[i].name:lower():find(query, 1, true) == nil
+			for _, f in ipairs(pages[i].found) do
+				local on = hit and f.text:find(query, 1, true) ~= nil
+				if on and not f.wash then
+					f.wash = f.w:CreateTexture(nil, "BACKGROUND")
+					f.wash:SetPoint("TOPLEFT", -4, 2)
+					f.wash:SetPoint("BOTTOMRIGHT", 4, -2)
+					f.wash:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.18)
+				end
+				if f.wash then f.wash:SetShown(on) end
+			end
+		end
+		if rule then rule:SetShown(query == "") end
+		list:SetHeight(-y + 8)
+		scroll:SetVerticalScroll(0)
+		if first and not matches(current) then selectGroup(first) end
+		for j, p in ipairs(pages) do p:SetShown(j == current and tabs[j]:IsShown()) end
+	end
+
+	local search = CreateFrame("EditBox", nil, side)
+	search:SetPoint("TOPLEFT", 8, -7)
+	search:SetPoint("TOPRIGHT", -8, -7)
+	search:SetHeight(20)
+	search:SetAutoFocus(false)
+	search:SetFont(A.FONT_BODY, 12, "")
+	search:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])
+	search:SetTextInsets(6, 18, 0, 0)
+	local sbox = search:CreateTexture(nil, "BACKGROUND")
+	sbox:SetAllPoints()
+	sbox:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
+	local sedge = A.Frame(search, 7, true)
+	sedge:SetAllPoints()
+	local hint = search:CreateFontString(nil, "OVERLAY")
+	hint:SetFont(A.FONT_BODY, 12, "")
+	hint:SetPoint("LEFT", 6, 0)
+	hint:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3], 0.4)
+	hint:SetText("Search")
+	local clear = CreateFrame("Button", nil, search)
+	clear:SetSize(16, 16)
+	clear:SetPoint("RIGHT", -2, 0)
+	local cx = clear:CreateFontString(nil, "OVERLAY")
+	cx:SetFont(A.FONT_BODY, 12, "")
+	cx:SetPoint("CENTER")
+	cx:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3], 0.6)
+	cx:SetText("x")
+	clear:SetScript("OnClick", function() search:SetText(""); search:ClearFocus() end)
+	clear:Hide()
+	search:SetScript("OnTextChanged", function(self)
+		query = strtrim(self:GetText() or ""):lower()
+		hint:SetShown(self:GetText() == "")
+		clear:SetShown(self:GetText() ~= "")
+		layoutTabs()
+	end)
+	search:SetScript("OnEscapePressed", function(self)
+		if self:GetText() ~= "" then self:SetText("") else self:ClearFocus() end
+	end)
+	search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+	layoutTabs()
+
 	-- bottom bar: move mode on every page, reload on the right
 	local moveBtn = button(win, A.moving and "Lock frames" or "Move frames", 130, toggleMove)
 	moveBtn:SetPoint("BOTTOMLEFT", 14, 18)
@@ -663,7 +839,7 @@ local function build()
 	n:SetTextColor(0.75, 0.80, 0.72)
 	n:SetText("Parts on or off: reload")
 
-	win:SetScript("OnShow", function()
+	refreshAll = function()
 		for _, c in ipairs(checks) do c.refresh() end
 		for _, sl in ipairs(sliders) do sl.refresh() end
 		for _, ch in ipairs(choices) do ch.refresh() end
@@ -671,7 +847,8 @@ local function build()
 			tab.off:SetShown(tab.part ~= nil and A.db.modules[tab.part] == false)
 		end
 		reloadBtn.glow:SetShown(pending)
-	end)
+	end
+	win:SetScript("OnShow", refreshAll)
 	-- the last page open, remembered by name (the order can change)
 	local open = 1
 	for i, g in ipairs(GROUPS) do

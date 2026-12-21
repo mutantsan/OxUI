@@ -301,13 +301,13 @@ local function create(key, unit, opts)
 	strip:SetHeight(opts.nameH)
 	A.Parchment(strip)
 	f.name = strip:CreateFontString(nil, "OVERLAY")
-	f.name:SetFont(A.FONT_BODY, opts.nameH >= 16 and 12 or 10, "")
+	f.name:SetFont(A.FONT_BODY, opts.nameFont or (opts.nameH >= 16 and 12 or 10), "")
 	f.name:SetPoint("LEFT", 5, 0)
 	f.name:SetWordWrap(false)
 	f.name:SetJustifyH("LEFT")
 	A.Ink(f.name)
 	f.level = strip:CreateFontString(nil, "OVERLAY")
-	f.level:SetFont(A.FONT_BODY, opts.nameH >= 16 and 12 or 10, "")
+	f.level:SetFont(A.FONT_BODY, opts.nameFont or (opts.nameH >= 16 and 12 or 10), "")
 	f.level:SetPoint("RIGHT", -5, 0)
 	A.Ink(f.level)
 	f.name:SetPoint("RIGHT", f.level, "LEFT", -4, 0)
@@ -1213,25 +1213,29 @@ end
 local function build()
 	retireBlizzard()
 
-	local player = create("player", "player", {
-		width = 270, portrait = "LEFT", nameH = 18, hpH = 26, powH = 16, hpFont = 13, powFont = 11,
-	})
+	-- the fine-tuning values (A.Tune) for the big and small frames
+	local T = A.Tune
+	local function big(portrait, w)
+		return { width = T(w), portrait = portrait, nameH = T("uf.nameH"), hpH = T("uf.hpH"), powH = T("uf.powH"),
+		         hpFont = T("uf.hpFont"), powFont = T("uf.powFont"), nameFont = T("uf.nameFont") }
+	end
+	local function small()
+		return { width = T("uf.smallW"), nameH = 14, hpH = T("uf.smallHpH"), powH = 5,
+		         hpFont = T("uf.smallFont"), powFont = 8, compact = true }
+	end
+	local player = create("player", "player", big("LEFT", "uf.playerW"))
 	wire(player)
 	player:RegisterEvent("PLAYER_ENTERING_WORLD")
 	playerExtras(player)
 
-	local target = create("target", "target", {
-		width = 270, portrait = "RIGHT", nameH = 18, hpH = 26, powH = 16, hpFont = 13, powFont = 11,
-	})
+	local target = create("target", "target", big("RIGHT", "uf.targetW"))
 	wire(target)
 	target:RegisterEvent("PLAYER_TARGET_CHANGED")
 	RegisterUnitWatch(target)
 	buildCastBar(target)
 	buildAuras(target)
 
-	local tot = create("tot", "targettarget", {
-		width = 130, nameH = 14, hpH = 16, powH = 5, hpFont = 10, powFont = 8, compact = true,
-	})
+	local tot = create("tot", "targettarget", small())
 	wire(tot)
 	tot:RegisterEvent("PLAYER_TARGET_CHANGED")
 	pcall(tot.RegisterUnitEvent, tot, "UNIT_TARGET", "target")
@@ -1243,9 +1247,7 @@ local function build()
 		if acc > 0.2 then acc = 0; updateAll(self) end
 	end)
 
-	local pet = create("pet", "pet", {
-		width = 130, nameH = 14, hpH = 16, powH = 5, hpFont = 10, powFont = 8, compact = true,
-	})
+	local pet = create("pet", "pet", small())
 	wire(pet)
 	pcall(pet.RegisterUnitEvent, pet, "UNIT_PET", "player")
 	RegisterUnitWatch(pet)
@@ -1265,7 +1267,31 @@ local function build()
 	updateAll(player)
 end
 
+local P = "Unit frames"
+A.Tunable(P, "uf.playerW",  "Player frame width", 270, 180, 400, 2, { fmt = A.PX })
+A.Tunable(P, "uf.targetW",  "Target frame width", 270, 180, 400, 2, { fmt = A.PX })
+A.Tunable(P, "uf.nameH",    "Name strip height", 18, 12, 28, 1, { fmt = A.PX })
+A.Tunable(P, "uf.nameFont", "Name text size", 12, 8, 18, 1)
+A.Tunable(P, "uf.hpH",      "Health bar height", 26, 12, 48, 1, { fmt = A.PX })
+A.Tunable(P, "uf.hpFont",   "Health text size", 13, 8, 22, 1)
+A.Tunable(P, "uf.powH",     "Power bar height", 16, 4, 32, 1, { fmt = A.PX })
+A.Tunable(P, "uf.powFont",  "Power text size", 11, 7, 18, 1)
+A.Tunable(P, "uf.smallW",   "Pet and target-of-target width", 130, 80, 240, 2, { fmt = A.PX })
+A.Tunable(P, "uf.smallHpH", "Pet and target-of-target health height", 16, 8, 32, 1, { fmt = A.PX })
+A.Tunable(P, "uf.smallFont","Pet and target-of-target text size", 10, 7, 16, 1)
+A.Tunable(P, "uf.auraSz",   "Target aura size", 24, 14, 40, 1, { fmt = A.PX })
+A.Tunable(P, "uf.auraMax",  "Target auras shown", 12, 0, 16, 1)
+A.Tunable(P, "uf.gem",      "Combo point gem size", 16, 10, 28, 1, { fmt = A.PX })
+A.Tunable(P, "uf.gemStep",  "Combo point spacing", 26, 16, 44, 1, { fmt = A.PX })
+A.Tunable(P, "uf.partyW",   "Party frame width", 180, 120, 300, 2, { fmt = A.PX })
+A.Tunable(P, "uf.partyGap", "Party frame spacing", 14, 4, 40, 1, { fmt = A.PX })
+A.Tunable(P, "uf.debuffSz", "Party debuff size", 22, 12, 36, 1, { fmt = A.PX })
+
 A.Module("unitframes", function()
+	local T = A.Tune
+	AURA_SZ, MAX_AURAS = T("uf.auraSz"), T("uf.auraMax")
+	GEM, STEP = T("uf.gem"), T("uf.gemStep")
+	PARTY.width, PARTY_GAP, DEBUFF_SZ = T("uf.partyW"), T("uf.partyGap"), T("uf.debuffSz")
 	if InCombatLockdown() then
 		local w = CreateFrame("Frame")
 		w:RegisterEvent("PLAYER_REGEN_ENABLED")

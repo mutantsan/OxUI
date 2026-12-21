@@ -45,7 +45,8 @@ local cells = {}
 local function build()
 	banner = CreateFrame("Frame", "OxUILevelUp", UIParent)
 	banner:SetSize(460, 132)
-	banner:SetPoint("TOP", UIParent, "TOP", 0, -150)
+	banner:SetPoint("TOP", UIParent, "TOP", 0, -A.Tune("lu.y"))
+	banner:SetScale(A.Tune("lu.scale") / 100)
 	banner:SetFrameStrata("HIGH")
 	banner:Hide()
 
@@ -176,7 +177,7 @@ local function show(lvl, gains, talents)
 	banner:SetAlpha(0)
 	A.FadeIn(banner, 0.35)
 	if hideTimer then hideTimer:Cancel() end
-	hideTimer = C_Timer.NewTimer(7, function() A.FadeOut(banner, 0.6) end)
+	hideTimer = C_Timer.NewTimer(A.Tune("lu.time"), function() A.FadeOut(banner, 0.6) end)
 end
 
 ---------------------------------------------------------------------------
@@ -230,6 +231,12 @@ function A.PreviewLevelUp()
 	local lvl = UnitLevel("player")
 	show(lvl, { chip(23, "Health"), chip(20, "Mana"), chip(1, "Strength"), chip(1, "Stamina") }, lvl >= 10 and 1 or 0)
 end
+
+A.Tunable("Level-up banner", "lu.scale", "Size", 100, 60, 150, 5, { fmt = A.PCT,
+	live = function(v) if banner then banner:SetScale(v / 100) end end })
+A.Tunable("Level-up banner", "lu.y", "Distance from the top of the screen", 150, 20, 600, 10, { fmt = A.PX,
+	live = function(v) if banner then banner:ClearAllPoints(); banner:SetPoint("TOP", UIParent, "TOP", 0, -v) end end })
+A.Tunable("Level-up banner", "lu.time", "Shown for", 7, 3, 20, 1, { fmt = function(v) return v .. " s" end, live = function() end })
 
 A.Module("levelup", function()
 	build()

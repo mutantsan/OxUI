@@ -68,6 +68,7 @@ end
 -- above it up so nothing overlaps.
 ---------------------------------------------------------------------------
 local DUR, MAX = 1.7, 14
+local CRIT_SCALE = 1.35
 
 local LANES = {
 	incoming = { label = "Incoming",  w = 200, h = 170, x = -170, y = -30, justify = "RIGHT" },
@@ -188,7 +189,8 @@ local function add(lane, text, opts)
 		old.fs:Hide()
 		lane.pool[#lane.pool + 1] = old.fs
 	end
-	lane.frame:SetScript("OnUpdate", function() laneUpdate(lane) end)
+	lane.tick = lane.tick or function() laneUpdate(lane) end   -- made once per lane
+	lane.frame:SetScript("OnUpdate", lane.tick)
 end
 
 ---------------------------------------------------------------------------
@@ -229,7 +231,7 @@ local PARTIAL = { ABSORB = "absorbed", BLOCK = "blocked", RESIST = "resisted" }
 
 local function hitStyle(flag, opts)
 	if flag == "CRITICAL" then
-		opts.pop, opts.scale = 0.6, (opts.scale or 1) * 1.35
+		opts.pop, opts.scale = 0.6, (opts.scale or 1) * CRIT_SCALE
 	elseif flag == "CRUSHING" then
 		opts.pop, opts.scale = 0.35, (opts.scale or 1) * 1.25
 	elseif flag == "GLANCING" then
@@ -267,6 +269,21 @@ local RANGED = { ["Auto Shot"] = true, ["Shoot"] = true }
 
 local harmful, helpful = {}, {}   -- recent own casts: { icon, t, ranged }
 
+-- harmful spells that never make a number of their own
+local NO_DAMAGE = {}
+for _, n in ipairs({
+	"Hunter's Mark", "Sunder Armor", "Demoralizing Shout", "Demoralizing Roar", "Taunt", "Growl",
+	"Challenging Shout", "Challenging Roar", "Intimidating Shout", "Disarm", "Faerie Fire",
+	"Faerie Fire (Feral)", "Curse of Weakness", "Curse of Recklessness", "Curse of the Elements",
+	"Curse of Shadow", "Curse of Tongues", "Curse of Exhaustion", "Curse of Agony", "Corruption",
+	"Fear", "Howl of Terror", "Polymorph", "Sap", "Blind", "Expose Armor", "Distract",
+	"Hammer of Justice", "Scorpid Sting", "Viper Sting", "Serpent Sting",
+	"Shadow Word: Pain", "Psychic Scream", "Mind Soothe", "Hibernate", "Entangling Roots",
+	"Insect Swarm", "Rend", "Deep Wounds", "Garrote", "Rupture",
+	"Scare Beast", "Freezing Trap", "Immolation Trap",
+}) do NO_DAMAGE[n] = true end
+-- (dots are here too: their ticks come later, so the cast itself is no hit)
+
 local function remember(spellID)
 	spellID = plain(spellID)
 	if not spellID or not C_Spell then return end
@@ -278,6 +295,7 @@ local function remember(spellID)
 		local ok, h = pcall(C_Spell.IsSpellHarmful, spellID)
 		isHarm = ok and plain(h)
 	end
+	if isHarm and name and NO_DAMAGE[name] then return end   -- marks, curses, shouts: never the hit
 	local q = (isHarm or (name and RANGED[name])) and harmful or helpful
 	q[#q + 1] = { icon = icon, t = GetTime(), ranged = name and RANGED[name] }
 	while #q > 6 do table.remove(q, 1) end
@@ -288,7 +306,7 @@ local function take(q, physical)
 	local now = GetTime()
 	for i = 1, #q do
 		local c = q[i]
-		local win = c.ranged and 1.5 or (physical and 0.4 or 2.5)
+		local win = c.ranged and 1.5 or (physical and 0.25 or 2.5)
 		if now - c.t <= win then
 			table.remove(q, i)
 			return c.icon
@@ -369,6 +387,23 @@ local function incoming(unit, action, flag, amount, school)
 	add(lane, text, opts)
 end
 
+-- In a group every hit on your target arrives here. A hit is taken as yours if
+-- it matched one of your casts, or is physical while you auto-attack and at
+-- least ~80% of your swing time has passed since the last one counted.
+local lastWhite = 0
+local function ownHit(physical, icon)
+	if not IsInGroup() then return true end
+	if icon then return true end
+	if not physical then return false end
+	local okA, attacking = pcall(IsCurrentSpell, 6603)
+	if not (okA and plain(attacking)) then return false end
+	local okS, spd = pcall(UnitAttackSpeed, "player")
+	spd = okS and plain(spd) or 2
+	local now = GetTime()
+	if now - lastWhite >= spd * 0.8 then lastWhite = now return true end
+	return false
+end
+
 local function outgoing(action, flag, amount, school)
 	local lane = lanes.outgoing
 	if not lane then return end
@@ -383,9 +418,13 @@ local function outgoing(action, flag, amount, school)
 			local s = plain(school)
 			opts.color = (s == nil or s == 1) and (opts.pop and CRIT or OUT) or schoolColor(s, OUT)
 			text = partial(text, flag)
+			local physical = s == nil or s == 1
+			local icon = take(harmful, physical)
+			if not ownHit(physical, icon) then
+				if not ct.others then return end
+				opts.color, opts.scale, opts.pop = DIM, 0.7, nil   -- someone else's, most likely
+			end
 			if ct.iconsOut then
-				local physical = s == nil or s == 1
-				local icon = take(harmful, physical)
 				if not icon and physical then
 					icon = SCHOOL_ICON[1]   -- white hit: the generic melee swing
 				end
@@ -412,13 +451,64 @@ local function pct(cur, max)
 	if ok and plain(v) then return v end
 end
 
+-- Fraction 0..1, or nil when the client hides the number. UnitHealthPercent /
+-- UnitPowerPercent are tried when the raw values are secret.
+local function frac(cur, max, pctFn, ...)
+	local p = pct(cur, max)
+	if p then return p end
+	if pctFn then
+		local ok, v = pcall(pctFn, ...)
+		v = ok and plain(v)
+		if v then return v > 1 and v / 100 or v end
+	end
+end
+
+-- Still hidden: a fixed warning whose opacity a curve works out from the hidden
+-- percent, so the number is never read (where the client has curves).
+local warnings = {}
+local function curveWarning(key, text, color, below, pctFn, ...)
+	if not (pctFn and C_CurveUtil and C_CurveUtil.CreateCurve and lanes.notices) then return end
+	local w = warnings[key]
+	if w == false then return end
+	if not w then
+		local ok, curve = pcall(function()
+			local c = C_CurveUtil.CreateCurve()
+			if Enum.LuaCurveType and c.SetType then c:SetType(Enum.LuaCurveType.Step) end
+			c:AddPoint(0, 1); c:AddPoint(below, 0); c:AddPoint(1, 0)
+			return c
+		end)
+		if not ok then warnings[key] = false return end
+		local fs = lanes.notices:CreateFontString(nil, "OVERLAY")
+		fs:SetFont(A.FONT_TITLE, ct.size or 20, "OUTLINE")
+		fs:SetTextColor(color[1], color[2], color[3])
+		fs:SetText(text)
+		fs:SetPoint("BOTTOM", lanes.notices, "BOTTOM", 0, key == "health" and 0 or -(ct.size or 20) - 4)
+		fs:SetAlpha(0)
+		w = { fs = fs, curve = curve }
+		warnings[key] = w
+	end
+	local ok, a = pcall(pctFn, "player", false, w.curve)
+	if not ok and key == "mana" then ok, a = pcall(pctFn, "player", 0, false, w.curve) end
+	if ok and a ~= nil then pcall(w.fs.SetAlpha, w.fs, a) else w.fs:SetAlpha(0) end
+end
+local function hideWarnings()
+	for _, w in pairs(warnings) do if w then w.fs:SetAlpha(0) end end
+end
+
+local LOW_HP_COLOR, LOW_MANA_COLOR = { 1, 0.32, 0.26 }, { 0.52, 0.70, 1 }
 local lowHealth, lowMana = false, false
 local function checkHealth()
-	local p = pct(UnitHealth("player"), UnitHealthMax("player"))
-	if not p or UnitIsDeadOrGhost("player") then return end
+	if UnitIsDeadOrGhost("player") then hideWarnings() return end
+	local p = frac(UnitHealth("player"), UnitHealthMax("player"), UnitHealthPercent, "player")
+	if not p then
+		if UnitAffectingCombat("player") then
+			curveWarning("health", "Low Health", LOW_HP_COLOR, 0.35, UnitHealthPercent)
+		end
+		return
+	end
 	if not lowHealth and p < 0.35 then
 		lowHealth = true
-		notice("Low Health", { 1, 0.32, 0.26 })
+		notice("Low Health", LOW_HP_COLOR)
 	elseif lowHealth and p > 0.5 then
 		lowHealth = false
 	end
@@ -426,11 +516,16 @@ end
 
 local function checkMana()
 	if UnitPowerType("player") ~= 0 then return end
-	local p = pct(UnitPower("player", 0), UnitPowerMax("player", 0))
-	if not p then return end
+	local p = frac(UnitPower("player", 0), UnitPowerMax("player", 0), UnitPowerPercent, "player", 0)
+	if not p then
+		if UnitAffectingCombat("player") then
+			curveWarning("mana", "Low Mana", LOW_MANA_COLOR, 0.2, UnitPowerPercent)
+		end
+		return
+	end
 	if not lowMana and p < 0.2 then
 		lowMana = true
-		notice("Low Mana", { 0.52, 0.70, 1 })
+		notice("Low Mana", LOW_MANA_COLOR)
 	elseif lowMana and p > 0.4 then
 		lowMana = false
 	end
@@ -460,6 +555,8 @@ local function known(name)
 	return GetSpellInfo and GetSpellInfo(name) ~= nil
 end
 
+local announced = {}
+local ONCE_PER_TARGET = { Execute = true, ["Hammer of Wrath"] = true }
 local function checkReactive()
 	if not ct.reactive then return end
 	for _, name in ipairs(REACTIVE) do
@@ -467,7 +564,22 @@ local function checkReactive()
 			local u = isUsable(name)
 			if u ~= nil then
 				if u and usable[name] == false and UnitAffectingCombat("player") then
-					notice(name .. "!", CRIT, 0.9)
+					-- once per target and at most every 6 s: usable flips with every rage swing
+					local now, guid = GetTime(), UnitGUID("target")
+					if guid and issecretvalue and issecretvalue(guid) then guid = nil end
+					local last, fire = announced[name], true
+					if last then
+						if ONCE_PER_TARGET[name] then
+							-- target-health strikes: once per target (no GUID: every 20 s)
+							fire = guid and last.guid ~= guid or (not guid and now - last.t > 20)
+						else
+							fire = now - last.t > 6
+						end
+					end
+					if fire then
+						announced[name] = { t = now, guid = guid }
+						notice(name .. "!", CRIT, 0.9)
+					end
 				end
 				usable[name] = u and true or false
 			end
@@ -581,7 +693,7 @@ local defaults = {
 	incoming = true, outgoing = true, notices = true,
 	heals = true, power = true, pet = true, reactive = true,
 	size = 20, worldFont = true,
-	iconsIn = true, iconsOut = true,
+	iconsIn = true, iconsOut = true, others = true,
 }
 
 local function setup()
@@ -595,8 +707,19 @@ local function setup()
 	if not ct.v2 then ct.v2, ct.outgoing = true, true end
 end
 
+local P = "Combat text"
+A.Tunable(P, "ct.dur",  "Time on screen", 17, 8, 40, 1, { fmt = function(v) return format("%.1f s", v / 10) end })
+A.Tunable(P, "ct.rise", "Rise distance", 170, 60, 400, 10, { fmt = A.PX })
+A.Tunable(P, "ct.max",  "Lines at once, per lane", 14, 4, 30, 1)
+A.Tunable(P, "ct.crit", "Crit size", 135, 100, 200, 5, { fmt = A.PCT })
+
 A.Module("combattext", function()
 	setup()
+	DUR, MAX = A.Tune("ct.dur") / 10, A.Tune("ct.max")
+	for _, key in ipairs({ "incoming", "outgoing" }) do
+		LANES[key].h = A.Tune("ct.rise")
+	end
+	CRIT_SCALE = A.Tune("ct.crit") / 100
 
 	-- OxUI's lettering for the game's damage numbers over enemies (read by the
 	-- client when the world loads, so it shows after logging in again)
@@ -640,6 +763,7 @@ A.Module("combattext", function()
 		elseif event == "PLAYER_REGEN_ENABLED" then
 			if pending ~= nil then hideBlizzard(pending) end
 			if ct.notices then notice("Out of Combat", DIM, 0.8) end
+			hideWarnings()
 		elseif event == "UNIT_HEALTH" then
 			checkHealth()
 		elseif event == "UNIT_POWER_UPDATE" then

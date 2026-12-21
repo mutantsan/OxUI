@@ -80,6 +80,33 @@ end
 -- ours replaces it on herbs and ores; other objects keep theirs. It lives on
 -- the plate's unit frame; if this client draws it elsewhere, the icon CVar
 -- for game objects is switched off instead.
+-- Every game setting changed here is saved first (A.db.gatherSaved) and put
+-- back at login once the part is switched off.
+local function setCVar(name, value)
+	if not (C_CVar and C_CVar.SetCVar and C_CVar.GetCVar) then return end
+	A.db.gatherSaved = A.db.gatherSaved or {}
+	if A.db.gatherSaved[name] == nil then
+		local ok, cur = pcall(C_CVar.GetCVar, name)
+		-- already at our value (set by an older OxUI that kept no copy): keep Blizzard's default
+		if ok and cur == value and C_CVar.GetCVarDefault then
+			local okD, def = pcall(C_CVar.GetCVarDefault, name)
+			if okD and def ~= nil then cur = def end
+		end
+		if ok and cur ~= nil then A.db.gatherSaved[name] = cur end
+	end
+	pcall(C_CVar.SetCVar, name, value)
+end
+
+local restore = CreateFrame("Frame")
+restore:RegisterEvent("PLAYER_LOGIN")
+restore:SetScript("OnEvent", function(self)
+	self:UnregisterAllEvents()
+	local saved = A.db and A.db.gatherSaved
+	if not saved or A.db.modules.gather then return end
+	for name, v in pairs(saved) do pcall(C_CVar.SetCVar, name, v) end
+	A.db.gatherSaved = nil
+end)
+
 local iconCVarOff = false
 local function blizzIcon(plate, show)
 	local uf = plate.UnitFrame
@@ -88,7 +115,7 @@ local function blizzIcon(plate, show)
 		pcall(st.SetAlpha, st, show and 1 or 0)
 	elseif not show and not iconCVarOff and C_CVar and C_CVar.SetCVar then
 		iconCVarOff = true
-		pcall(C_CVar.SetCVar, "SoftTargetIconGameObject", "0")
+		setCVar("SoftTargetIconGameObject", "0")
 	end
 end
 
@@ -122,17 +149,15 @@ end
 
 -- how far soft interact reaches for objects (the client caps it at 15 yards)
 function A.SetGatherRange(yards)
-	if C_CVar and C_CVar.SetCVar then pcall(C_CVar.SetCVar, "SoftTargetInteractRange", tostring(yards or 15)) end
+	setCVar("SoftTargetInteractRange", tostring(yards or 15))
 end
 
 A.Module("gather", function()
 	if not C_NamePlate or not C_NamePlate.GetNamePlateForUnit then return end
 	-- soft interact on, with a nameplate for the object (Blizzard's own settings)
-	if C_CVar and C_CVar.SetCVar then
-		pcall(C_CVar.SetCVar, "SoftTargetInteract", "3")
-		pcall(C_CVar.SetCVar, "SoftTargetNameplateInteract", "1")
-		A.SetGatherRange(A.db.gatherRange)
-	end
+	setCVar("SoftTargetInteract", "3")
+	setCVar("SoftTargetNameplateInteract", "1")
+	A.SetGatherRange(A.db.gatherRange)
 	local ev = CreateFrame("Frame")
 	ev:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 	ev:RegisterEvent("NAME_PLATE_UNIT_REMOVED")

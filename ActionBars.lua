@@ -187,7 +187,7 @@ local function skinButton(btn)
 	-- text
 	local hk = btn.HotKey or _G[name .. "HotKey"]
 	if hk then
-		hk:SetFont(A.FONT_BODY, 14, "OUTLINE")
+		hk:SetFont(A.FONT_BODY, A.Tune("ab.hotkey"), "OUTLINE")
 		hk:ClearAllPoints()
 		-- the full icon width, so longer binds ("sM4") aren't cut to "..."
 		hk:SetPoint("TOPLEFT", icon, "TOPLEFT", 1, -2)
@@ -197,7 +197,7 @@ local function skinButton(btn)
 	end
 	local count = btn.Count or _G[name .. "Count"]
 	if count then
-		count:SetFont(A.FONT_BODY, 12, "OUTLINE")
+		count:SetFont(A.FONT_BODY, A.Tune("ab.count"), "OUTLINE")
 		count:ClearAllPoints()
 		count:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", -1, 2)
 	end
@@ -336,6 +336,13 @@ end
 
 -- Layout data helpers -------------------------------------------------------
 
+-- A copy of each layout as it was before OxUI's first write to it.
+local function backupLayout(layout)
+	local key = layout.layoutName or "?"
+	A.db.layoutBackup = A.db.layoutBackup or {}
+	if not A.db.layoutBackup[key] then A.db.layoutBackup[key] = CopyTable(layout) end
+end
+
 -- The active custom layout, or nil plus a reason.
 local function activeLayout()
 	if not (C_EditMode and C_EditMode.GetLayouts and C_EditMode.SaveLayouts) then
@@ -348,7 +355,25 @@ local function activeLayout()
 	if idx <= numPresets() or not layout then
 		return nil, nil, "your Edit Mode layout is a Blizzard preset, which can't be changed. In Edit Mode, copy it to a new layout, then try again."
 	end
+	backupLayout(layout)
 	return info, layout
+end
+
+-- Put the layout back the way it was before OxUI first wrote to it.
+function A.RestoreEditLayout()
+	if InCombatLockdown() then A.Print("can't change Edit Mode in combat.") return end
+	local info, layout, why = activeLayout()
+	if not info then A.Print(why) return end
+	local saved = A.db.layoutBackup and A.db.layoutBackup[layout.layoutName or "?"]
+	if not saved then A.Print("no saved copy of this Edit Mode layout.") return end
+	local idx = info.activeLayout - numPresets()
+	info.layouts[idx] = CopyTable(saved)
+	local ok, err = pcall(C_EditMode.SaveLayouts, info)
+	if not ok then A.Print("Edit Mode refused: " .. tostring(err)) return end
+	local m = EditModeManagerFrame
+	if m and m.UpdateLayoutInfo then pcall(m.UpdateLayoutInfo, m, C_EditMode.GetLayouts()) end
+	A.db.layoutBackup[layout.layoutName or "?"] = nil
+	A.Print("Edit Mode layout \"" .. tostring(layout.layoutName) .. "\" restored.")
 end
 
 local function saveAndApply(info)
@@ -635,7 +660,13 @@ function A.ActionBarsTop()
 	return top, minL and (minL + maxR) / 2
 end
 
+A.Tunable("Action bars", "ab.hotkey", "Keybind text size", 14, 8, 22, 1)
+A.Tunable("Action bars", "ab.count", "Charge / count text size", 12, 8, 20, 1)
+A.Tunable("Action bars", "ab.rowGap", "Gap between bar rows", 3, 0, 20, 1, { fmt = A.PX })
+A.Tunable("Action bars", "ab.sideGap", "Gap to the side blocks", 6, 0, 40, 1, { fmt = A.PX })
+
 A.Module("actionbars", function()
+	ROW_GAP, SIDE_GAP = A.Tune("ab.rowGap"), A.Tune("ab.sideGap")
 	local function go()
 		skinAll()
 		-- undo the scale earlier versions forced on the bars

@@ -481,13 +481,36 @@ function A.NameplatesRefresh()
 end
 
 ---------------------------------------------------------------------------
+A.Tunable("Nameplates", "np.castH", "Cast bar height", 8, 4, 16, 1, { fmt = A.PX })
+A.Tunable("Nameplates", "np.aura", "Debuff icon size", 18, 10, 32, 1, { fmt = A.PX })
+
 A.Module("nameplates", function()
+	-- an error is kept across /reload so it can be read, and dropped at the next login
+	local clr = CreateFrame("Frame")
+	clr:RegisterEvent("PLAYER_ENTERING_WORLD")
+	clr:SetScript("OnEvent", function(self, _, initial)
+		self:UnregisterAllEvents()
+		if initial then A.db.npError = nil end
+	end)
+	CAST_H, AURA = A.Tune("np.castH"), A.Tune("np.aura")
 	if not C_NamePlate or not C_NamePlate.GetNamePlateForUnit then return end
 	-- Plater draws every plate itself; two addons on the same plates would fight
 	local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
 	if loaded and (loaded("Plater") or loaded("Kui_Nameplates") or loaded("TidyPlates_ThreatPlates")) then
 		A.nameplatesOff = true
 		return
+	end
+
+	-- one plate's unit event (named, so no closure is made per event)
+	local function dispatch(f, e, unit)
+		if e == "UNIT_HEALTH" or e == "UNIT_MAXHEALTH" then updateHealth(f)
+		elseif e == "UNIT_AURA" then updateAuras(f)
+		elseif e == "UNIT_FACTION" then
+			-- became friendly (or hostile): hand the plate over again
+			removed(unit); added(unit)
+		elseif e == "UNIT_NAME_UPDATE" or e == "UNIT_LEVEL" or e == "UNIT_CLASSIFICATION_CHANGED" then updateName(f)
+		elseif e == "UNIT_TARGET" or e == "UNIT_THREAT_LIST_UPDATE" then updateEdge(f)
+		else updateCast(f) end
 	end
 
 	local ev = CreateFrame("Frame")
@@ -517,18 +540,10 @@ A.Module("nameplates", function()
 			for _, f in pairs(plates) do pcall(updateRaid, f) end
 			return
 		end
+		-- unit events come for every unit in the world; only plates go on
 		local f = unit and plates[unit]
 		if not f then return end
-		local ok, err = pcall(function()
-		if e == "UNIT_HEALTH" or e == "UNIT_MAXHEALTH" then updateHealth(f)
-		elseif e == "UNIT_AURA" then updateAuras(f)
-		elseif e == "UNIT_FACTION" then
-			-- became friendly (or hostile): hand the plate over again
-			removed(unit); added(unit)
-		elseif e == "UNIT_NAME_UPDATE" or e == "UNIT_LEVEL" or e == "UNIT_CLASSIFICATION_CHANGED" then updateName(f)
-		elseif e == "UNIT_TARGET" or e == "UNIT_THREAT_LIST_UPDATE" then updateEdge(f)
-		else updateCast(f) end
-		end)
+		local ok, err = pcall(dispatch, f, e, unit)
 		if not ok then removed(unit); fail(f:GetParent(), err) end
 	end)
 	-- plates already up (a /reload with mobs around)

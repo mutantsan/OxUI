@@ -1,9 +1,12 @@
--- OxUI Poisons: the Envenom addon, built in and dressed in OxUI's look.
--- (Envenom:) a movable poison button. Click it to open or close a list of the poisons in your bags; left-click one to put it
--- on the main hand (left on the character sheet), right-click for the off hand.
+-- OxUI Poisons: the Envenom addon, built in and dressed in OxUI's look, for every class.
+-- A movable weapon button. Click it to open or close a list of what you carry for your weapons (poisons, oils,
+-- sharpening stones, weightstones); left-click one to put it on the main hand (left on the character sheet),
+-- right-click for the off hand. Rogues always see it and it glows on a bare weapon; other classes see it only while
+-- they carry something for it, and the glow is an option.
 -- Everything clicked is secure, so it works in combat; what the list holds can only change out of combat.
 
--- What the list can hold, in list order: poison families, ranks from best to worst, then sharpening stones.
+-- What the list can hold, in list order: poison families, ranks from best to worst, then oils and stones
+-- (stone = true: anyone can use them, and Shift-click doesn't craft them).
 local FAMILIES = {
     { 8928, 8927, 8926, 6950, 6949, 6947 },  -- Instant
     { 20844, 8985, 8984, 2893, 2892 },       -- Deadly
@@ -12,7 +15,28 @@ local FAMILIES = {
     { 9186, 6951, 5237 },                    -- Mind-numbing
     { 234444, 226374 },                      -- Occult
     { 217345 }, { 217346 }, { 217347 },      -- Sebacious, Numbing, Atrophic
-    { 12404, stone = true },                 -- Dense Sharpening Stone
+    { 20749, 20750, 20746, 20744, stone = true },          -- Wizard Oil: Brilliant, plain, Lesser, Minor
+    { 20748, 20747, 20745, stone = true },                 -- Mana Oil: Brilliant, Lesser, Minor
+    { 23123, stone = true },                               -- Blessed Wizard Oil (undead)
+    { 3824, stone = true },                                -- Shadow Oil
+    { 3829, stone = true },                                -- Frost Oil
+    { 18262, stone = true },                               -- Elemental Sharpening Stone
+    { 12404, 7964, 2871, 2863, 2862, stone = true },       -- Sharpening Stone: Dense .. Rough
+    { 23122, stone = true },                               -- Consecrated Sharpening Stone (undead)
+    { 12643, 7965, 3241, 3240, 3239, stone = true },       -- Weightstone: Dense .. Rough
+}
+-- Consumables, clicked to use (no hand): known raid buffs first, best first. Anything else in the bags that
+-- the game files as an elixir or flask, or whose tooltip promises "well fed", is found by a bag scan.
+local ELIXIRS = {
+    13510, 13511, 13512, 13513,                    -- Flasks: Titans, Distilled Wisdom, Supreme Power, Chromatic Resistance
+    13452, 9187, 13453, 9206,                      -- Mongoose, Greater Agility, Brute Force, Giants
+    13454, 9155, 9264, 21546, 17708,               -- Greater Arcane, Arcane, Shadow Power, Greater Firepower, Frost Power
+    13447, 9179, 20007, 20004,                     -- Sages, Greater Intellect, Mageblood, Major Troll's Blood
+    13445, 8951, 3825, 9088,                       -- Superior Defense, Greater Defense, Fortitude, Gift of Arthas
+}
+local FOOD = {
+    20452, 13928, 13931, 18254, 21023, 12218,      -- Desert Dumplings, Grilled Squid, Nightfin Soup, Runn Tum, Chimaerok Chops, Monster Omelet
+    18045, 13810, 13813, 21217, 21072, 13927,      -- Tender Wolf Steak, Blessed Sunfruit (+ Juice), Sagefish Delight, Smoked Sagefish, Glossy Mightfish
 }
 local _, A = ...
 
@@ -20,6 +44,9 @@ local ICON = "Interface\\Icons\\Ability_Poisons"
 local MAIN, OFF = 16, 17
 -- Sizes: icon, gap between icons, list padding, icons per row.
 local SIZE, GAP, PAD, COLUMNS = 36, 6, 10, 4
+
+local isRogue = select(2, UnitClass("player")) == "ROGUE"
+local TITLE = isRogue and "Poisons and consumables" or "Weapon oils and consumables"
 
 local db   -- OxUIDB.poisons: pos, swap
 local char -- OxUICharDB.poisons: recipes = { [poison item ID] = recipe ID }, as last seen in the Poisons window
@@ -168,7 +195,7 @@ list.empty = list:CreateFontString(nil, "OVERLAY")
 list.empty:SetFont(A.FONT_BODY, 11, "")
 list.empty:SetTextColor(0.85, 0.85, 0.75)
 list.empty:SetPoint("CENTER")
-list.empty:SetText("No poisons")
+list.empty:SetText(isRogue and "No poisons" or "Nothing to use")
 
 main:SetFrameRef("list", list)
 main:SetAttribute("_onclick", [[
@@ -186,6 +213,11 @@ local function HandName(slot) return slot == MAIN and "main hand" or "off hand" 
 local function PoisonTip(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetItemByID(self.id)
+    if self.use then
+        GameTooltip:AddLine("|cffffd100Click|r use", 0.65, 0.85, 1)
+        GameTooltip:Show()
+        return
+    end
     local left, right = Hands()
     GameTooltip:AddLine("|cffffd100Left-click|r " .. HandName(left), 0.65, 0.85, 1)
     GameTooltip:AddLine("|cffffd100Right-click|r " .. HandName(right), 0.65, 0.85, 1)
@@ -235,6 +267,63 @@ local function UpdateCounts()
     end
 end
 
+-- What kind of consumable an item is: "elixir", "food" or nil; remembered per item.
+local kindOf = {}
+local itemsLoading = false   -- set when the scan met an item whose data is still on its way
+local KNOWN = {}
+for _, id in ipairs(ELIXIRS) do KNOWN[id] = "elixir" end
+for _, id in ipairs(FOOD) do KNOWN[id] = "food" end
+local ITEM_CONSUMABLE, SUB_ELIXIR, SUB_FLASK = 0, 2, 3
+local function ConsumableKind(id, bag, slot)
+    if KNOWN[id] then return KNOWN[id] end
+    if kindOf[id] ~= nil then return kindOf[id] or nil end
+    local kind = false
+    local class, sub = select(6, C_Item.GetItemInfoInstant(id))
+    if class == ITEM_CONSUMABLE and (sub == SUB_ELIXIR or sub == SUB_FLASK) then
+        kind = "elixir"
+    elseif class == ITEM_CONSUMABLE and C_TooltipInfo and C_TooltipInfo.GetBagItem then
+        -- the tooltip of an item still loading has missing lines: don't remember a "no" yet
+        if C_Item.IsItemDataCachedByID and not C_Item.IsItemDataCachedByID(id) then
+            if C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+            itemsLoading = true
+            return nil
+        end
+        local ok, data = pcall(C_TooltipInfo.GetBagItem, bag, slot)
+        if ok and data and data.lines then
+            for _, line in ipairs(data.lines) do
+                local t = line.leftText
+                if type(t) == "string" and not (issecretvalue and issecretvalue(t)) and t:lower():find("well fed") then
+                    kind = "food"
+                    break
+                end
+            end
+        else
+            return nil   -- tooltip not ready: ask again next time
+        end
+    end
+    kindOf[id] = kind
+    return kind or nil
+end
+
+-- Items in the bags of a kind, listed ones in list order, the rest after.
+local function BagConsumables(kind, listed)
+    local out, seen = {}, {}
+    for _, id in ipairs(listed) do
+        if (Count(id) or 0) > 0 then out[#out + 1] = id; seen[id] = true end
+    end
+    if not (C_Container and C_Container.GetContainerNumSlots) then return out end
+    for bag = 0, 4 do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+            local id = C_Container.GetContainerItemID(bag, slot)
+            if id and not (issecretvalue and issecretvalue(id)) and not seen[id] then
+                seen[id] = true
+                if ConsumableKind(id, bag, slot) == kind then out[#out + 1] = id end
+            end
+        end
+    end
+    return out
+end
+
 -- Redo the list from what is in the bags. In combat only the numbers change; the rest waits.
 local function Refresh()
     if not db then return end
@@ -269,17 +358,35 @@ local function Refresh()
         end
     end
 
+    -- consumables: each kind starts its own row
+    for g, kind in ipairs({ "elixir", "food" }) do
+        for _, id in ipairs(BagConsumables(kind, kind == "elixir" and ELIXIRS or FOOD)) do
+            found[#found + 1] = { id = id, use = true, group = g + 1 }
+        end
+    end
+
     local left, right = Hands()
+    local col, row, group = -1, 0, nil
     for i, poison in ipairs(found) do
         local b = PoisonButton(i)
         b.id = poison.id
         b.icon:SetTexture(C_Item.GetItemIconByID(poison.id) or ICON)
         b.rank:SetText(poison.showRank and poison.rank or "")
-        -- Use the poison, then the weapon slot it goes on.
-        b:SetAttribute("*macrotext1", "/use item:" .. poison.id .. "\n/use " .. left)
-        b:SetAttribute("*macrotext2", "/use item:" .. poison.id .. "\n/use " .. right)
+        b.use = poison.use
+        if poison.use then
+            b:SetAttribute("*macrotext1", "/use item:" .. poison.id)
+            b:SetAttribute("*macrotext2", "/use item:" .. poison.id)
+        else
+            -- Use the poison, then the weapon slot it goes on.
+            b:SetAttribute("*macrotext1", "/use item:" .. poison.id .. "\n/use " .. left)
+            b:SetAttribute("*macrotext2", "/use item:" .. poison.id .. "\n/use " .. right)
+        end
         b:ClearAllPoints()
-        local col, row = (i - 1) % COLUMNS, math.floor((i - 1) / COLUMNS)
+        -- next cell; a new kind (weapon things, elixirs, food) starts a new row
+        local g = poison.group or 1
+        col = col + 1
+        if col >= COLUMNS or (group and g ~= group and col > 0) then col, row = 0, row + 1 end
+        group = g
         b:SetPoint("TOPLEFT", PAD + col * (SIZE + GAP), -PAD - row * (SIZE + GAP))
         b:Show()
     end
@@ -289,8 +396,14 @@ local function Refresh()
     end
     UpdateCounts()
 
+    -- not a rogue: the button only while you carry something for it (or while moving frames)
+    if not isRogue then
+        bar:SetShown(#found > 0 or A.moving)
+        if found[1] then main.icon:SetTexture(C_Item.GetItemIconByID(found[1].id) or ICON) end
+    end
+
     list.empty:SetShown(#found == 0)
-    local cols, rows = math.min(#found, COLUMNS), math.ceil(#found / COLUMNS)
+    local cols, rows = math.min(#found, COLUMNS), row + 1
     if #found == 0 then
         list:SetSize(96, 32)
     else
@@ -417,7 +530,26 @@ local function Coated(slot)
 end
 
 local WEAPON, FISHING_POLE = 2, 20 -- item class, weapon subclass
-local function UpdateGlow()
+local function GlowWanted()
+    if char.glow == nil then return isRogue end
+    return char.glow
+end
+
+local UpdateGlow
+-- poisons just run out (no event), so look every second, but only while the glow is wanted
+local glowTicker
+local function SyncGlowTicker()
+    if GlowWanted() then
+        if not glowTicker then glowTicker = C_Timer.NewTicker(1, function() UpdateGlow() end) end
+    elseif glowTicker then
+        glowTicker:Cancel(); glowTicker = nil
+    end
+end
+function UpdateGlow()
+    if not GlowWanted() then
+        if glowing then SetAlarm(false) end
+        return
+    end
     local want = false
     for _, slot in ipairs({ MAIN, OFF }) do
         local item = GetInventoryItemID("player", slot)
@@ -464,10 +596,12 @@ end
 main:SetScript("OnEnter", function(self)
     if moving then return end
     GameTooltip:SetOwner(self, list.onLeft and "ANCHOR_RIGHT" or "ANCHOR_LEFT") -- clear of the list
-    GameTooltip:SetText("Poisons", A.C.amber[1], A.C.amber[2], A.C.amber[3])
-    GameTooltip:AddLine("|cffffd100Click|r show or hide your poisons", 0.65, 0.85, 1)
+    GameTooltip:SetText(TITLE, A.C.amber[1], A.C.amber[2], A.C.amber[3])
+    GameTooltip:AddLine("|cffffd100Click|r show or hide the list", 0.65, 0.85, 1)
     GameTooltip:AddLine("|cffffd100Drag|r move", 0.65, 0.85, 1)
-    GameTooltip:AddLine("|cffffd100Hold Shift|r also list poisons you can make but don't have", 0.65, 0.85, 1)
+    if isRogue then
+        GameTooltip:AddLine("|cffffd100Hold Shift|r also list poisons you can make but don't have", 0.65, 0.85, 1)
+    end
     GameTooltip:Show()
 end)
 main:SetScript("OnLeave", GameTooltip_Hide)
@@ -502,10 +636,24 @@ do
         bar:ClearAllPoints()
         bar:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4])
     end
-    bar:Show()
+    bar:SetShown(isRogue)
+    -- settings window: glow switch, size
+    function A.PoisonGlow(v)
+        if v == nil then return GlowWanted() end
+        char.glow = v
+        SyncGlowTicker()
+        UpdateGlow()
+    end
+    function A.PoisonScale(v)
+        if InCombatLockdown() then return end
+        bar:SetScale((v or A.Tune("poi.scale")) / 100)
+    end
+    A.PoisonScale()
     -- the shared move mode too (dragging the button itself still works)
     A.RegisterMover({
-        key = "poisons", label = "Poisons", target = bar,
+        key = "poisons", label = TITLE, target = bar,
+        onUnlock = function() if not InCombatLockdown() then bar:Show() end end,
+        onLock = function() Refresh() end,
         place = function()
             bar:ClearAllPoints()
             if db.pos then bar:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4])
@@ -515,10 +663,10 @@ do
         save = function(p) db.pos = { p[1], p[3], p[4], p[5] } end,
         reset = function() db.pos = nil end,
     })
-    C_Timer.NewTicker(1, UpdateGlow) -- poisons also just run out, so look every second
+    SyncGlowTicker()
     for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_DISABLED",
                          "PLAYER_REGEN_ENABLED", "MODIFIER_STATE_CHANGED", "TRADE_SKILL_SHOW",
-                         "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_CLOSE" }) do
+                         "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_CLOSE", "ITEM_DATA_LOAD_RESULT" }) do
         events:RegisterEvent(e)
     end
     Refresh()
@@ -532,6 +680,16 @@ events:SetScript("OnEvent", function(self, event, arg)
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then
         if event == "TRADE_SKILL_SHOW" then windowOpen = true end
         ReadWindow() -- remember what you can make
+    elseif event == "ITEM_DATA_LOAD_RESULT" then
+        -- items asked for by the scan have arrived: look once more, half a second later
+        if itemsLoading and not self.pendingScan then
+            self.pendingScan = true
+            C_Timer.After(0.5, function()
+                self.pendingScan = nil
+                itemsLoading = false
+                Refresh()
+            end)
+        end
     elseif event == "MODIFIER_STATE_CHANGED" then
         if (arg == "LSHIFT" or arg == "RSHIFT") and not InCombatLockdown() then
             Refresh()
@@ -565,9 +723,11 @@ if not SlashCmdList.ENVENOM then
 end
 end
 
+-- the whole button and its list, scaled
+A.Tunable("Weapons & consumables", "poi.scale", "Button size", 100, 60, 180, 5, { fmt = A.PCT,
+    live = function(v) if A.PoisonScale then A.PoisonScale(v) end end })
+
 A.Module("poisons", function()
-    local _, class = UnitClass("player")
-    if class ~= "ROGUE" then return end -- only rogues can use poisons
     if InCombatLockdown() then
         local w = CreateFrame("Frame")
         w:RegisterEvent("PLAYER_REGEN_ENABLED")
