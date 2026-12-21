@@ -1,3 +1,5 @@
+<img src="Media/logo.png" alt="OxUI logo: a forged-iron ox head with glowing amber eyes on parchment, in an iron frame" width="128" align="right">
+
 # OxUI
 
 An opinionated fantasy UI for WoW: Forever. Forged-iron frames, aged-paper banners, charcoal panels and

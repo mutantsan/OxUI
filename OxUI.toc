@@ -5,7 +5,7 @@
 ## Version: 0.1.0
 ## SavedVariables: OxUIDB
 ## SavedVariablesPerCharacter: OxUICharDB
-## IconTexture: Interface\Icons\INV_Misc_Gem_Topaz_02
+## IconTexture: Interface\AddOns\OxUI\Media\icon
 ## OptionalDeps: Baganator, Pointy
 ## AddonCompartmentFunc: OxUI_Toggle
 
