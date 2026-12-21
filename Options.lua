@@ -279,6 +279,42 @@ local GROUPS = {
 		{ "button", "Show hidden frames", function() wipe(A.db.hidden); markReload() end },
 		{ "note", "To hide anything for good: hover it and type /ox hide. Show hidden frames brings them all back after a reload." },
 	} },
+	{ name = "Hide anything", items = function()   -- built when the window opens (needs saved settings)
+		local items = {
+			{ "note", "Tick what you never want to see. Ticking hides it right away; bringing something back takes a reload." },
+		}
+		for _, e in ipairs(A.HIDEABLE or {}) do
+			if e.section then
+				items[#items + 1] = { "heading", e.section }
+			else
+				items[#items + 1] = { "check", e.label,
+					e.get or function() return A.Hidden(e.key) end,
+					function(v)
+						if e.set then e.set(v) else A.db.hide[e.key] = v and true or false end
+						if e.key == "daynight" and not v then wipe(A.db.dayNightPaths) end
+						if v and e.frames then
+							A.ApplyHides()   -- gone right away
+						elseif e.key == "errors" then
+							A.ApplyHides()   -- an event switch, no reload needed
+						else
+							markReload()     -- coming back, or read by its part at load
+						end
+					end, e.tip }
+			end
+		end
+		-- whatever you hid by hovering it (/ox hide)
+		items[#items + 1] = { "heading", "Hidden with /ox hide" }
+		local any = false
+		for path in pairs(A.db and A.db.hidden or {}) do
+			any = true
+			items[#items + 1] = { "check", path,
+				function() return A.db.hidden[path] == true end,
+				function(v) A.db.hidden[path] = v or nil; markReload() end,
+				"Untick to bring it back (after a reload)." }
+		end
+		if not any then items[#items + 1] = { "note", "Nothing yet. Hover something and type /ox hide; it shows up here next time this window is built (after a reload)." } end
+		return items
+	end },
 	{ name = "Style", items = {
 		{ "choice", "Look", function()
 			local o = {}
@@ -324,6 +360,9 @@ local GROUPS = {
 		{ "check", "Blood health bars", function() return A.db.bloodHealth ~= false end,
 			function(v) A.db.bloodHealth = v; markReload() end,
 			"Crimson liquid health fills, with friend/foe shown as a thin colored line on top. Off: health colored by reaction. Takes effect after reloading the UI." },
+		{ "check", "Raid frames in the OxUI look", function() return A.db.modules.raidframes ~= false end,
+			function(v) A.db.modules.raidframes = v; markReload() end,
+			"Blizzard's raid frames keep working as they do (and stay where Edit Mode puts them); they get OxUI's bars, thin frames, fonts and your style's colors. Class colors stay if you use them. Takes effect after reloading the UI." },
 		{ "check", "Party frames", function() return A.db.partyFrames ~= false end,
 			function(v) A.db.partyFrames = v; markReload() end,
 			"Your group in the same look, stacked on the left, with their debuffs and a fade when out of range. Hidden in raids. Off: Blizzard's party frames. Takes effect after reloading the UI." },
@@ -331,7 +370,7 @@ local GROUPS = {
 		{ "button", "Reset positions", resetPositions },
 	} },
 	{ name = "Other addons", part = "skins", label = "Restyle other addons", items = {
-		{ "note", "Other addons' windows in the OxUI look and your style's colors and fonts. Their own files aren't touched; switch this off (and reload) to see them as they ship.\n\nSkinned now: Pointy." },
+		{ "note", "Other addons' windows in the OxUI look and your style's colors and fonts. Their own files aren't touched; switch this off (and reload) to see them as they ship.\n\nSkinned now: Pointy, Baganator (on its \"Blizzard\" skin; pick that one in Baganator\'s settings)." },
 	} },
 	{ name = "Minimap", part = "minimap", items = {
 		{ "check", "24-hour clock", function() return A.db.clock24 end,
@@ -381,15 +420,28 @@ local function selectGroup(i)
 end
 
 local function buildPage(parent, g)
-	local page = CreateFrame("Frame", nil, parent)
-	page:SetPoint("TOPLEFT", 196, -58)
-	page:SetPoint("BOTTOMRIGHT", -24, 56)
+	local holder = CreateFrame("Frame", nil, parent)
+	holder:SetPoint("TOPLEFT", 196, -58)
+	holder:SetPoint("BOTTOMRIGHT", -24, 56)
+	-- long pages scroll with the mouse wheel
+	local scroll = CreateFrame("ScrollFrame", nil, holder)
+	scroll:SetAllPoints()
+	local page = CreateFrame("Frame", nil, scroll)
+	page:SetSize(340, 10)
+	scroll:SetScrollChild(page)
+	scroll:SetScript("OnSizeChanged", function(_, w) page:SetWidth(w) end)
+	scroll:EnableMouseWheel(true)
+	scroll:SetScript("OnMouseWheel", function(self, delta)
+		local max = math.max(0, page:GetHeight() - self:GetHeight())
+		self:SetVerticalScroll(math.max(0, math.min(max, self:GetVerticalScroll() - delta * 40)))
+	end)
 	local h = heading(page, g.name)
 	h:SetPoint("TOPLEFT")
 	local y = -30
 	local function put(w, height)
 		w:SetPoint("TOPLEFT", 0, y)
 		y = y - height
+		page:SetHeight(-y + 10)
 	end
 	if g.part then
 		local key = g.part
@@ -398,7 +450,8 @@ local function buildPage(parent, g)
 			function(v) A.db.modules[key] = v; markReload() end,
 			"Turns this part of OxUI on or off. Takes effect after reloading the UI."), 34)
 	end
-	for _, it in ipairs(g.items) do
+	local items = type(g.items) == "function" and g.items() or g.items
+	for _, it in ipairs(items) do
 		local kind = it[1]
 		if kind == "check" then
 			put(check(page, it[2], it[3], it[4], it[5]), 26)
@@ -413,10 +466,14 @@ local function buildPage(parent, g)
 		elseif kind == "note" then
 			local n = note(page, it[2])
 			put(n, n:GetStringHeight() + 10)
+		elseif kind == "heading" then
+			y = y - 8
+			local hh = heading(page, it[2])
+			put(hh, 28)
 		end
 	end
-	if not g.part and #g.items == 0 then page:Hide() end
-	return page
+	if not g.part and #items == 0 then holder:Hide() end
+	return holder
 end
 
 local function build()

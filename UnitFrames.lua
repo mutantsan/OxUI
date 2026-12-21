@@ -602,13 +602,85 @@ local function buildCombo(f)
 	update()
 end
 
+-- Campfire: warm firelight on the portrait while you rest by a fire ("Campfire
+-- Nearby", or Cozy Fire). A glow rising from the bottom edge that flickers,
+-- and the buff's icon in the corner.
+local CAMPFIRE = { "^Campfire Nearby$", "^Cozy Fire$" }
+
+local function buildCampfire(f)
+	local p = f.portrait
+	if not p then return end
+	local glow = f:CreateTexture(nil, "OVERLAY", nil, 1)
+	glow:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT")
+	glow:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT")
+	glow:SetHeight(p:GetHeight() * 0.85)
+	glow:SetTexture(A.WHITE)
+	glow:SetBlendMode("ADD")
+	if glow.SetGradient and CreateColor then
+		glow:SetGradient("VERTICAL", CreateColor(1, 0.42, 0.08, 0.65), CreateColor(1, 0.65, 0.2, 0))
+	else
+		glow:SetVertexColor(1, 0.5, 0.15, 0.35)
+	end
+	-- a second, warmer wash over the whole face
+	local wash = f:CreateTexture(nil, "OVERLAY", nil, 0)
+	wash:SetAllPoints(p)
+	wash:SetColorTexture(1, 0.55, 0.2, 0.14)
+	wash:SetBlendMode("ADD")
+
+	-- flicker: uneven steps, so it never looks like a plain pulse
+	local fl = glow:CreateAnimationGroup()
+	fl:SetLooping("REPEAT")
+	local steps = { { 1, 0.62, 0.18 }, { 0.62, 0.9, 0.12 }, { 0.9, 0.7, 0.22 }, { 0.7, 1, 0.16 }, { 1, 0.8, 0.1 }, { 0.8, 1, 0.2 } }
+	for i, st in ipairs(steps) do
+		local a = fl:CreateAnimation("Alpha")
+		a:SetFromAlpha(st[1]); a:SetToAlpha(st[2]); a:SetDuration(st[3]); a:SetOrder(i)
+	end
+
+	local icon = f:CreateTexture(nil, "OVERLAY", nil, 2)
+	icon:SetSize(14, 14)
+	icon:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 2, 2)
+	icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+	local parts = { glow, wash, icon }
+	local function show(on, tex)
+		for _, t in ipairs(parts) do t:SetShown(on) end
+		if on then
+			if tex then icon:SetTexture(tex) end
+			if not fl:IsPlaying() then fl:Play() end
+		else
+			fl:Stop()
+		end
+	end
+	show(false)
+
+	local function update()
+		local unsure = false
+		for i = 1, 40 do
+			local d = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex and C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
+			if not d then break end
+			local ok, hit = pcall(function()
+				for _, pat in ipairs(CAMPFIRE) do if d.name:find(pat) then return true end end
+			end)
+			if not ok then unsure = true
+			elseif hit then show(true, d.icon) return end
+		end
+		if not unsure then show(false) end   -- names hidden right now: keep it as it is
+	end
+	local ev = CreateFrame("Frame", nil, f)
+	pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", "player")
+	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+	ev:SetScript("OnEvent", update)
+	update()
+end
+
 local function playerExtras(f)
+	buildCampfire(f)
 	local ev = CreateFrame("Frame", nil, f)
 	ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 	ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 	ev:SetScript("OnEvent", function(_, e)
 		local fight = e == "PLAYER_REGEN_DISABLED"
-		f.combat:SetShown(fight)
+		f.combat:SetShown(fight and not A.Hidden("combaticon"))
 		local c = fight and { 1, 0.45, 0.3 } or A.C.gold
 		f.border:SetBackdropBorderColor(c[1], c[2], c[3], 1)
 	end)

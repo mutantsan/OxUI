@@ -1,6 +1,6 @@
 -- OxUI Character: the permanent enchant of each equipped item, in short
 -- form ("Agi +9", "Stats +3", "Crusader"), next to its slot in the character
--- window: right of the left column, left of the right column, above the weapons.
+-- window: right of the left column, left of the right column, under the weapons.
 
 local _, A = ...
 
@@ -80,7 +80,14 @@ local function label(slotName, side)
 		fs:SetPoint("RIGHT", btn, "LEFT", -6, 0)
 		fs:SetJustifyH("RIGHT")
 	else
-		fs:SetPoint("BOTTOM", btn, "TOP", 0, 3)
+		-- weapons sit side by side: under the icon, no wider than the slot
+		-- (+ a little), wrapping to a second line rather than into the next slot
+		fs:SetPoint("TOP", btn, "BOTTOM", 0, -3)
+		fs:SetWidth(btn:GetWidth() + 10)
+		fs:SetJustifyH("CENTER")
+		fs:SetJustifyV("TOP")
+		fs:SetWordWrap(true)
+		if fs.SetMaxLines then fs:SetMaxLines(2) end
 	end
 	labels[#labels + 1] = { fs = fs, slot = btn:GetID() }
 end

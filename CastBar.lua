@@ -111,6 +111,27 @@ A.PlaceCastBar = place
 ---------------------------------------------------------------------------
 local function color(c) bar:SetStatusBarColor(c[1], c[2], c[3]) end
 
+-- Some casts carry Blizzard's internal spell names ("Opening - No Text",
+-- "Herb Gathering - No Text"...). Drop the tag and name the object instead:
+-- it is what the world tooltip shows while you click it.
+local function worldObjectName()
+	if not (GameTooltip and GameTooltip:IsShown()) then return end
+	local owner = GameTooltip:GetOwner()
+	if owner and owner ~= UIParent and owner ~= WorldFrame then return end   -- a UI tooltip, not the world
+	local line = GameTooltipTextLeft1 and GameTooltipTextLeft1:GetText()
+	if line and not (issecretvalue and issecretvalue(line)) and line ~= "" then return line end
+end
+
+local function castLabel(n)
+	local ok, label = pcall(function()
+		local base = n:gsub("%s*%-%s*No Text$", "")
+		if base == n then return n end
+		local obj = worldObjectName()
+		return obj and (base .. ": " .. obj) or base
+	end)
+	return ok and label or n
+end
+
 local function begin(channel)
 	local n, tex, s, e, castID, _
 	local ok = pcall(function()
@@ -122,8 +143,14 @@ local function begin(channel)
 	end)
 	if not ok or not n then return false end
 	if UIFrameFadeRemoveFrame then UIFrameFadeRemoveFrame(holder) end
+	-- same cast again (pushed back, updated): keep its label, the tooltip may be gone by now
+	local okS, same = pcall(function()
+		return state.labelCast ~= nil and state.labelCast == (castID or n) and state.channel == channel and not state.fading
+	end)
+	same = okS and same
 	state.s, state.e, state.channel, state.castID, state.fading = s, e, channel, castID, false
-	pcall(name.SetText, name, n)
+	if not same then state.label, state.labelCast = castLabel(n), castID or n end
+	pcall(name.SetText, name, state.label)
 	pcall(icon.SetTexture, icon, tex)
 	color(channel and CHANNEL or CAST)
 	spark:Show()

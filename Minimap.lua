@@ -54,28 +54,66 @@ end
 -- Day/night and calendar indicators come in several shapes across client
 -- versions (a moon/sun disc on this one). Anything on the map whose art says
 -- moon, sun, day/night or game time is retired.
-local ART_WORDS = { "moon", "daynight", "gametime", "dayandnight", "calendar" }   -- not "sun": it would match icons like Sunder Armor
+local ART_WORDS = { "moon", "daynight", "daycycle", "frame-cycle", "gametime", "dayandnight", "calendar" }   -- not "sun": it would match icons like Sunder Armor
 local function artMatches(region)
 	if not (region and region.IsObjectType and region:IsObjectType("Texture")) then return false end
 	local atlas = region.GetAtlas and region:GetAtlas()
-	local tex = region.GetTexture and region:GetTexture()
-	local s = ((type(atlas) == "string" and atlas or "") .. " " .. (type(tex) == "string" and tex or "")):lower()
+	-- the file path, also when the art is set by file number
+	local tex = region.GetTextureFilePath and region:GetTextureFilePath()
+	if type(tex) ~= "string" then tex = region.GetTexture and region:GetTexture() end
+	atlas = type(atlas) == "string" and atlas:lower() or ""
+	tex = type(tex) == "string" and tex:lower():gsub("\\", "/") or ""
+	local s = atlas .. " " .. tex
 	for _, w in ipairs(ART_WORDS) do
 		if s:find(w, 1, true) then return true end
 	end
+	-- the daytime disc: "sun" only in Blizzard's own minimap art (an addon's icon
+	-- like Sunder Armor lives under Interface/Icons, never matched here)
+	if (atlas ~= "" or tex:find("interface/minimap", 1, true)) and s:find("sun", 1, true) then return true end
 	return false
 end
 
 local function retireDayNight()
+	if A.db.hide and A.db.hide.daynight == false then return end   -- Hide anything: shown
+	-- found before (as the moon at night, say): gone right away, whatever it shows now
+	for path in pairs(A.db.dayNightPaths or {}) do
+		local f = A.Resolve and A.Resolve(path)
+		if type(f) == "table" and f.GetObjectType then A.Retire(f) end
+	end
+	-- by name first: these may be rebuilt or re-shown when a holiday or calendar event starts
+	for _, f in ipairs({ GameTimeFrame, MinimapCluster and MinimapCluster.GameTime, TimeManagerClockButton }) do
+		if f then
+			A.Retire(f)
+			-- Show() while still parented somewhere visible (e.g. before our re-parent ran): hide again
+			if not f.oxNoShow then
+				f.oxNoShow = true
+				hooksecurefunc(f, "Show", function(self)
+					if self:GetParent() ~= A.hider and not InCombatLockdown() then A.Retire(self) end
+					self:Hide()
+				end)
+			end
+		end
+	end
 	local function scan(frame, depth)
 		if depth > 3 or frame == header or frame == footer or frame == micro or frame == drawer then return end
-		if frame ~= Minimap and frame ~= MinimapCluster and frame:IsObjectType("Button") then
+		-- any frame, not just buttons: this client's disc is a plain Frame
+		if frame ~= Minimap and frame ~= MinimapCluster and frame ~= (MinimapCluster and MinimapCluster.MinimapContainer) then
 			local hit = false
 			for _, r in ipairs({ frame:GetRegions() }) do
 				if artMatches(r) then hit = true break end
 			end
 			if not hit and frame.GetNormalTexture then hit = artMatches(frame:GetNormalTexture()) end
-			if hit then A.Retire(frame) return end
+			-- or by name: Blizzard's time / day-night button, whatever its art is this week (holidays swap it)
+			local n = frame:GetName()
+			if not hit and n and (n:find("GameTime") or n:find("DayNight")) then hit = true end
+			if hit then
+				-- remembered: caught as the moon at night, it stays gone by day
+				local path = A.PathOf and A.PathOf(frame)
+				if path then A.db.dayNightPaths = A.db.dayNightPaths or {}; A.db.dayNightPaths[path] = true end
+				A.Retire(frame)
+				frame:SetAlpha(0)   -- in case Blizzard re-parents it back
+				return
+			end
 		end
 		for _, child in ipairs({ frame:GetChildren() }) do scan(child, depth + 1) end
 	end
@@ -117,6 +155,7 @@ local function placeButtons()
 	end
 
 	if A.LayoutDrawer then A.LayoutDrawer() end
+	retireDayNight()
 
 	local mail = (cluster and cluster.IndicatorFrame) or MiniMapMailFrame
 	if mail then
@@ -775,7 +814,8 @@ A.Module("minimap", function()
 
 	local ev = CreateFrame("Frame")
 	for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
-	                     "ZONE_CHANGED_NEW_AREA", "ADDON_LOADED", "EDIT_MODE_LAYOUTS_UPDATED" }) do
+	                     "ZONE_CHANGED_NEW_AREA", "ADDON_LOADED", "EDIT_MODE_LAYOUTS_UPDATED",
+	                     "CALENDAR_UPDATE_EVENT_LIST", "CALENDAR_UPDATE_PENDING_INVITES" }) do
 		pcall(ev.RegisterEvent, ev, e)
 	end
 	ev:SetScript("OnEvent", function(_, event, arg)
@@ -798,10 +838,12 @@ A.Module("minimap", function()
 			C_Timer.After(8, retireDayNight)
 			C_Timer.After(8, retireForeignCoords)
 		end
+		if event ~= "PLAYER_ENTERING_WORLD" then C_Timer.After(0.2, retireDayNight) end
 		updateZone()
 	end)
 
 	startFooterUpdates()
-	A.RegisterMover({ key = "minimap", label = "Minimap", target = Minimap, cover = border, place = pinMinimap })
+	A.RegisterMover({ key = "minimap", label = "Minimap", target = Minimap, cover = border, place = pinMinimap,
+		enabled = function() return not A.Hidden("minimap") end })
 	A.RefreshMinimap()
 end)

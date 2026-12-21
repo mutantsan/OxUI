@@ -203,8 +203,10 @@ local defaults = {
 	modules = { minimap = true, tooltip = true, chat = true, unitframes = true, actionbars = true,
 	            tracker = true, meter = true, character = true,
 	            xpbar = true, buffs = true, poisons = true, levelup = true, castbar = true, cooldowns = true,
-	            skins = true },
+	            skins = true, raidframes = true },
 	hidden = {},        -- frames hidden with /ox hide, by name,
+	hide = { daynight = true },   -- Hide anything page (A.HIDEABLE keys)
+	dayNightPaths = {}, -- the day/night disc, wherever this client keeps it
 	pos = {},           -- saved positions of movable frames
 }
 
@@ -482,6 +484,180 @@ function A.HideUnderMouse()
 	A.Print("hid " .. path .. " (/ox unhide to bring it back)")
 end
 
+A.PathOf, A.Resolve = pathOf, resolve
+
+---------------------------------------------------------------------------
+-- Hide anything: the catalog behind the settings page of that name. Each entry
+-- names the frames to retire; A.db.hide[key] = true hides them. Bringing one
+-- back needs a reload (a retired frame has left the UI). Entries with `flag`
+-- are read by their part instead (the day/night disc, the combat icon).
+---------------------------------------------------------------------------
+local function cl() return MinimapCluster end
+A.HIDEABLE = {
+	{ section = "Minimap" },
+	{ key = "minimap", label = "The whole minimap", flag = true,
+	  tip = "With its zone banner, clock and coordinates, the micro menu under it and the addon drawer." },
+	{ key = "daynight", label = "Day/night disc (sun / moon)", flag = true },
+	{ key = "tracking", label = "Tracking button", frames = function() return { cl() and cl().Tracking, MiniMapTracking } end },
+	{ key = "mail", label = "Mail icon", frames = function()
+		local ind = cl() and cl().IndicatorFrame
+		return { ind and ind.MailFrame, MiniMapMailFrame }
+	end },
+	{ key = "drawer", label = "Addon button drawer (the gem)", frames = function() return { OxUIDrawerToggle } end },
+	{ key = "micro", label = "Micro menu under the minimap", frames = function() return { OxUIMicroMenu } end },
+	{ key = "bags", label = "Bag buttons", get = function() return A.db.hideBags end, set = function(v) A.db.hideBags = v end },
+
+	{ section = "Screen" },
+	{ key = "zonetext", label = "Zone name in the middle of the screen", frames = function() return { ZoneTextFrame, SubZoneTextFrame } end },
+	{ key = "errors", label = "Red error messages (\"Not enough energy\")", flag = true,
+	  tip = "Quest progress messages still show." },
+	{ key = "talkinghead", label = "Talking heads", frames = function() return { TalkingHeadFrame } end },
+	{ key = "bossbanner", label = "Boss loot banner", frames = function() return { BossBanner } end },
+	{ key = "loc", label = "Loss of control alert (stuns, fears)", frames = function() return { LossOfControlFrame } end },
+	{ key = "durability", label = "Armor durability figure", frames = function() return { DurabilityFrame } end },
+	{ key = "raidmanager", label = "Raid manager tab (left edge)", frames = function() return { CompactRaidFrameManager } end },
+	{ key = "tracker", label = "Quest tracker", frames = function() return { ObjectiveTrackerFrame } end },
+
+	{ section = "Action bars and chat" },
+	{ key = "bararts", label = "Action bar background art", frames = function()
+		local m = MainActionBar or MainMenuBar
+		return { m and m.BorderArt, m and m.Background, MainMenuBarArtFrameBackground }
+	end },
+	{ key = "chatbuttons", label = "Chat side buttons (menu, channels, social)", frames = function()
+		return { ChatFrameMenuButton, ChatFrameChannelButton, QuickJoinToastButton }
+	end },
+	{ key = "combaticon", label = "Combat icon on your portrait", flag = true },
+}
+
+function A.Hidden(key) return A.db and A.db.hide and A.db.hide[key] == true end
+
+function A.ApplyHides()
+	if InCombatLockdown() then return end
+	for _, e in ipairs(A.HIDEABLE) do
+		if e.frames and A.Hidden(e.key) then
+			local ok, list = pcall(e.frames)
+			for _, fr in pairs(ok and list or {}) do
+				if type(fr) == "table" and fr.GetObjectType and not never(fr) then A.Retire(fr) end
+			end
+		end
+	end
+	-- the minimap block: map, banner, footer, micro menu and drawer all hang off Minimap
+	if A.Hidden("minimap") then
+		for _, fr in ipairs({ Minimap, MinimapCluster }) do
+			if fr then
+				fr:Hide()
+				if not fr.oxKeepHidden then
+					fr.oxKeepHidden = true
+					hooksecurefunc(fr, "Show", function(self) if A.Hidden("minimap") then self:Hide() end end)
+				end
+			end
+		end
+	end
+	if UIErrorsFrame then
+		if A.Hidden("errors") then UIErrorsFrame:UnregisterEvent("UI_ERROR_MESSAGE")
+		else UIErrorsFrame:RegisterEvent("UI_ERROR_MESSAGE") end
+	end
+end
+
+do
+	local w = CreateFrame("Frame")
+	w:RegisterEvent("PLAYER_ENTERING_WORLD")
+	w:RegisterEvent("ADDON_LOADED")   -- talking heads and friends load later
+	w:RegisterEvent("PLAYER_REGEN_ENABLED")
+	w:SetScript("OnEvent", function(_, e)
+		if not A.db then return end
+		if e == "PLAYER_ENTERING_WORLD" then
+			A.ApplyHides()
+			C_Timer.After(2, A.ApplyHides)
+		else
+			C_Timer.After(0.1, A.ApplyHides)
+		end
+	end)
+end
+
+-- Hide a frame for good from code (same store as /ox hide). Returns its path.
+function A.HideForGood(f)
+	local path = f and pathOf(f)
+	if not path or path:find("^OxUI") or never(f) then return end
+	A.db.hidden[path] = true
+	A.Retire(f)
+	return path
+end
+
+-- /ox what: what is under the mouse, for telling Claude exactly what to hide or fix.
+function A.WhatUnderMouse()
+	local f = GetMouseFoci and GetMouseFoci()[1] or (GetMouseFocus and GetMouseFocus())
+	local function art(r)
+		if not (r and r.IsObjectType and r:IsObjectType("Texture")) then return end
+		local a = r.GetAtlas and r:GetAtlas()
+		local t = r.GetTextureFilePath and r:GetTextureFilePath() or r:GetTexture()
+		return (a and ("atlas " .. tostring(a)) or "") .. (t and (" file " .. tostring(t)) or "")
+	end
+	-- on the minimap: also list everything drawn there under the cursor, even what
+	-- doesn't catch the mouse (addon pins, art laid on the map)
+	if f == Minimap or f == MinimapCluster or not f or f == WorldFrame then
+		local found, seen = 0, {}
+		local function over(o)
+			local ok, hit = pcall(o.IsMouseOver, o)
+			return ok and hit and o:IsVisible()
+		end
+		local function scan(fr, depth)
+			if depth > 5 or seen[fr] or found >= 12 then return end
+			seen[fr] = true
+			if fr ~= Minimap and fr ~= MinimapCluster and over(fr) then
+				local w, h = fr:GetSize()
+				local line = "  " .. (pathOf(fr) or "(no name)") .. "  [" .. fr:GetObjectType() .. format(" %dx%d]", w or 0, h or 0)
+				local p = fr:GetParent()
+				line = line .. " in " .. (p and pathOf(p) or "?")
+				for _, r in ipairs({ fr:GetRegions() }) do
+					local s = art(r)
+					if s and s ~= "" then line = line .. "  " .. s break end
+				end
+				print(line); found = found + 1
+			end
+			if fr.GetRegions then
+				for _, r in ipairs({ fr:GetRegions() }) do
+					if found < 12 and r:IsObjectType("Texture") and over(r) and r:GetAlpha() > 0 then
+						local w, h = r:GetSize()
+						if (w or 0) < 120 then   -- skip the map's own big layers
+							print("  texture of " .. (pathOf(fr) or "(no name)") .. format(" %dx%d", w or 0, h or 0) .. "  " .. (art(r) or ""))
+							found = found + 1
+						end
+					end
+				end
+			end
+			for _, c in ipairs({ fr:GetChildren() }) do scan(c, depth + 1) end
+		end
+		A.Print("on the minimap under the mouse:")
+		scan(Minimap, 0)
+		if MinimapCluster then scan(MinimapCluster, 0) end
+		-- pins some addons park on UIParent over the map
+		for _, c in ipairs({ UIParent:GetChildren() }) do
+			if found < 12 and c ~= MinimapCluster and over(c) then
+				local w, h = c:GetSize()
+				if (w or 0) < 80 then scan(c, 4) end
+			end
+		end
+		if found == 0 then print("  nothing but the map itself: the game draws that icon (not an addon)") end
+		return
+	end
+	A.Print("under the mouse:")
+	local depth = 0
+	while f and depth < 6 do
+		local line = "  " .. (pathOf(f) or "(no name)") .. "  [" .. f:GetObjectType() .. "]"
+		if f.GetRegions then
+			for _, r in ipairs({ f:GetRegions() }) do
+				local s = art(r)
+				if s and s ~= "" then line = line .. "  " .. s break end
+			end
+		end
+		print(line)
+		if f == UIParent or f == Minimap then break end
+		f = f.GetParent and f:GetParent()
+		depth = depth + 1
+	end
+end
+
 local function retireSaved()
 	for path in pairs(A.db.hidden) do
 		local f = resolve(path)
@@ -544,13 +720,15 @@ local function snapSave(spec)
 	local l, b, w, h = f:GetRect()
 	if not l then return end
 	l, b, w, h = l * s, b * s, w * s, h * s
-	local x = l - UIParent:GetWidth() / 2
+	-- saved by the corner the frame grows from (buffs grow leftward: TOPRIGHT)
+	local right = spec.point == "TOPRIGHT"
+	local x = (right and (l + w) or l) - UIParent:GetWidth() / 2
 	local y = (b + h) - UIParent:GetHeight() / 2
 	if not IsShiftKeyDown() then
 		x = math.floor(x / GRID + 0.5) * GRID
 		y = math.floor(y / GRID + 0.5) * GRID
 	end
-	local p = { "TOPLEFT", "UIParent", "CENTER", math.floor(x / s + 0.5), math.floor(y / s + 0.5) }
+	local p = { right and "TOPRIGHT" or "TOPLEFT", "UIParent", "CENTER", math.floor(x / s + 0.5), math.floor(y / s + 0.5) }
 	if spec.save then spec.save(p) else A.db.pos[spec.key] = p end
 end
 
@@ -693,7 +871,15 @@ function A.MoveMode(cmd)
 		if unlock and on(spec) then
 			if spec.onUnlock then spec.onUnlock() end
 			h:ClearAllPoints()
-			h:SetAllPoints(cover(spec))
+			local c = cover(spec)
+			local cw, ch = c:GetSize()
+			if (cw or 0) < 40 or (ch or 0) < 20 then
+				-- empty right now (no debuffs, say): a handle you can still grab
+				h:SetPoint(spec.point or "TOPLEFT", c, spec.point or "TOPLEFT")
+				h:SetSize(math.max(cw or 0, 160), math.max(ch or 0, 32))
+			else
+				h:SetAllPoints(c)
+			end
 			h:Show()
 		else
 			if h.dragging then h:GetScript("OnDragStop")() end
@@ -703,6 +889,37 @@ function A.MoveMode(cmd)
 	end
 	if grid then grid:SetShown(unlock); toolbar:SetShown(unlock) end
 	if A.OnMoveMode then A.OnMoveMode(unlock) end
+end
+
+-- A frame Edit Mode places (buffs, chat, tracker...): once moved here, our spot
+-- wins and is put back whenever Blizzard re-anchors it; reset hands it back to
+-- the Edit Mode layout. opts: cover, point (see RegisterMover).
+function A.PinMover(key, label, frame, opts)
+	if not frame then return end
+	opts = opts or {}
+	local placing
+	local function place()
+		if placing or InCombatLockdown() then return end
+		placing = true
+		local p = A.db.pos[key]
+		if p then
+			frame:ClearAllPoints()
+			frame:SetPoint(p[1], UIParent, p[3], p[4], p[5])
+		elseif frame.oxMoved and frame.ApplySystemAnchor then
+			pcall(frame.ApplySystemAnchor, frame)
+		end
+		frame.oxMoved = p ~= nil
+		placing = false
+	end
+	hooksecurefunc(frame, "SetPoint", function()
+		if A.db.pos[key] and not placing then C_Timer.After(0, place) end
+	end)
+	local w = CreateFrame("Frame")
+	w:RegisterEvent("PLAYER_ENTERING_WORLD")
+	w:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
+	w:RegisterEvent("PLAYER_REGEN_ENABLED")
+	w:SetScript("OnEvent", function() C_Timer.After(1.2, place) end)
+	A.RegisterMover({ key = key, label = label, target = frame, place = place, cover = opts.cover, point = opts.point })
 end
 
 -- combat locks everything (secure frames can't move then)
@@ -796,6 +1013,9 @@ SlashCmdList.OXUI = function(msg)
 	elseif cmd == "hide" then
 		A.HideUnderMouse()
 		return
+	elseif cmd == "what" then
+		A.WhatUnderMouse()
+		return
 	elseif cmd == "unhide" then
 		wipe(A.db.hidden)
 		A.Print("nothing is hidden any more (takes effect after /reload)")
@@ -828,6 +1048,7 @@ SlashCmdList.OXUI = function(msg)
 		print("  /ox coords - show or hide coordinates")
 		print("  /ox hide - hide the thing under the mouse, for good (hover it, then type this)")
 		print("  /ox unhide - bring back everything hidden that way")
+		print("  /ox what - name the thing under the mouse (for reporting)")
 		print("  /ox meter FrameName - which frame is the damage meter (from /fstack)")
 		print("  /ox poisons swap | reset - poison button: switch hands, or put it back")
 		print("  /ox barsize 70 - action bar size in percent (50-200, sets Edit Mode's Icon Size)")

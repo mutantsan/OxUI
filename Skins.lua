@@ -283,6 +283,221 @@ A.RegisterSkin("Pointy", function()
 end)
 
 ---------------------------------------------------------------------------
+-- Baganator: through its skin API. Every piece it makes (windows, buttons,
+-- item slots, tabs, search, scroll bars...) comes to our listener, on top of
+-- Baganator's own "Blizzard" skin. Its other skins (Dark, ElvUI...) are left alone.
+---------------------------------------------------------------------------
+-- Tabs: flat, parchment + accent edge when selected.
+local function paintTab(t)
+	if not t.oxBg then return end
+	if t.oxSelected then
+		t.oxBg:SetTexture(A.PARCHMENT)
+		t.oxEdge:SetBackdropBorderColor(A.C.amber[1], A.C.amber[2], A.C.amber[3], 1)
+	else
+		t.oxBg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
+		t.oxEdge:SetBackdropBorderColor(A.C.gold[1], A.C.gold[2], A.C.gold[3], 1)
+	end
+	local fs = t.GetFontString and t:GetFontString() or t.Text
+	if fs then
+		local c = t.oxSelected and (A.Flat() and A.C.text or A.C.ink) or A.C.text
+		fs:SetTextColor(c[1], c[2], c[3])
+	end
+end
+
+local function hideTabArt(t)
+	for _, r in ipairs({ t:GetRegions() }) do
+		if r:IsObjectType("Texture") and r ~= t.oxBg and r ~= t.oxHl then r:SetAlpha(0) end
+	end
+end
+
+local function skinTab(t)
+	if t.oxSkin then return end
+	t.oxSkin = true
+	hideTabArt(t)
+	t.oxBg = t:CreateTexture(nil, "BACKGROUND", nil, -7)
+	t.oxBg:SetPoint("TOPLEFT", 3, -3)
+	t.oxBg:SetPoint("BOTTOMRIGHT", -3, 3)
+	t.oxEdge = A.Frame(t, 8, true)
+	t.oxEdge:SetPoint("TOPLEFT", t.oxBg, "TOPLEFT", -1, 1)
+	t.oxEdge:SetPoint("BOTTOMRIGHT", t.oxBg, "BOTTOMRIGHT", 1, -1)
+	t.oxHl = t:CreateTexture(nil, "HIGHLIGHT")
+	t.oxHl:SetAllPoints(t.oxBg)
+	t.oxHl:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.15)
+	local fs = t.GetFontString and t:GetFontString() or t.Text
+	if fs then
+		local _, size = fs:GetFont()
+		fs:SetFont(A.FONT_BODY, size or 11, "")
+	end
+	t.oxSelected = t.isSelected or (t.IsEnabled and not t:IsEnabled()) or false
+	t:HookScript("OnShow", function() hideTabArt(t); paintTab(t) end)
+	paintTab(t)
+end
+
+local tabHooks
+local function hookTabs()
+	if tabHooks then return end
+	tabHooks = true
+	local function mark(tab, on) if tab and tab.oxSkin then tab.oxSelected = on; hideTabArt(tab); paintTab(tab) end end
+	if PanelTemplates_SelectTab then hooksecurefunc("PanelTemplates_SelectTab", function(t) mark(t, true) end) end
+	if PanelTemplates_DeselectTab then hooksecurefunc("PanelTemplates_DeselectTab", function(t) mark(t, false) end) end
+	if PanelTemplates_SetTab then
+		hooksecurefunc("PanelTemplates_SetTab", function(frame, index)
+			for i, t in ipairs(frame and frame.Tabs or {}) do mark(t, i == index) end
+		end)
+	end
+end
+
+-- Side tabs (bank tabs): the icon in a square with a thin edge.
+local function skinSideTab(t)
+	if t.oxSkin then return end
+	t.oxSkin = true
+	fade(t.Background)
+	if t.GetNormalTexture then fade(t:GetNormalTexture()) end
+	local icon = t.Icon
+	if icon then icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+	local bg = t:CreateTexture(nil, "BACKGROUND", nil, -7)
+	bg:SetAllPoints()
+	bg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
+	local edge = A.Frame(t, 8, true)
+	edge:SetPoint("TOPLEFT", -2, 2)
+	edge:SetPoint("BOTTOMRIGHT", 2, -2)
+end
+
+-- Item slots: square icon on a dark slot, thin edge in the item's quality color.
+local function skinItem(b, tags)
+	if b.oxSkin then return end
+	b.oxSkin = true
+	local icon = b.icon or b.Icon
+	if icon then
+		local m = icon.GetMaskTexture and icon:GetMaskTexture(1)
+		if m then icon:RemoveMaskTexture(m) end
+		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	end
+	if b.ClearNormalTexture then b:ClearNormalTexture() elseif b.GetNormalTexture then fade(b:GetNormalTexture()) end
+	if b.SlotBackground and not (tags and tags.containerBag) then
+		b.SlotBackground:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
+		b.SlotBackground:ClearAllPoints()
+		b.SlotBackground:SetAllPoints(icon or b)
+	end
+	local edge = A.Frame(b, 8, true)
+	edge:SetPoint("TOPLEFT", icon or b, "TOPLEFT", -1, 1)
+	edge:SetPoint("BOTTOMRIGHT", icon or b, "BOTTOMRIGHT", 1, -1)
+	edge:SetFrameLevel(b:GetFrameLevel() + 2)
+	local ib = b.IconBorder
+	if ib then
+		ib:SetAlpha(0)
+		local function tint()
+			if ib:IsShown() then
+				local r, g, bb = ib:GetVertexColor()
+				edge:SetBackdropBorderColor(r, g, bb, 1)
+			else
+				edge:SetBackdropBorderColor(A.C.gold[1], A.C.gold[2], A.C.gold[3], 1)
+			end
+		end
+		hooksecurefunc(ib, "SetVertexColor", tint)
+		hooksecurefunc(ib, "Show", tint)
+		hooksecurefunc(ib, "Hide", tint)
+		tint()
+	end
+end
+
+-- A Baganator window (bags, bank, guild bank, settings): panel, frame, title strip.
+local function skinBagWindow(f)
+	if f.oxSkin then return end
+	f.oxSkin = true
+	for _, k in ipairs({ "NineSlice", "Bg", "TitleBg", "TopTileStreaks", "PortraitContainer" }) do fade(f[k]) end
+	if f.NineSlice then
+		for _, r in ipairs({ f.NineSlice:GetRegions() }) do r:SetAlpha(0) end
+	end
+	local bg = A.Panel(f, 0.96)
+	bg:SetAllPoints()
+	local edge = A.Wrap(f, f, 18)
+	edge:SetFrameLevel(f:GetFrameLevel() + 20)
+	local strip = CreateFrame("Frame", nil, f)
+	strip:SetPoint("TOPLEFT")
+	strip:SetPoint("TOPRIGHT")
+	strip:SetHeight(22)
+	strip:SetFrameLevel(f:GetFrameLevel() + 1)
+	A.Parchment(strip, "BOTTOM")
+	local tc = f.TitleContainer
+	if tc then tc:SetFrameLevel(strip:GetFrameLevel() + 2) end
+	local title = (tc and tc.TitleText) or f.TitleText
+	if title then
+		title:SetFont(A.FONT_TITLE, 15, "")
+		A.Ink(title)
+	end
+	if f.CloseButton then
+		f.CloseButton:SetFrameLevel(strip:GetFrameLevel() + 3)
+		f.CloseButton:SetSize(20, 18)
+		skinButton(f.CloseButton, "X")
+	end
+	if f.Inset then skinInset(f.Inset) end
+end
+
+local function skinDialog(f)
+	if f.oxSkin then return end
+	f.oxSkin = true
+	fade(f.NineSlice); fade(f.Bg)
+	if f.SetBackdrop then pcall(f.SetBackdrop, f, nil) end
+	local bg = A.Panel(f, 0.98)
+	bg:SetAllPoints()
+	local edge = A.Wrap(f, f, 16)
+	edge:SetFrameLevel(f:GetFrameLevel() + 10)
+	fonts(f)
+end
+
+local function labelFont(r, amber)
+	local fs = (r.IsObjectType and r:IsObjectType("FontString") and r) or (r.GetFontString and r:GetFontString()) or r.Text or r.Label
+	if not fs or not fs.GetFont then return end
+	local _, size, flags = fs:GetFont()
+	fs:SetFont(A.FONT_BODY, size or 12, flags or "")
+	if amber then fs:SetTextColor(A.C.amber[1], A.C.amber[2], A.C.amber[3]) end
+end
+
+local BAG = {
+	ButtonFrame = skinBagWindow,
+	Dialog = skinDialog,
+	Button = function(b) skinButton(b) end,
+	IconButton = function(b) skinButton(b) end,
+	ItemButton = skinItem,
+	SearchBox = skinEdit,
+	EditBox = function(e) if e.Left then skinEdit(e) end end,
+	TabButton = function(t) hookTabs(); skinTab(t) end,
+	TopTabButton = function(t) hookTabs(); skinTab(t) end,
+	SideTabButton = skinSideTab,
+	TrimScrollBar = skinScrollBar,
+	CheckBox = skinCheck,
+	InsetFrame = function(f) skinInset(f) end,
+	CategoryLabel = function(r) labelFont(r, true) end,
+	CategorySectionHeader = function(r) labelFont(r, true) end,
+}
+
+A.RegisterSkin("Baganator", function()
+	local api = Baganator and Baganator.API and Baganator.API.Skins
+	if not (api and api.RegisterListener and api.GetCurrentSkin) then return end
+	local warned
+	local function on()
+		local ok, key = pcall(api.GetCurrentSkin)
+		if ok and key == "blizzard" then return true end
+		if not warned then
+			warned = true
+			A.Print("Baganator uses its \"" .. tostring(key) .. "\" skin; pick \"Blizzard\" in Baganator's settings for the OxUI look")
+		end
+	end
+	local function apply(details)
+		local fn = BAG[details.regionType]
+		if not fn or not details.region or not on() then return end
+		local tags = {}
+		for _, t in ipairs(details.tags or {}) do tags[t] = true end
+		local ok, err = pcall(fn, details.region, tags)
+		if not ok and A.debugSkins then A.Print("Baganator " .. details.regionType .. ": " .. tostring(err)) end
+	end
+	api.RegisterListener(apply)
+	-- pieces Baganator made before we got here
+	for _, details in ipairs(api.GetAllFrames and api.GetAllFrames() or {}) do apply(details) end
+end)
+
+---------------------------------------------------------------------------
 A.Module("skins", function()
 	local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
 	local done = {}

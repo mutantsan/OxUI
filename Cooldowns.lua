@@ -448,27 +448,59 @@ local function rebuild()
 	end
 end
 
+local function plainVal(v) return v ~= nil and not (issecretvalue and issecretvalue(v)) end
+
+-- Greyed while the sweep runs: driven by the cooldown frame itself, which knows
+-- even when the numbers are hidden from us (in combat on this client).
+local function watchSweep(b)
+	if b.oxWatch then return end
+	b.oxWatch = true
+	local function paint()
+		local on = b.cd:IsShown()
+		b.onCD = on
+		b.icon:SetDesaturated(on)
+		if b.noMana then b.icon:SetVertexColor(0.45, 0.55, 1)
+		elseif on or b.unusable then b.icon:SetVertexColor(0.55, 0.55, 0.55)
+		else b.icon:SetVertexColor(1, 1, 1) end
+	end
+	b.paint = paint
+	b.cd:HookScript("OnShow", paint)
+	b.cd:HookScript("OnHide", paint)
+	b.cd:HookScript("OnCooldownDone", function() b.cd:Hide(); paint() end)
+end
+
+-- One button's cooldown. Readable numbers: as before (the global cooldown is
+-- ignored). Hidden numbers (combat): the client's duration object goes straight
+-- into the sweep, which runs it without us reading anything.
+local function applyCooldown(b)
+	local info = C_Spell and C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(b.spell)
+	local start, dur
+	if info then start, dur = info.startTime, info.duration else start, dur = cooldownOf(b.spell) end
+	if plainVal(dur) and plainVal(start) then
+		if dur > 1.5 then b.cd:SetCooldown(start, dur) else b.cd:Clear() end
+		return
+	end
+	-- hidden: the global cooldown flag is usually still readable
+	if info and plainVal(info.isOnGCD) and info.isOnGCD then return end   -- keep what is shown
+	local getDur = C_Spell and C_Spell.GetSpellCooldownDuration
+	if getDur and b.cd.SetCooldownFromDurationObject then
+		local ok, d = pcall(getDur, b.spell)
+		if ok and d and pcall(b.cd.SetCooldownFromDurationObject, b.cd, d, true) then return end
+	end
+	-- last try: hand the hidden numbers over as they are
+	if start and dur then pcall(b.cd.SetCooldown, b.cd, start, dur) end
+end
+
 local function updateCooldowns()
 	for _, b in ipairs(buttons) do
 		if b:IsShown() and b.spell then
-			local start, dur = cooldownOf(b.spell)
-			-- ignore the global cooldown; secret values go to the widget as they are
-			local ok, onCD = pcall(function() return dur and dur > 1.5 end)
-			if ok and not onCD then
-				b.cd:Clear()
-			elseif start and dur then
-				pcall(b.cd.SetCooldown, b.cd, start, dur)
-			end
+			watchSweep(b)
+			applyCooldown(b)
+			-- usable / out of mana: only when the answer is readable
 			local okU, u, noMana = pcall(usable, b.spell)
-			local dim = (ok and onCD) or (okU and not u)
-			b.icon:SetDesaturated(ok and onCD or false)
-			if okU and noMana then
-				b.icon:SetVertexColor(0.45, 0.55, 1)
-			elseif dim then
-				b.icon:SetVertexColor(0.55, 0.55, 0.55)
-			else
-				b.icon:SetVertexColor(1, 1, 1)
-			end
+			b.unusable = okU and plainVal(u) and not u or false
+			b.noMana = okU and plainVal(noMana) and noMana or false
+			b.paint()
 		end
 	end
 end
@@ -862,6 +894,11 @@ local function costsMana(spellID)
 end
 
 local function onCast(spellID)
+	-- a spell just went off: its cooldown may only be readable a moment after the
+	-- cooldown event (that one often carries just the global cooldown), so look now and twice more
+	updateCooldowns()
+	C_Timer.After(0.1, updateCooldowns)
+	C_Timer.After(0.5, updateCooldowns)
 	mainFromCast(spellID)
 	local auto = autoName(spellID)
 	local now = GetTime()

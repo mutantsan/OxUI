@@ -106,6 +106,9 @@ A.Module("buffs", function()
 	if AuraButton_Update then
 		hooksecurefunc("AuraButton_Update", function(name, index) skin(_G[name .. index]) end)
 	end
+	-- movable in move mode; both grow leftward from their top-right corner
+	A.PinMover("buffs", "Buffs", BuffFrame, { point = "TOPRIGHT" })
+	A.PinMover("debuffs", "Debuffs", DebuffFrame, { point = "TOPRIGHT" })
 	local ev = CreateFrame("Frame")
 	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 	pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", "player")
