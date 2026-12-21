@@ -13,29 +13,31 @@
 
 local _, A = ...
 
-local GREEN  = { 0.22, 0.58, 0.18 }   -- deep enough for white text (~3.6:1, plus outline)
+-- All colors come from the style palette (Core A.C): the same tables, filled in at load.
+local GREEN  = A.C.health
 local BAR_BG = A.C.trough   -- style palette (Core); same tables, filled in at load
 local BLOOD  = A.C.blood    -- "Blood health bars": deep crimson fill
 
 local POWER = {
-	MANA        = { 0.20, 0.45, 0.90 },
-	RAGE        = { 0.72, 0.17, 0.12 },
-	ENERGY      = { 0.62, 0.46, 0.05 },   -- deep gold: white text on bright yellow was ~1.3:1
-	FOCUS       = { 0.72, 0.38, 0.10 },
-	RUNIC_POWER = { 0.10, 0.50, 0.70 },
+	MANA   = A.C.mana,
+	RAGE   = A.C.rage,
+	ENERGY = A.C.energy,
+	FOCUS  = A.C.focus,
 }
 
 local REACTION = {
-	hostile  = { 0.72, 0.17, 0.12 },
-	neutral  = { 0.64, 0.45, 0.07 },
-	friendly = { 0.22, 0.58, 0.18 },
-	tapped   = { 0.62, 0.60, 0.56 },
+	hostile  = A.C.hostile,
+	neutral  = A.C.neutral,
+	friendly = A.C.friendly,
+	tapped   = A.C.tapped,
 }
 
 local DEFAULT_POS = {
 	player = { "CENTER", "UIParent", "CENTER", -235, -200 },
 	target = { "CENTER", "UIParent", "CENTER", 235, -200 },
 	tot    = { "CENTER", "UIParent", "CENTER", 450, -207 },
+	-- left of center, its debuff column clear of the player frame (which ends at x -370)
+	party  = { "TOPRIGHT", "UIParent", "CENTER", -510, 60 },
 	-- under the player; lower for classes with combo gems in between
 	pet    = { "TOPLEFT", "OxUI_player", "BOTTOMLEFT", 0,
 	           (select(2, UnitClass("player")) == "ROGUE" or select(2, UnitClass("player")) == "DRUID") and -40 or -16 },
@@ -179,12 +181,63 @@ local function rule(parent, a, b, horizontal)
 	return t
 end
 
+-- Incoming heals: two bars that start where the health fill ends. The wider
+-- one is every heal on its way (others' too), the brighter one on top is yours,
+-- so a heal you are casting shows as the bright part. Values go straight into
+-- the bars (they may be secret); the health bar clips what would overheal.
+local function addHealPrediction(f)
+	local hp = f.hp
+	hp:SetClipsChildren(true)
+	local fill = hp:GetStatusBarTexture()
+	local function healBar(level, alpha, k)
+		local b = CreateFrame("StatusBar", nil, hp)
+		b:SetFrameLevel(hp:GetFrameLevel() + level)
+		b:SetStatusBarTexture(A.WHITE)
+		b:SetPoint("TOPLEFT", fill, "TOPRIGHT")
+		b:SetPoint("BOTTOMLEFT", fill, "BOTTOMRIGHT")
+		b:SetMinMaxValues(0, 1)
+		b:SetValue(0)
+		local c = A.C.friendly
+		b:SetStatusBarColor(math.min(1, c[1] * k), math.min(1, c[2] * k), math.min(1, c[3] * k), alpha)
+		b:Hide()
+		return b
+	end
+	hp.healAll  = healBar(1, 0.45, 1.25)
+	hp.healMine = healBar(1, 0.80, 1.45)
+	hp.healMine:SetFrameLevel(hp.healAll:GetFrameLevel() + 1)
+	-- same width as the whole bar, so a value of max health fills the full length
+	hp:HookScript("OnSizeChanged", function(self, w)
+		self.healAll:SetWidth(w); self.healMine:SetWidth(w)
+	end)
+end
+
+local function updateHeal(f)
+	local hp = f.hp
+	if not hp.healAll then return end
+	local u = f.unit
+	local w = hp:GetWidth()
+	hp.healAll:SetWidth(w); hp.healMine:SetWidth(w)
+	local max = UnitHealthMax(u)
+	local function put(bar, ok, v)
+		if ok and v ~= nil and pcall(bar.SetMinMaxValues, bar, 0, max) and pcall(bar.SetValue, bar, v) then
+			-- hide when it is plainly zero; a secret value just stays shown (0 draws nothing)
+			local okZ, zero = pcall(function() return v <= 0 end)
+			bar:SetShown(not (okZ and zero))
+		else
+			bar:Hide()
+		end
+	end
+	if not UnitGetIncomingHeals or flag(UnitIsDead, u) then hp.healAll:Hide(); hp.healMine:Hide() return end
+	put(hp.healAll, pcall(UnitGetIncomingHeals, u))
+	put(hp.healMine, pcall(UnitGetIncomingHeals, u, "player"))
+end
+
 ---------------------------------------------------------------------------
 -- Frame
 ---------------------------------------------------------------------------
 --   opts: width, portrait = "LEFT" | "RIGHT" | nil, nameH, hpH, powH, hpFont, powFont, compact
 local function create(key, unit, opts)
-	local f = CreateFrame("Button", "OxUI_" .. key, UIParent, "SecureUnitButtonTemplate")
+	local f = CreateFrame("Button", "OxUI_" .. key, opts.parent or UIParent, "SecureUnitButtonTemplate")
 	f.key, f.unit, f.opts = key, unit, opts
 	local h = opts.nameH + opts.hpH + opts.powH + 2
 	f:SetSize(opts.width, h)
@@ -269,6 +322,7 @@ local function create(key, unit, opts)
 		f.hp.react:SetPoint("TOPRIGHT")
 		f.hp.react:SetHeight(2)
 	end
+	addHealPrediction(f)
 	f.hp:SetPoint("TOPLEFT", strip, "BOTTOMLEFT", 0, -1)
 	f.hp:SetPoint("TOPRIGHT", strip, "BOTTOMRIGHT", 0, -1)
 	rule(area, f.hp, nil, true)
@@ -285,7 +339,7 @@ local function create(key, unit, opts)
 	border:SetFrameLevel(f:GetFrameLevel() + 8)
 	f.border = border
 
-	frames[key] = f
+	if not opts.parent then frames[key] = f end   -- party members move with their group frame
 	return f
 end
 
@@ -319,12 +373,15 @@ local function updateName(f)
 	if readable(lvl) then
 		if lvl < 0 then
 			f.level:SetText(tag .. "??")
-			f.level:SetTextColor(0.62, 0.12, 0.08)
+			local r = A.C.hostile
+			if A.Flat() then f.level:SetTextColor(1, 0.4, 0.35) else f.level:SetTextColor(r[1] * 0.85, r[2] * 0.85, r[3] * 0.85) end
 		else
 			f.level:SetText(tag .. lvl)
 			local c = f.key ~= "player" and GetCreatureDifficultyColor and GetCreatureDifficultyColor(lvl)
 			if c then
-				f.level:SetTextColor(c.r * 0.62, c.g * 0.62, c.b * 0.62)
+				-- darkened for ink on paper; flat themes have dark strips, so full color there
+				local k = A.Flat() and 1 or 0.62
+				f.level:SetTextColor(c.r * k, c.g * k, c.b * k)
 			else
 				f.level:SetTextColor(A.C.ink[1], A.C.ink[2], A.C.ink[3])
 			end
@@ -335,6 +392,7 @@ local function updateName(f)
 end
 
 local function updateHealth(f)
+	updateHeal(f)
 	local u = f.unit
 	local cur, max = UnitHealth(u), UnitHealthMax(u)
 	local c = healthColor(u, f.key)
@@ -419,7 +477,7 @@ end
 
 local UNIT_EVENTS = {
 	UNIT_HEALTH = updateHealth, UNIT_MAXHEALTH = updateHealth, UNIT_CONNECTION = updateHealth,
-	UNIT_FACTION = updateHealth,
+	UNIT_FACTION = updateHealth, UNIT_HEAL_PREDICTION = updateHeal,
 	UNIT_POWER_UPDATE = updatePower, UNIT_POWER_FREQUENT = updatePower, UNIT_MAXPOWER = updatePower,
 	UNIT_DISPLAYPOWER = updatePower,
 	UNIT_NAME_UPDATE = updateName, UNIT_LEVEL = updateName, UNIT_CLASSIFICATION_CHANGED = updateName,
@@ -772,6 +830,18 @@ local function retireBlizzard()
 	end
 end
 
+-- Blizzard's party frames (both kinds: portraits and "raid-style"); raid frames stay.
+local function retireBlizzardParty()
+	local list = { PartyFrame, CompactPartyFrame }
+	for i = 1, 4 do list[#list + 1] = _G["PartyMemberFrame" .. i] end
+	for _, fr in pairs(list) do
+		if fr and not fr.oxRetired then
+			pcall(fr.UnregisterAllEvents, fr)
+			A.Retire(fr)
+		end
+	end
+end
+
 ---------------------------------------------------------------------------
 -- Positions and move mode
 ---------------------------------------------------------------------------
@@ -781,47 +851,164 @@ local function place(f)
 	f:SetPoint(p[1], _G[p[2]] or UIParent, p[3], p[4], p[5])
 end
 
-local function save(f)
-	local point, _, rel, x, y = f:GetPoint(1)
-	A.db.pos[f.key] = { point, "UIParent", rel, math.floor(x + 0.5), math.floor(y + 0.5) }
-end
+local LABEL = { player = "Player", target = "Target", tot = "Target of target", pet = "Pet", party = "Party" }
 
-local handles = {}
-local function handle(f)
-	if handles[f] then return handles[f] end
-	local h = CreateFrame("Frame", nil, UIParent)
-	h:SetAllPoints(f)
-	h:SetFrameStrata("DIALOG")
-	h:EnableMouse(true)
-	h:RegisterForDrag("LeftButton")
-	local t = h:CreateTexture(nil, "BACKGROUND")
-	t:SetAllPoints()
-	t:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.35)
-	local label = h:CreateFontString(nil, "OVERLAY")
-	label:SetFont(A.FONT_TITLE, 14, "OUTLINE")
-	label:SetPoint("CENTER")
-	label:SetText(f.key == "tot" and "Target of target" or (f.key:gsub("^%l", string.upper)))
-	label:SetFont(A.FONT_TITLE, f.opts.compact and 11 or 14, "OUTLINE")
-	h:SetScript("OnDragStart", function() if not InCombatLockdown() then f:StartMoving() end end)
-	h:SetScript("OnDragStop", function() f:StopMovingOrSizing(); save(f) end)
-	handles[f] = h
-	return h
-end
-
-function A.MoveMode(cmd)
-	for _, f in pairs(frames) do
-		if cmd == "reset" then
-			A.db.pos[f.key] = nil
-			place(f)
-		elseif cmd == "unlock" then
-			if f.key ~= "player" then UnregisterUnitWatch(f); f:Show() end
-			handle(f):Show()
-		else
-			handle(f):Hide()
-			if f.key ~= "player" then RegisterUnitWatch(f) end
-		end
+-- One handle each in the shared move mode (Core); hidden units show empty while unlocked.
+local function registerMovers()
+	for key, f in pairs(frames) do
+		A.RegisterMover({
+			key = key, label = LABEL[key] or key, target = f,
+			place = function() place(f) end,
+			onUnlock = f.onUnlock or (key ~= "player" and function() UnregisterUnitWatch(f); f:Show() end) or nil,
+			onLock = f.onLock or (key ~= "player" and function() RegisterUnitWatch(f) end) or nil,
+		})
 	end
-	if cmd == "unlock" then A.Print("drag the frames, then /ox lock") end
+end
+
+---------------------------------------------------------------------------
+-- Party: four small frames stacked under each other, in the same look. Hidden
+-- in raids (Blizzard's raid frames take over there). Each member shows their
+-- debuffs to the right and fades when out of range.
+---------------------------------------------------------------------------
+local PARTY = { width = 180, portrait = "LEFT", nameH = 14, hpH = 20, powH = 6, hpFont = 11, powFont = 8, compact = true }
+local PARTY_GAP = 14            -- between frames, room for both frames' borders
+local DEBUFFS, DEBUFF_SZ = 4, 22
+
+local function partyDebuffs(f)
+	local row = CreateFrame("Frame", nil, f)
+	row:SetPoint("LEFT", f, "RIGHT", 10, 0)
+	row:SetSize(DEBUFFS * (DEBUFF_SZ + 3), DEBUFF_SZ)
+	row.buttons = {}
+	for i = 1, DEBUFFS do
+		local b = CreateFrame("Frame", nil, row)
+		b:SetSize(DEBUFF_SZ, DEBUFF_SZ)
+		b:SetPoint("LEFT", (i - 1) * (DEBUFF_SZ + 3), 0)
+		b.icon = b:CreateTexture(nil, "ARTWORK")
+		b.icon:SetPoint("TOPLEFT", 2, -2)
+		b.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+		b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		b.edge = A.Frame(b, 8, true)
+		b.edge:SetAllPoints()
+		b.edge:SetFrameLevel(b:GetFrameLevel() + 2)
+		b.cd = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
+		b.cd:SetAllPoints(b.icon)
+		b.cd:SetReverse(true)
+		if b.cd.SetHideCountdownNumbers then b.cd:SetHideCountdownNumbers(true) end
+		if b.cd.SetDrawEdge then b.cd:SetDrawEdge(false) end
+		b.count = b:CreateFontString(nil, "OVERLAY")
+		b.count:SetFont(A.FONT_BODY, 10, "OUTLINE")
+		b.count:SetPoint("BOTTOMRIGHT", -1, 1)
+		b:EnableMouse(true)
+		b:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+			if self.auraID and GameTooltip.SetUnitAuraByAuraInstanceID then
+				pcall(GameTooltip.SetUnitAuraByAuraInstanceID, GameTooltip, f.unit, self.auraID)
+			end
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", GameTooltip_Hide)
+		b:Hide()
+		row.buttons[i] = b
+	end
+
+	local function update()
+		local shown = 0
+		if UnitExists(f.unit) and C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+			for i = 1, 40 do
+				if shown >= DEBUFFS then break end
+				local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, f.unit, i, "HARMFUL")
+				if not ok or not d then break end
+				shown = shown + 1
+				local b = row.buttons[shown]
+				pcall(b.icon.SetTexture, b.icon, d.icon)
+				b.auraID = d.auraInstanceID
+				if not pcall(function() b.count:SetText(d.applications > 1 and d.applications or "") end) then b.count:SetText("") end
+				if not pcall(function()
+					if d.duration > 0 then b.cd:SetCooldown(d.expirationTime - d.duration, d.duration) else b.cd:Clear() end
+				end) then b.cd:Clear() end
+				-- edge in the debuff type's color (magic blue, poison green...), so you see what you can dispel
+				local okC, c = pcall(function() return d.dispelName and DebuffTypeColor and DebuffTypeColor[d.dispelName] end)
+				if okC and c then
+					b.edge:SetBackdropBorderColor(c.r, c.g, c.b, 1)
+				else
+					b.edge:SetBackdropBorderColor(A.C.edge2[1], A.C.edge2[2], A.C.edge2[3], 1)
+				end
+				b:Show()
+			end
+		end
+		for i = shown + 1, DEBUFFS do row.buttons[i]:Hide() end
+	end
+	local ev = CreateFrame("Frame", nil, f)
+	pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", f.unit)
+	ev:RegisterEvent("GROUP_ROSTER_UPDATE")
+	ev:SetScript("OnEvent", update)
+	f:HookScript("OnShow", update)
+end
+
+local function buildParty()
+	local header = CreateFrame("Frame", "OxUI_party", UIParent, "SecureHandlerStateTemplate")
+	header.key, header.opts = "party", { compact = true }
+	local fh = PARTY.nameH + PARTY.hpH + PARTY.powH + 2
+	header:SetSize(PARTY.width, 4 * fh + 3 * PARTY_GAP)
+	header:SetMovable(true)
+	header:SetClampedToScreen(true)
+	header.members = {}
+	for i = 1, 4 do
+		local o = {}
+		for k, v in pairs(PARTY) do o[k] = v end
+		o.parent = header
+		local f = create("party" .. i, "party" .. i, o)
+		f:SetPoint("TOPLEFT", header, "TOPLEFT", 0, -(i - 1) * (fh + PARTY_GAP))
+		wire(f)
+		f:RegisterEvent("GROUP_ROSTER_UPDATE")
+		f:RegisterEvent("PARTY_LEADER_CHANGED")
+		-- leader crown on the portrait's top-left
+		f.lead = f:CreateTexture(nil, "OVERLAY")
+		f.lead:SetSize(14, 14)
+		f.lead:SetPoint("CENTER", f.portrait, "TOPLEFT", 2, -2)
+		f.lead:SetTexture("Interface\\GroupFrame\\UI-Group-LeaderIcon")
+		f.lead:Hide()
+		function f:UpdateExtra()
+			self.lead:SetShown(flag(UnitIsGroupLeader, self.unit) == true)
+		end
+		partyDebuffs(f)
+		RegisterUnitWatch(f)
+		header.members[i] = f
+	end
+	-- the whole group hides in raids
+	local vis = "[group:raid] hide; show"
+	RegisterStateDriver(header, "visibility", vis)
+
+	-- out of range: faded (the answer may be secret; the frame can take it as is)
+	local acc = 0
+	header:SetScript("OnUpdate", function(_, el)
+		acc = acc + el
+		if acc < 0.4 then return end
+		acc = 0
+		for _, f in ipairs(header.members) do
+			if f:IsShown() and UnitExists(f.unit) then
+				local ok, inRange, checked = pcall(UnitInRange, f.unit)
+				if ok and readable(inRange) and readable(checked) then
+					f:SetAlpha((not checked or inRange) and 1 or 0.45)
+				elseif ok and f.SetAlphaFromBoolean then
+					pcall(f.SetAlphaFromBoolean, f, inRange, 1, 0.45)
+				end
+			end
+		end
+	end)
+
+	-- /ox unlock: show all four (empty) so the group can be placed
+	function header.onUnlock()
+		UnregisterStateDriver(header, "visibility")
+		header:Show()
+		for _, f in ipairs(header.members) do UnregisterUnitWatch(f); f:Show() end
+	end
+	function header.onLock()
+		for _, f in ipairs(header.members) do RegisterUnitWatch(f) end
+		RegisterStateDriver(header, "visibility", vis)
+	end
+	frames.party = header
+	return header
 end
 
 ---------------------------------------------------------------------------
@@ -865,7 +1052,18 @@ local function build()
 	pcall(pet.RegisterUnitEvent, pet, "UNIT_PET", "player")
 	RegisterUnitWatch(pet)
 
+	if A.db.partyFrames ~= false then
+		retireBlizzardParty()
+		buildParty()
+		-- raid-style party frames are made on demand; retire them when they appear
+		local w = CreateFrame("Frame")
+		w:RegisterEvent("GROUP_ROSTER_UPDATE")
+		w:RegisterEvent("PLAYER_REGEN_ENABLED")
+		w:SetScript("OnEvent", function() if not InCombatLockdown() then retireBlizzardParty() end end)
+	end
+
 	for _, f in pairs(frames) do place(f) end
+	registerMovers()
 	updateAll(player)
 end
 

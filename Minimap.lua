@@ -33,6 +33,7 @@ local PVP_INK = {
 function GetMinimapShape() return "SQUARE" end
 
 local header, footer, border, overlay, zoneText, zoneDot, clockText, coordText
+local micro, drawer, toggle   -- declared up here: the button collector skips our own frames
 
 local function retireClutter()
 	local cluster = MinimapCluster
@@ -91,7 +92,12 @@ local function pinMinimap()
 	if pinning or not header then return end
 	pinning = true
 	Minimap:ClearAllPoints()
-	Minimap:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -(OUT + MARGIN), -(HEADER_H + OUT + MARGIN))
+	local p = A.db.pos.minimap   -- dragged in move mode
+	if p then
+		Minimap:SetPoint(p[1], UIParent, p[3], p[4], p[5])
+	else
+		Minimap:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -(OUT + MARGIN), -(HEADER_H + OUT + MARGIN))
+	end
 	pinning = false
 end
 
@@ -152,16 +158,18 @@ local function safe(v)
 	return v ~= nil and not (issecretvalue and issecretvalue(v))
 end
 
-local function updateFooter()
+local function updateClock()
 	if not footer or not footer:IsVisible() then return end
-
 	local clock = A.db.clock24 and date("%H:%M") or (date("%I:%M %p"):gsub("^0", ""))
 	local invites = C_Calendar and C_Calendar.GetNumPendingInvites and C_Calendar.GetNumPendingInvites()
 	if safe(invites) and invites > 0 then
 		clock = clock .. "  |cffff6040invite|r"
 	end
 	clockText:SetText(clock)
+end
 
+local function updateCoords()
+	if not footer or not footer:IsVisible() then return end
 	local coords = ""
 	if A.db.coords then
 		local map = C_Map.GetBestMapForUnit("player")
@@ -174,6 +182,46 @@ local function updateFooter()
 		end
 	end
 	coordText:SetText(coords)
+end
+
+local function updateFooter()
+	updateClock()
+	updateCoords()
+end
+
+-- No always-on polling: the clock ticks on each minute's turn, coordinates only
+-- update while you move (or ride a flight path).
+local function startFooterUpdates()
+	local function nextMinute()
+		updateClock()
+		C_Timer.After(61 - tonumber(date("%S")), nextMinute)   -- 1s past the turn, so the minute has changed
+	end
+	nextMinute()
+
+	local mover = CreateFrame("Frame")
+	mover:Hide()
+	local acc = 0
+	mover:SetScript("OnUpdate", function(self, el)
+		acc = acc + el
+		if acc < 0.2 then return end
+		acc = 0
+		updateCoords()
+		if not (IsPlayerMoving and IsPlayerMoving()) and not UnitOnTaxi("player") then self:Hide() end
+	end)
+	local ev = CreateFrame("Frame")
+	for _, e in ipairs({ "PLAYER_STARTED_MOVING", "PLAYER_STOPPED_MOVING", "PLAYER_CONTROL_LOST",
+	                     "PLAYER_CONTROL_GAINED", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
+	                     "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD",
+	                     "CALENDAR_UPDATE_PENDING_INVITES" }) do
+		pcall(ev.RegisterEvent, ev, e)
+	end
+	ev:SetScript("OnEvent", function(_, e)
+		if e == "CALENDAR_UPDATE_PENDING_INVITES" then updateClock() return end
+		updateCoords()
+		-- moving or put on a flight path: follow until you stop
+		if e == "PLAYER_STARTED_MOVING" or e == "PLAYER_CONTROL_LOST" then acc = 0; mover:Show() end
+	end)
+	footer:HookScript("OnShow", updateFooter)
 end
 
 local function squareMask()
@@ -277,7 +325,6 @@ end
 -- that opens to the left of the map. The gem at the left of the banner
 -- toggles it; the open/closed state is remembered.
 ---------------------------------------------------------------------------
-local drawer, toggle
 local collected, order = {}, {}
 local COLS, BTN, GAP, PAD = 5, 30, 3, 8
 
@@ -478,7 +525,7 @@ end
 -- scaled to the map's width. Left alone while a vehicle or pet battle has
 -- borrowed them.
 ---------------------------------------------------------------------------
-local micro, placingMicro
+local placingMicro   -- micro is declared at the top
 
 local function borrowed()
 	return (OverrideActionBar and OverrideActionBar:IsShown())
@@ -754,6 +801,7 @@ A.Module("minimap", function()
 		updateZone()
 	end)
 
-	C_Timer.NewTicker(0.25, updateFooter)
+	startFooterUpdates()
+	A.RegisterMover({ key = "minimap", label = "Minimap", target = Minimap, cover = border, place = pinMinimap })
 	A.RefreshMinimap()
 end)

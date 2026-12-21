@@ -573,8 +573,38 @@ function A.SkinChatButtons()
 end
 
 ---------------------------------------------------------------------------
+-- Moved in move mode: our spot wins over Edit Mode's; reset hands it back.
+local placingChat
+local function placeChat()
+	local cf = ChatFrame1
+	local p = A.db.pos.chat
+	if not cf or placingChat or InCombatLockdown() then return end
+	placingChat = true
+	if p then
+		cf:ClearAllPoints()
+		cf:SetPoint(p[1], UIParent, p[3], p[4], p[5])
+	elseif cf.oxMoved and cf.ApplySystemAnchor then
+		pcall(cf.ApplySystemAnchor, cf)   -- back to the Edit Mode layout's spot
+	end
+	cf.oxMoved = p ~= nil
+	placingChat = false
+end
+
 A.Module("chat", function()
 	A.FrameChats()
+	if ChatFrame1 then
+		hooksecurefunc(ChatFrame1, "SetPoint", function()
+			if A.db.pos.chat and not placingChat then C_Timer.After(0, placeChat) end
+		end)
+		local w = CreateFrame("Frame")
+		w:RegisterEvent("PLAYER_ENTERING_WORLD")
+		w:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
+		w:SetScript("OnEvent", function() C_Timer.After(1.2, placeChat) end)
+		A.RegisterMover({
+			key = "chat", label = "Chat", target = ChatFrame1, place = placeChat,
+			cover = function() return ChatFrame1.oxBorder or ChatFrame1 end,
+		})
+	end
 	if FCF_OpenTemporaryWindow then
 		hooksecurefunc("FCF_OpenTemporaryWindow", function() A.FrameChats()
 			for _, name in ipairs(CHAT_FRAMES or {}) do frameChat(_G[name]) end

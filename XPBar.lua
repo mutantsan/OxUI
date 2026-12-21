@@ -102,6 +102,8 @@ local function place()
 		local w = main:GetWidth() * s
 		bar:SetPoint("BOTTOM", UIParent, "BOTTOMLEFT", cx, 14)
 		bar:SetWidth(math.max(200, w - 8))
+		local p = A.db.pos.xpbar   -- dragged in move mode: keep the width, move the bar
+		if p then bar:ClearAllPoints(); bar:SetPoint(p[1], UIParent, p[3], p[4], p[5]) end
 	else
 		bar:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 14)
 		bar:SetWidth(520)
@@ -237,4 +239,5 @@ A.Module("xpbar", function()
 	if SetWatchedFactionIndex then hooksecurefunc("SetWatchedFactionIndex", later) end
 	place()
 	update()
+	A.RegisterMover({ key = "xpbar", label = "Experience bar", target = bar, place = place })
 end)

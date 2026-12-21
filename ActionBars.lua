@@ -394,7 +394,8 @@ function A.LineUpBars(quiet)
 		local bar = sys.system == SYS_ACTIONBAR and byIndex[sys.systemIndex]
 		if bar and bar:IsShown() then
 			local l, b, w, h = rectOf(bar)
-			if l and b < UIParent:GetHeight() * 0.35 then
+			local inBlock = A.db.barBlock and bar:GetName() and A.db.barBlock[bar:GetName()]
+			if l and (b < UIParent:GetHeight() * 0.35 or inBlock) then
 				local e = { bar = bar, l = l, b = b, w = w, h = h, cx = l + w / 2 }
 				sysOf[bar] = sys
 				if not TOP[bar] then
@@ -457,7 +458,7 @@ function A.LineUpBars(quiet)
 
 	-- center the whole arrangement (side blocks included) on the screen; the
 	-- rows' old center only decided which side each block goes to
-	local shift = UIParent:GetWidth() / 2 - (leftEdge + rightEdge) / 2
+	local shift = UIParent:GetWidth() / 2 + (A.db.barsOffsetX or 0) - (leftEdge + rightEdge) / 2   -- moved sideways in move mode
 	for _, p in pairs(placed) do p[1] = p[1] + shift end
 	for _, p in pairs(A.db.topBars) do p[1] = math.floor(p[1] + shift + 0.5) end
 
@@ -471,6 +472,122 @@ function A.LineUpBars(quiet)
 	local ok, err = saveAndApply(info)
 	if not ok then return fail(err) end
 	return true
+end
+
+---------------------------------------------------------------------------
+-- Move mode: the bars along the bottom move as one block. The new spot is
+-- written into the Edit Mode layout (like Line up), so Blizzard keeps it; the
+-- sideways offset is remembered so Line up keeps it too.
+---------------------------------------------------------------------------
+-- The block: bars in the bottom part of the screen, plus the ones that were
+-- there when moving started (so a block moved up stays one block).
+local function blockBars()
+	local t, seen = {}, {}
+	local names = A.db.barBlock or {}
+	for _, bar in ipairs(allBars()) do
+		local l, b = rectOf(bar)
+		local inBlock = bar:GetName() and names[bar:GetName()]
+		if l and bar:IsShown() and (b < UIParent:GetHeight() * 0.35 or inBlock) and not seen[bar] then
+			seen[bar] = true
+			t[#t + 1] = bar
+		end
+	end
+	return t
+end
+
+local function blockRect()
+	local minL, minB, maxR, maxT
+	for _, bar in ipairs(blockBars()) do
+		local l, b, w, h = rectOf(bar)
+		minL, minB = math.min(minL or l, l), math.min(minB or b, b)
+		maxR, maxT = math.max(maxR or l + w, l + w), math.max(maxT or b + h, b + h)
+	end
+	if not minL then return end
+	return minL, minB, maxR - minL, maxT - minB
+end
+
+-- Move every bar of the block by dx, dy (UIParent units).
+function A.ShiftBars(dx, dy)
+	if InCombatLockdown() then return false end
+	local info, layout, why = activeLayout()
+	if not info then A.Print(why) return false end
+	local byIndex = {}
+	for _, bar in ipairs(allBars()) do
+		if bar.systemIndex then byIndex[bar.systemIndex] = bar end
+	end
+	local set = {}
+	for _, bar in ipairs(blockBars()) do set[bar] = true end
+	for _, sys in ipairs(layout.systems or {}) do
+		local bar = sys.system == SYS_ACTIONBAR and byIndex[sys.systemIndex]
+		if bar and set[bar] then
+			local l, b = rectOf(bar)
+			if l then
+				sys.anchorInfo = { point = "BOTTOMLEFT", relativeTo = "UIParent", relativePoint = "BOTTOMLEFT",
+				                   offsetX = math.floor(l + dx + 0.5), offsetY = math.floor(b + dy + 0.5) }
+				sys.anchorInfo2 = nil
+				sys.isInDefaultPosition = false
+			end
+		end
+	end
+	for _, p in pairs(A.db.topBars or {}) do p[1] = math.floor(p[1] + dx + 0.5); p[2] = math.floor(p[2] + dy + 0.5) end
+	A.db.barsOffsetX = (A.db.barsOffsetX or 0) + dx
+	local ok, err = saveAndApply(info)
+	if not ok then A.Print(err) end
+	return ok
+end
+
+local proxy, shifting
+local function placeProxy()
+	if not proxy or shifting then return end
+	local l, b, w, h = blockRect()
+	if not l then proxy:Hide() return end
+	proxy:ClearAllPoints()
+	proxy:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", l, b)
+	proxy:SetSize(w, h)
+	proxy.l, proxy.top, proxy.w, proxy.h = l, b + h, w, h
+end
+
+local function after(fn)
+	shifting = true
+	C_Timer.After(0.5, function() shifting = false; placeProxy(); if fn then fn() end end)
+end
+
+local function registerBarsMover()
+	proxy = CreateFrame("Frame", "OxUIBarsMover", UIParent)
+	proxy:SetSize(10, 10)
+	A.RegisterMover({
+		key = "actionbars", label = "Action bars", target = proxy,
+		enabled = function() return not (EditModeManagerFrame and EditModeManagerFrame:IsShown()) end,
+		onUnlock = function()
+			-- remember which bars make up the block, so it stays one even when moved up
+			A.db.barBlock = {}
+			for _, bar in ipairs(blockBars()) do if bar:GetName() then A.db.barBlock[bar:GetName()] = true end end
+			if not A.db.barsHome then
+				local _, b = blockRect()
+				A.db.barsHome = b   -- where the bottom started, for reset
+			end
+			placeProxy()
+		end,
+		place = placeProxy,
+		save = function(p)
+			-- p: the proxy's new top-left from the screen center (already snapped)
+			local W, H = UIParent:GetWidth(), UIParent:GetHeight()
+			local newL, newTop = p[4] + W / 2, p[5] + H / 2
+			-- the block's middle snaps onto the screen's middle line when close
+			local mid = newL + proxy.w / 2 - W / 2
+			if math.abs(mid) < 24 then newL = W / 2 - proxy.w / 2 end
+			local dx, dy = newL - proxy.l, newTop - proxy.top
+			if math.abs(dx) < 0.5 and math.abs(dy) < 0.5 then return end
+			if A.ShiftBars(dx, dy) then after() end
+		end,
+		reset = function()
+			local l, b, w = blockRect()
+			if not l then return end
+			local dx = UIParent:GetWidth() / 2 - (l + w / 2)
+			local dy = A.db.barsHome and (A.db.barsHome - b) or 0
+			if A.ShiftBars(dx, dy) then A.db.barsOffsetX = 0; after() end
+		end,
+	})
 end
 
 -- Size: Edit Mode's Icon Size on every action bar, then line the bars up at
@@ -506,7 +623,8 @@ function A.ActionBarsTop()
 			local l, b, w, h = bar:GetRect()
 			if l and w > 0 then
 				local k = bar:GetEffectiveScale() / ui
-				if b * k < UIParent:GetHeight() * 0.35 then
+				local inBlock = A.db.barBlock and bar:GetName() and A.db.barBlock[bar:GetName()]
+				if b * k < UIParent:GetHeight() * 0.35 or inBlock then
 					top = math.max(top or 0, (b + h) * k)
 					minL = math.min(minL or l * k, l * k)
 					maxR = math.max(maxR or (l + w) * k, (l + w) * k)
@@ -541,6 +659,7 @@ A.Module("actionbars", function()
 			C_Timer.After(0.5, relayout)
 		end)
 		if EditModeManagerFrame then EditModeManagerFrame:HookScript("OnHide", function() C_Timer.After(0.2, relayout) end) end
+		registerBarsMover()
 		local ev = CreateFrame("Frame")
 		ev:RegisterEvent("UPDATE_BINDINGS")
 		ev:RegisterEvent("ACTIONBAR_SLOT_CHANGED")

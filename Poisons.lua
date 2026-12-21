@@ -503,6 +503,18 @@ do
         bar:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4])
     end
     bar:Show()
+    -- the shared move mode too (dragging the button itself still works)
+    A.RegisterMover({
+        key = "poisons", label = "Poisons", target = bar,
+        place = function()
+            bar:ClearAllPoints()
+            if db.pos then bar:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4])
+            else bar:SetPoint("CENTER", 0, -120) end
+            Refresh()
+        end,
+        save = function(p) db.pos = { p[1], p[3], p[4], p[5] } end,
+        reset = function() db.pos = nil end,
+    })
     C_Timer.NewTicker(1, UpdateGlow) -- poisons also just run out, so look every second
     for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_DISABLED",
                          "PLAYER_REGEN_ENABLED", "MODIFIER_STATE_CHANGED", "TRADE_SKILL_SHOW",

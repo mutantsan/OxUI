@@ -22,4 +22,5 @@ LevelUp.lua
 CastBar.lua
 Cooldowns.lua
 Poisons.lua
+Skins.lua
 Options.lua

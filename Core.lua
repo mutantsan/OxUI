@@ -22,6 +22,16 @@ A.C = {
 	text      = { 0.95, 0.92, 0.82 },   -- light labels on dark panels
 	trough    = { 0.09, 0.21, 0.14 },   -- unit frame bar backgrounds
 	blood     = { 0.62, 0.08, 0.06 },   -- "blood health bars" fill
+	-- unit bars: all deep enough to carry white outlined text
+	health    = { 0.22, 0.58, 0.18 },   -- your own health (blood off)
+	hostile   = { 0.72, 0.17, 0.12 },
+	neutral   = { 0.64, 0.45, 0.07 },
+	friendly  = { 0.22, 0.58, 0.18 },
+	tapped    = { 0.62, 0.60, 0.56 },
+	mana      = { 0.20, 0.45, 0.90 },
+	rage      = { 0.72, 0.17, 0.12 },
+	energy    = { 0.62, 0.46, 0.05 },   -- deep gold: white text on bright yellow was ~1.3:1
+	focus     = { 0.72, 0.38, 0.10 },
 }
 
 ---------------------------------------------------------------------------
@@ -64,6 +74,15 @@ local PALETTES = {
 		trough    = hex("16161e"),
 		blood     = hex("db4b4b"),
 		active    = hex("7aa2f7"),   -- active border
+		health    = hex("4e7a33"),   -- greens, reds, yellows: the theme's hues, darkened for white text
+		friendly  = hex("4e7a33"),
+		hostile   = hex("b4405a"),
+		neutral   = hex("9a7428"),
+		tapped    = hex("565f89"),
+		mana      = hex("3d59a1"),
+		rage      = hex("b4405a"),
+		energy    = hex("9a7428"),
+		focus     = hex("b0613a"),
 	},
 	nord = {
 		amber     = hex("88c0d0"),   -- frost
@@ -78,6 +97,15 @@ local PALETTES = {
 		trough    = hex("242933"),
 		blood     = hex("bf616a"),
 		active    = hex("88c0d0"),
+		health    = hex("5f7a4a"),
+		friendly  = hex("5f7a4a"),
+		hostile   = hex("a3505a"),
+		neutral   = hex("94763a"),
+		tapped    = hex("4c566a"),
+		mana      = hex("5e81ac"),
+		rage      = hex("a3505a"),
+		energy    = hex("94763a"),
+		focus     = hex("a0604a"),
 	},
 	onedark = {
 		amber     = hex("61afef"),   -- blue
@@ -92,6 +120,15 @@ local PALETTES = {
 		trough    = hex("1e2127"),
 		blood     = hex("be5046"),
 		active    = hex("61afef"),
+		health    = hex("5a8a3e"),
+		friendly  = hex("5a8a3e"),
+		hostile   = hex("b2474f"),
+		neutral   = hex("96763c"),
+		tapped    = hex("5c6370"),
+		mana      = hex("3b6ea5"),
+		rage      = hex("b2474f"),
+		energy    = hex("96763c"),
+		focus     = hex("a8653a"),
 	},
 	bw = {
 		amber     = hex("b0b0b0"),   -- accent: silver (fills carry white text, so not pure white)
@@ -106,6 +143,15 @@ local PALETTES = {
 		trough    = hex("050505"),
 		blood     = hex("707070"),
 		active    = hex("ffffff"),   -- main frames: white
+		health    = hex("707070"),
+		friendly  = hex("5a5a5a"),   -- greys by "temperature": lighter is more dangerous
+		hostile   = hex("8c8c8c"),
+		neutral   = hex("727272"),
+		tapped    = hex("3a3a3a"),
+		mana      = hex("4f4f4f"),
+		rage      = hex("6e6e6e"),
+		energy    = hex("858585"),
+		focus     = hex("7a7a7a"),
 	},
 }
 
@@ -156,7 +202,8 @@ local defaults = {
 	readyFlash = true,  -- flash a button once when its cooldown ends
 	modules = { minimap = true, tooltip = true, chat = true, unitframes = true, actionbars = true,
 	            tracker = true, meter = true, character = true,
-	            xpbar = true, buffs = true, poisons = true, levelup = true, castbar = true, cooldowns = true },
+	            xpbar = true, buffs = true, poisons = true, levelup = true, castbar = true, cooldowns = true,
+	            skins = true },
 	hidden = {},        -- frames hidden with /ox hide, by name,
 	pos = {},           -- saved positions of movable frames
 }
@@ -457,6 +504,226 @@ function A.Module(name, enable)
 	A.modules[#A.modules + 1] = { name = name, enable = enable }
 end
 
+---------------------------------------------------------------------------
+-- Move mode: every movable part in one place (/ox unlock, or Move frames in
+-- the settings). A grid over the screen, centered on its middle; handles snap
+-- to it (Shift: free), right-click a handle to put just that part back.
+--
+-- A.RegisterMover{
+--   key      saved as A.db.pos[key] = { point, "UIParent", relPoint, x, y }
+--   label    shown on the handle
+--   target   the frame that is moved (made movable here)
+--   cover    optional: what the handle covers (default: target), frame or function
+--   place    function: put the target where it belongs (saved spot or default)
+--   enabled  optional function: false hides the handle (e.g. built into another part)
+--   onUnlock / onLock  optional: show a preview, stop secure visibility, ...
+--   save / reset       optional: own storage instead of A.db.pos[key]
+-- }
+---------------------------------------------------------------------------
+local GRID = 16
+A.movers = {}
+A.moving = false
+local grid, toolbar
+
+function A.RegisterMover(spec)
+	A.movers[#A.movers + 1] = spec
+	spec.target:SetMovable(true)
+	spec.target:SetClampedToScreen(true)
+	if A.moving then
+		-- registered while unlocked (a part built late): show it right away
+		C_Timer.After(0, function() if A.moving then A.MoveMode("unlock") end end)
+	end
+end
+
+local function on(spec) return not spec.enabled or spec.enabled() end
+
+-- The target's top-left corner relative to the screen center, snapped.
+local function snapSave(spec)
+	local f = spec.target
+	local s = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+	local l, b, w, h = f:GetRect()
+	if not l then return end
+	l, b, w, h = l * s, b * s, w * s, h * s
+	local x = l - UIParent:GetWidth() / 2
+	local y = (b + h) - UIParent:GetHeight() / 2
+	if not IsShiftKeyDown() then
+		x = math.floor(x / GRID + 0.5) * GRID
+		y = math.floor(y / GRID + 0.5) * GRID
+	end
+	local p = { "TOPLEFT", "UIParent", "CENTER", math.floor(x / s + 0.5), math.floor(y / s + 0.5) }
+	if spec.save then spec.save(p) else A.db.pos[spec.key] = p end
+end
+
+local function resetOne(spec)
+	if spec.reset then spec.reset() else A.db.pos[spec.key] = nil end
+	if spec.place then spec.place() end
+end
+
+local function buildGrid()
+	grid = CreateFrame("Frame", nil, UIParent)
+	grid:SetAllPoints()
+	grid:SetFrameStrata("BACKGROUND")
+	grid:Hide()
+	local w, h = UIParent:GetWidth(), UIParent:GetHeight()
+	local cx, cy = w / 2, h / 2
+	local function line(vertical, off)
+		local t = grid:CreateTexture(nil, "BACKGROUND")
+		local n = math.floor(math.abs(off) / GRID + 0.5)
+		local a = off == 0 and 0.55 or (n % 4 == 0 and 0.16 or 0.06)
+		local c = off == 0 and A.C.amber or { 1, 1, 1 }
+		t:SetColorTexture(c[1], c[2], c[3], a)
+		if vertical then
+			t:SetSize(1, h)
+			t:SetPoint("TOP", grid, "TOP", off, 0)
+		else
+			t:SetSize(w, 1)
+			t:SetPoint("LEFT", grid, "LEFT", 0, off)
+			t:ClearAllPoints()
+			t:SetPoint("LEFT", grid, "CENTER", -cx, off)
+		end
+	end
+	for x = 0, cx, GRID do line(true, x); if x > 0 then line(true, -x) end end
+	for y = 0, cy, GRID do line(false, y); if y > 0 then line(false, -y) end end
+end
+
+local function textButton(parent, text, fn)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(78, 22)
+	local bg = b:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints()
+	bg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
+	local e = A.Frame(b, 8, true)
+	e:SetAllPoints()
+	local fs = b:CreateFontString(nil, "OVERLAY")
+	fs:SetFont(A.FONT_BODY, 11, "")
+	fs:SetPoint("CENTER")
+	fs:SetText(text)
+	fs:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])
+	b:SetScript("OnEnter", function() fs:SetTextColor(A.C.amber[1], A.C.amber[2], A.C.amber[3]) end)
+	b:SetScript("OnLeave", function() fs:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3]) end)
+	b:SetScript("OnClick", fn)
+	return b
+end
+
+local function buildToolbar()
+	toolbar = CreateFrame("Frame", nil, UIParent)
+	toolbar:SetSize(640, 34)
+	toolbar:SetPoint("TOP", UIParent, "TOP", 0, -14)
+	toolbar:SetFrameStrata("FULLSCREEN_DIALOG")
+	toolbar:EnableMouse(true)
+	local bg = A.Panel(toolbar, 0.95)
+	bg:SetAllPoints()
+	local e = A.Frame(toolbar, 13)
+	e:SetPoint("TOPLEFT", -4, 4)
+	e:SetPoint("BOTTOMRIGHT", 4, -4)
+	local fs = toolbar:CreateFontString(nil, "OVERLAY")
+	fs:SetFont(A.FONT_BODY, 11, "")
+	fs:SetPoint("LEFT", 12, 0)
+	fs:SetText("Drag to move  ·  Shift: no snap  ·  Right-click: reset one")
+	fs:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])
+	local lock = textButton(toolbar, "Lock", function() A.MoveMode("lock") end)
+	lock:SetPoint("RIGHT", -6, 0)
+	local reset = textButton(toolbar, "Reset all", function() A.MoveMode("reset") end)
+	reset:SetPoint("RIGHT", lock, "LEFT", -6, 0)
+	toolbar:Hide()
+end
+
+local function handleOf(spec)
+	if spec.handle then return spec.handle end
+	local h = CreateFrame("Frame", nil, UIParent)
+	h:SetFrameStrata("DIALOG")
+	h:EnableMouse(true)
+	h:RegisterForDrag("LeftButton")
+	local t = h:CreateTexture(nil, "BACKGROUND")
+	t:SetAllPoints()
+	t:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.30)
+	local edge = h:CreateTexture(nil, "BORDER")
+	edge:SetPoint("TOPLEFT"); edge:SetPoint("TOPRIGHT"); edge:SetHeight(2)
+	edge:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.9)
+	local label = h:CreateFontString(nil, "OVERLAY")
+	label:SetFont(A.FONT_TITLE, 13, "OUTLINE")
+	label:SetPoint("CENTER")
+	label:SetText(spec.label)
+	h:SetScript("OnDragStart", function()
+		if InCombatLockdown() then return end
+		h.dragging = true
+		spec.target:StartMoving()
+	end)
+	h:SetScript("OnDragStop", function()
+		if not h.dragging then return end
+		h.dragging = false
+		spec.target:StopMovingOrSizing()
+		if spec.target.SetUserPlaced then pcall(spec.target.SetUserPlaced, spec.target, false) end
+		snapSave(spec)
+		if spec.place then spec.place() end
+	end)
+	h:SetScript("OnMouseUp", function(_, button)
+		if button == "RightButton" and not InCombatLockdown() then resetOne(spec) end
+	end)
+	h:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine(spec.label, A.C.amber[1], A.C.amber[2], A.C.amber[3])
+		GameTooltip:AddLine("Drag: move (snaps to the grid; hold Shift for free)", 1, 1, 1)
+		GameTooltip:AddLine("Right-click: back to where it started", 1, 1, 1)
+		GameTooltip:Show()
+	end)
+	h:SetScript("OnLeave", GameTooltip_Hide)
+	spec.handle = h
+	return h
+end
+
+local function cover(spec)
+	local c = spec.cover
+	if type(c) == "function" then c = c() end
+	return c or spec.target
+end
+
+function A.MoveMode(cmd)
+	if InCombatLockdown() then A.Print("not in combat") return end
+	if cmd == "reset" then
+		for _, spec in ipairs(A.movers) do resetOne(spec) end
+		A.Print("everything is back where it started")
+		return
+	end
+	local unlock = cmd == "unlock"
+	A.moving = unlock
+	if unlock and not grid then buildGrid(); buildToolbar() end
+	for _, spec in ipairs(A.movers) do
+		local h = handleOf(spec)
+		if unlock and on(spec) then
+			if spec.onUnlock then spec.onUnlock() end
+			h:ClearAllPoints()
+			h:SetAllPoints(cover(spec))
+			h:Show()
+		else
+			if h.dragging then h:GetScript("OnDragStop")() end
+			h:Hide()
+			if not unlock and spec.onLock then spec.onLock() end
+		end
+	end
+	if grid then grid:SetShown(unlock); toolbar:SetShown(unlock) end
+	if A.OnMoveMode then A.OnMoveMode(unlock) end
+end
+
+-- combat locks everything (secure frames can't move then)
+do
+	local w = CreateFrame("Frame")
+	w:RegisterEvent("PLAYER_REGEN_DISABLED")
+	w:SetScript("OnEvent", function()
+		if not A.moving then return end
+		A.moving = false
+		for _, spec in ipairs(A.movers) do
+			if spec.handle then
+				if spec.handle.dragging then spec.handle.dragging = false; spec.target:StopMovingOrSizing(); snapSave(spec) end
+				spec.handle:Hide()
+			end
+		end
+		if grid then grid:Hide(); toolbar:Hide() end
+		if A.OnMoveMode then A.OnMoveMode(false) end
+		A.Print("frames locked for combat")
+	end)
+end
+
 local function merge(dst, src)
 	for k, v in pairs(src) do
 		if type(v) == "table" then
@@ -548,8 +815,7 @@ SlashCmdList.OXUI = function(msg)
 		if A.ApplyChat then A.ApplyChat(true) end
 		A.Print("chat windows recolored")
 	elseif cmd == "unlock" or cmd == "lock" or cmd == "reset" then
-		if InCombatLockdown() then A.Print("not in combat") return end
-		if A.MoveMode then A.MoveMode(cmd) end
+		A.MoveMode(cmd)
 	elseif cmd == "toggle" and arg and A.db.modules[arg] ~= nil then
 		A.db.modules[arg] = not A.db.modules[arg]
 		A.Print(arg .. ": " .. (A.db.modules[arg] and "on" or "off") .. " (takes effect after /reload)")
@@ -570,8 +836,8 @@ SlashCmdList.OXUI = function(msg)
 		print("  /ox chat - apply the amber color to chat windows again")
 		print("  /ox chat toggle | hide | show - hide or show the chat (for a macro or keybind)")
 		print("  /ox chat setup - rebuild the Guild / Group / Whispers tabs")
-		print("  /ox unlock | lock - drag the unit frames and cast bar around")
-		print("  /ox reset - put the unit frames and cast bar back where they started")
+		print("  /ox unlock | lock - move things around (grid snap; Shift: free; right-click a handle: reset it)")
+		print("  /ox reset - put everything back where it started")
 		print("  /ox toggle minimap|tooltip|chat|unitframes|actionbars|tracker|meter|character|xpbar|buffs|poisons|levelup|castbar|cooldowns - turn a part off or on")
 	end
 	if A.RefreshMinimap then A.RefreshMinimap() end

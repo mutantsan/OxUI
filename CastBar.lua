@@ -202,47 +202,22 @@ end
 ---------------------------------------------------------------------------
 -- Move mode: joins the unit frames' /ox unlock | lock | reset
 ---------------------------------------------------------------------------
-local handle
-local function move(cmd)
-	if cmd == "reset" then
-		A.db.pos.castbar = nil
-		place()
-		return
-	end
-	if A.castSlot then return end   -- it moves with the Cooldowns panel
-	if not handle then
-		handle = CreateFrame("Frame", nil, UIParent)
-		handle:SetAllPoints(holder)
-		handle:SetFrameStrata("DIALOG")
-		handle:EnableMouse(true)
-		handle:RegisterForDrag("LeftButton")
-		local t = handle:CreateTexture(nil, "BACKGROUND")
-		t:SetPoint("TOPLEFT", -4, 4)
-		t:SetPoint("BOTTOMRIGHT", 4, -4)
-		t:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.35)
-		handle:SetScript("OnDragStart", function() holder:StartMoving() end)
-		handle:SetScript("OnDragStop", function()
-			holder:StopMovingOrSizing()
-			local point, _, rel, x, y = holder:GetPoint(1)
-			A.db.pos.castbar = { point, "UIParent", rel, math.floor(x + 0.5), math.floor(y + 0.5) }
-		end)
-	end
-	if cmd == "unlock" then
-		preview = true
-		name:SetText("Cast bar")
-		timer:SetText("")
-		pcall(icon.SetTexture, icon, "Interface\\Icons\\INV_Misc_Gem_Topaz_02")
-		color(CAST)
-		bar:SetValue(0.6)
-		spark:Hide()
-		holder:SetAlpha(1)
-		holder:Show()
-		handle:Show()
-	else
-		preview = false
-		handle:Hide()
-		if not (begin(false) or begin(true)) then holder:Hide() end
-	end
+-- Move mode (Core): a preview cast while unlocked; built into the class panel
+-- when that is on, and then it moves with the panel.
+local function previewOn()
+	preview = true
+	name:SetText("Cast bar")
+	timer:SetText("")
+	pcall(icon.SetTexture, icon, "Interface\\Icons\\INV_Misc_Gem_Topaz_02")
+	color(CAST)
+	bar:SetValue(0.6)
+	spark:Hide()
+	holder:SetAlpha(1)
+	holder:Show()
+end
+local function previewOff()
+	preview = false
+	if not (begin(false) or begin(true)) then holder:Hide() end
 end
 
 A.Module("castbar", function()
@@ -268,10 +243,9 @@ A.Module("castbar", function()
 	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 	ev:SetScript("OnEvent", onEvent)
 
-	-- ride along with the unit frames' move mode
-	local orig = A.MoveMode
-	A.MoveMode = function(cmd)
-		if orig then orig(cmd) elseif cmd == "unlock" then A.Print("drag the cast bar, then /ox lock") end
-		move(cmd)
-	end
+	A.RegisterMover({
+		key = "castbar", label = "Cast bar", target = holder, place = place,
+		enabled = function() return not A.castSlot end,
+		onUnlock = previewOn, onLock = previewOff,
+	})
 end)

@@ -118,7 +118,18 @@ local function styleTitle(h)
 			h:SetAlpha(to)
 		end
 	end
-	C_Timer.NewTicker(0.2, fade)
+	-- driven by events, no polling: fold changes (A.TrackerFade from the
+	-- tracker hooks) and the mouse entering or leaving the header
+	A.TrackerFade = fade
+	if not h:IsMouseEnabled() and h.SetMouseMotionEnabled then h:SetMouseMotionEnabled(true) end
+	local function later() C_Timer.After(0.05, fade) end   -- header -> its button fires leave, then enter
+	for _, f in ipairs({ h, h.MinimizeButton }) do
+		if f then
+			f:HookScript("OnEnter", fade)
+			f:HookScript("OnLeave", later)
+		end
+	end
+	fade()
 end
 
 local function styleSection(h)
@@ -434,7 +445,11 @@ local pending
 local function queue()
 	if pending then return end
 	pending = true
-	C_Timer.After(0, function() pending = false; styleAll() end)
+	C_Timer.After(0, function()
+		pending = false
+		styleAll()
+		if A.TrackerFade then A.TrackerFade() end   -- folded or opened: fade the strip to match
+	end)
 end
 
 local function hookUpdates()
@@ -486,8 +501,41 @@ local function restoreFold()
 	if A.char.trackerOpen ~= true and not A.TrackerCollapsed() then collapse() end
 end
 
+-- Moved in move mode: our spot wins over Edit Mode's; reset hands it back.
+local placingTracker
+local function placeTracker()
+	local t = ObjectiveTrackerFrame
+	local p = A.db.pos.tracker
+	if not t or placingTracker or InCombatLockdown() then return end
+	placingTracker = true
+	if p then
+		t:ClearAllPoints()
+		t:SetPoint(p[1], UIParent, p[3], p[4], p[5])
+	elseif t.oxMoved and t.ApplySystemAnchor then
+		pcall(t.ApplySystemAnchor, t)   -- back to the Edit Mode layout's spot
+	end
+	t.oxMoved = p ~= nil
+	placingTracker = false
+end
+
 A.Module("tracker", function()
 	hookUpdates()
+	local t = ObjectiveTrackerFrame
+	if t then
+		hooksecurefunc(t, "SetPoint", function()
+			if A.db.pos.tracker and not placingTracker then C_Timer.After(0, placeTracker) end
+		end)
+		local w = CreateFrame("Frame")
+		w:RegisterEvent("PLAYER_ENTERING_WORLD")
+		w:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
+		w:RegisterEvent("PLAYER_REGEN_ENABLED")
+		w:SetScript("OnEvent", function() C_Timer.After(1.2, placeTracker) end)
+		A.RegisterMover({
+			key = "tracker", label = "Quest tracker", target = t, place = placeTracker,
+			-- the handle covers the header strip; the list below can be tall even when folded
+			cover = function() return t.Header or t end,
+		})
+	end
 	local ev = CreateFrame("Frame")
 	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 	ev:RegisterEvent("QUEST_LOG_UPDATE")

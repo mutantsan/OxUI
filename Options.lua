@@ -260,9 +260,12 @@ end
 local moveButtons = {}
 local function toggleMove()
 	if InCombatLockdown() then A.Print("not in combat") return end
-	moving = not moving
-	if A.MoveMode then A.MoveMode(moving and "unlock" or "lock") end
-	for _, b in ipairs(moveButtons) do b.label:SetText(moving and "Lock frames" or "Move frames") end
+	A.MoveMode(A.moving and "lock" or "unlock")
+end
+-- the move mode's own Lock button and combat lock it too: keep the labels in step
+function A.OnMoveMode(on)
+	moving = on
+	for _, b in ipairs(moveButtons) do b.label:SetText(on and "Lock frames" or "Move frames") end
 end
 local function resetPositions()
 	if InCombatLockdown() then return end
@@ -307,22 +310,28 @@ local GROUPS = {
 		{ "button", "Reset positions", resetPositions },
 		{ "note", "Sits just above the action bars until you drag it somewhere; Reset puts it back there." },
 	} },
-	{ name = "Cooldowns", part = "cooldowns", label = "Cooldown panel (paladin for now)", items = {
+	{ name = "Cooldowns", part = "cooldowns", label = "Class panel", items = {
 		{ "check", "Faded out of combat", function() return A.db.cdFadeOOC ~= false end,
 			function(v) A.db.cdFadeOOC = v end },
 		{ "check", "Pulse on missing buffs", function() return A.db.cdPulse ~= false end,
 			function(v) A.db.cdPulse = v; if A.CooldownsRefresh then A.CooldownsRefresh() end end,
-			"Aura, blessing and (in combat) seal glow when they're missing." },
+			"Stance or aura, blessings and self-buffs (armor, Fortitude, aspects...) glow when they're missing; seal, Battle Shout and weapon imbue pulse red in combat." },
 		{ "button", "Move frames", toggleMove, true },
 		{ "button", "Reset positions", resetPositions },
-		{ "note", "Seal and its time left, your important cooldowns, a swing timer and the cast bar, in one panel above the action bars. The swing timer reads your hits on the target (no combat log on this client), so in groups it can now and then be reset by someone else's melee." },
+		{ "note", "One panel above the action bars, for every class: stance and self-buffs on top, then your key timer (seal, Slice and Dice, Battle Shout, weapon imbue) with the attack timer under it, your important cooldowns and the cast bar. The attack timer is Auto Shot or wand when shooting, your melee swing when auto-attacking, otherwise the five-second rule after spending mana. Classes without a key timer get the attack timer as the big bar. The swing reads your hits on the target (no combat log on this client), so in groups it can now and then be reset by someone else's melee." },
 	} },
 	{ name = "Unit frames", part = "unitframes", items = {
 		{ "check", "Blood health bars", function() return A.db.bloodHealth ~= false end,
 			function(v) A.db.bloodHealth = v; markReload() end,
 			"Crimson liquid health fills, with friend/foe shown as a thin colored line on top. Off: health colored by reaction. Takes effect after reloading the UI." },
+		{ "check", "Party frames", function() return A.db.partyFrames ~= false end,
+			function(v) A.db.partyFrames = v; markReload() end,
+			"Your group in the same look, stacked on the left, with their debuffs and a fade when out of range. Hidden in raids. Off: Blizzard's party frames. Takes effect after reloading the UI." },
 		{ "button", "Move frames", toggleMove, true },
 		{ "button", "Reset positions", resetPositions },
+	} },
+	{ name = "Other addons", part = "skins", label = "Restyle other addons", items = {
+		{ "note", "Other addons' windows in the OxUI look and your style's colors and fonts. Their own files aren't touched; switch this off (and reload) to see them as they ship.\n\nSkinned now: Pointy." },
 	} },
 	{ name = "Minimap", part = "minimap", items = {
 		{ "check", "24-hour clock", function() return A.db.clock24 end,
@@ -412,7 +421,7 @@ end
 
 local function build()
 	win = CreateFrame("Frame", "OxUIOptions", UIParent)
-	win:SetSize(580, 460)
+	win:SetSize(580, 500)
 	win:SetPoint("CENTER", 0, 40)
 	win:SetFrameStrata("DIALOG")
 	win:SetToplevel(true)
@@ -440,16 +449,6 @@ local function build()
 	t:SetPoint("CENTER", 0, 1)
 	A.Ink(t)
 	t:SetText("OxUI")
-	local gem = title:CreateTexture(nil, "OVERLAY")
-	gem:SetSize(22, 22)
-	gem:SetPoint("RIGHT", t, "LEFT", -10, 0)
-	gem:SetTexture("Interface\\Icons\\INV_Misc_Gem_Topaz_02")
-	gem:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-	local gem2 = title:CreateTexture(nil, "OVERLAY")
-	gem2:SetSize(22, 22)
-	gem2:SetPoint("LEFT", t, "RIGHT", 10, 0)
-	gem2:SetTexture("Interface\\Icons\\INV_Misc_Gem_Emerald_02")
-	gem2:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
 	local close = button(title, "X", 26, function() win:Hide() end)
 	close:SetPoint("RIGHT", -10, 0)
@@ -465,11 +464,24 @@ local function build()
 	local sfr = A.Frame(side, 10, true)
 	sfr:SetAllPoints()
 
+	-- the group list scrolls (mouse wheel) when there are more groups than room
+	local scroll = CreateFrame("ScrollFrame", nil, side)
+	scroll:SetPoint("TOPLEFT", 0, -2)
+	scroll:SetPoint("BOTTOMRIGHT", 0, 2)
+	local list = CreateFrame("Frame", nil, scroll)
+	list:SetSize(160, #GROUPS * 25 + 8)
+	scroll:SetScrollChild(list)
+	scroll:EnableMouseWheel(true)
+	scroll:SetScript("OnMouseWheel", function(self, delta)
+		local max = math.max(0, list:GetHeight() - self:GetHeight())
+		self:SetVerticalScroll(math.max(0, math.min(max, self:GetVerticalScroll() - delta * 50)))
+	end)
+
 	for i, g in ipairs(GROUPS) do
-		local tab = CreateFrame("Button", nil, side)
+		local tab = CreateFrame("Button", nil, list)
 		tab:SetHeight(24)
-		tab:SetPoint("TOPLEFT", 4, -6 - (i - 1) * 25)
-		tab:SetPoint("TOPRIGHT", -4, -6 - (i - 1) * 25)
+		tab:SetPoint("TOPLEFT", 4, -4 - (i - 1) * 25)
+		tab:SetPoint("TOPRIGHT", -4, -4 - (i - 1) * 25)
 		tab.sel = tab:CreateTexture(nil, "BACKGROUND", nil, 2)
 		tab.sel:SetAllPoints()
 		tab.sel:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.16)
@@ -495,13 +507,19 @@ local function build()
 		pages[i] = buildPage(win, g)
 	end
 
-	reloadBtn = button(win, "Reload UI", 150, ReloadUI)
+	-- bottom bar: move mode on every page, reload on the right
+	local moveBtn = button(win, A.moving and "Lock frames" or "Move frames", 130, toggleMove)
+	moveBtn:SetPoint("BOTTOMLEFT", 14, 18)
+	moveButtons[#moveButtons + 1] = moveBtn
+	reloadBtn = button(win, "Reload UI", 130, ReloadUI)
 	reloadBtn:SetPoint("BOTTOMRIGHT", -20, 18)
 	local n = win:CreateFontString(nil, "OVERLAY")
 	n:SetFont(A.FONT_BODY, 10, "")
-	n:SetPoint("RIGHT", reloadBtn, "LEFT", -12, 0)
+	n:SetPoint("RIGHT", reloadBtn, "LEFT", -10, 0)
+	n:SetPoint("LEFT", moveBtn, "RIGHT", 10, 0)
+	n:SetJustifyH("RIGHT")
 	n:SetTextColor(0.75, 0.80, 0.72)
-	n:SetText("Turning parts on or off needs a reload")
+	n:SetText("Parts on or off: reload")
 
 	win:SetScript("OnShow", function()
 		for _, c in ipairs(checks) do c.refresh() end
