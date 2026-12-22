@@ -390,7 +390,6 @@ GROUPS = {
 			if g.part then names[g.part] = g.name end
 		end
 		names.meter = names.meter or "Damage meter tab"
-		names.raidframes = names.raidframes or "Raid frames"
 		local list = {}
 		for _, m in ipairs(A.modules) do
 			list[#list + 1] = { key = m.name, label = names[m.name] or (m.name:gsub("^%l", string.upper)) }
@@ -556,9 +555,6 @@ GROUPS = {
 		{ "check", "Blood health bars", function() return A.db.bloodHealth ~= false end,
 			function(v) A.db.bloodHealth = v; markReload() end,
 			"Crimson liquid health fills, with friend/foe shown as a thin colored line on top. Off: health colored by reaction. Takes effect after reloading the UI." },
-		{ "check", "Raid frames in the OxUI look", function() return A.db.modules.raidframes ~= false end,
-			function(v) A.db.modules.raidframes = v; markReload() end,
-			"Blizzard's raid frames keep working as they do (and stay where Edit Mode puts them); they get OxUI's bars, thin frames, fonts and your style's colors. Class colors stay if you use them. Takes effect after reloading the UI." },
 		{ "check", "Party frames", function() return A.db.partyFrames ~= false end,
 			function(v) A.db.partyFrames = v; markReload() end,
 			"Your group in the same look, stacked on the left, with their debuffs and a fade when out of range. Hidden in raids. Off: Blizzard's party frames. Takes effect after reloading the UI." },
@@ -568,12 +564,30 @@ GROUPS = {
 		{ "button", "Move frames", toggleMove, true },
 		{ "button", "Reset positions", resetPositions },
 	} },
+	{ name = "Raid frames", part = "raidframes", label = "Raid frames in the OxUI look", items = {
+		{ "slider", "Name size", 7, 18, 1, function() return A.db.raidName or 10 end,
+			function(v) A.db.raidName = v; A.RaidRefresh() end },
+		{ "choice", "Health bar", function()
+			return { { "auto", "Same as unit frames" }, { "blood", "Blood" }, { "bar", "Smooth" }, { "flat", "Flat" } }
+		end, function() return A.db.raidBar or "auto" end,
+			function(v) A.db.raidBar = v; A.RaidRefresh() end },
+		{ "button", "Preview", function()
+			if A.db.modules.raidframes ~= false then A.PreviewRaid() else A.Print("the raid frames part is off") end
+		end },
+	} },
 	{ name = "Nameplates", part = "nameplates", label = "Nameplates in the OxUI look", items = {
 		{ "button", "Preview", function() A.PreviewNameplates() end },
 		{ "choice", "Friendly units", function()
 			return { { "name", "Name only" }, { "full", "Full plate" }, { "blizzard", "Blizzard's" } }
 		end, function() return A.db.np.friendlyMode or "name" end,
-			function(v) A.db.np.friendlyMode = v; if A.NameplatesReadd then A.NameplatesReadd() end end },
+			function(v)
+				A.db.np.friendlyMode = v
+				if A.NameplatesReadd then A.NameplatesReadd() end
+				if A.NameplatesNPCs then A.NameplatesNPCs() end
+			end },
+		{ "check", "All friendly NPCs (name only)", function() return A.db.np.friendNPCs ~= false end,
+			function(v) A.db.np.friendNPCs = v; if A.NameplatesNPCs then A.NameplatesNPCs() end end,
+			"Off: only the NPC you face gets an OxUI name; the others keep the game's floating text." },
 		{ "slider", "Width", 80, 200, 4, function() return A.db.np.width end,
 			function(v) A.db.np.width = v; npRefresh() end },
 		{ "slider", "Health bar height", 6, 20, 1, function() return A.db.np.height end,
@@ -640,7 +654,10 @@ GROUPS = {
 		{ "button", "Preview", function() if A.PreviewCombatText then A.PreviewCombatText() end end },
 		{ "button", "Move frames", toggleMove, true },
 	} },
-	{ name = "Highlighter", part = "gather", label = "Highlight herbs, ores and quest objects", items = {
+	{ name = "Highlighter", part = "gather", label = "Highlight herbs, ores, chests and quest objects", items = {
+		{ "check", "Chests", function() return A.db.gatherChest ~= false end,
+			function(v) A.db.gatherChest = v; if A.GatherRefresh then A.GatherRefresh() end end,
+			"Chests, footlockers, strongboxes, lockboxes and coffers. One that a quest of yours needs gets the quest icon." },
 		{ "check", "Quest objects", function() return A.db.gatherQuest ~= false end,
 			function(v) A.db.gatherQuest = v; if A.GatherRefresh then A.GatherRefresh() end end,
 			"Things on the ground that an unfinished quest of yours needs." },
@@ -686,6 +703,9 @@ GROUPS = {
 		return items
 	end },
 	{ name = "Minimap", part = "minimap", items = {
+		{ "button", "Preview", function()
+			if A.db.modules.minimap ~= false then A.PreviewMinimap() else A.Print("the minimap part is off") end
+		end },
 		{ "check", "24-hour clock", function() return A.db.clock24 end,
 			function(v) A.db.clock24 = v; if A.RefreshMinimap then A.RefreshMinimap() end end },
 		{ "check", "Coordinates", function() return A.db.coords end,
@@ -695,7 +715,11 @@ GROUPS = {
 		{ "check", "Hide bag buttons", function() return A.db.hideBags end,
 			function(v) A.db.hideBags = v; markReload() end, "Takes effect after reloading the UI." },
 	} },
-	{ name = "XP bar", part = "xpbar", items = {} },
+	{ name = "XP bar", part = "xpbar", items = {
+		{ "button", "Preview", function()
+			if A.db.modules.xpbar ~= false then A.PreviewXPBar() else A.Print("the XP bar part is off") end
+		end },
+	} },
 	{ name = "Level-up banner", part = "levelup", items = {
 		{ "button", "Preview", function() if A.PreviewLevelUp then A.PreviewLevelUp() end end },
 	} },
@@ -725,7 +749,11 @@ GROUPS = {
 		{ "heading", "Group rolls" },
 		{ "check", "Roll cards", function() return A.db.loot.rolls end,
 			function(v) A.db.loot.rolls = v; lootRefresh() end,
-			"Replaces Blizzard's roll windows: Need, Greed and Pass, with everyone's choice and number listed under the item." },
+			"Replaces Blizzard's roll windows: Need, Greed and Pass, with everyone's choice and number." },
+		{ "choice", "Table of rolls", function()
+			return { { "hover", "Tooltip, on hover" }, { "always", "Inside the card" } }
+		end, function() return A.db.loot.rollList or "hover" end,
+			function(v) A.db.loot.rollList = v; lootRefresh() end },
 		{ "slider", "Result stays for", 3, 60, 1, function() return A.db.loot.rollTime end,
 			function(v) A.db.loot.rollTime = v end, function(v) return v .. " s" end },
 		{ "button", "Preview", function() lootTest("rolls") end, nil,
@@ -740,9 +768,21 @@ GROUPS = {
 			function(v) A.db.modules.meter = v; markReload() end, "Takes effect after reloading the UI." },
 		{ "button", "Rebuild chat tabs", function() if A.SetupChatTabs then A.SetupChatTabs() end end },
 	} },
-	{ name = "Buffs", part = "buffs", items = {} },
-	{ name = "Tooltips", part = "tooltip", items = {} },
-	{ name = "Quest tracker", part = "tracker", items = {} },
+	{ name = "Buffs", part = "buffs", items = {
+		{ "button", "Preview", function()
+			if A.db.modules.buffs ~= false then A.PreviewBuffs() else A.Print("the buffs part is off") end
+		end },
+	} },
+	{ name = "Tooltips", part = "tooltip", items = {
+		{ "button", "Preview", function()
+			if A.db.modules.tooltip ~= false then A.PreviewTooltips() else A.Print("the tooltips part is off") end
+		end },
+	} },
+	{ name = "Quest tracker", part = "tracker", items = {
+		{ "button", "Preview", function()
+			if A.db.modules.tracker ~= false then A.PreviewTracker() else A.Print("the quest tracker part is off") end
+		end },
+	} },
 	{ name = "Character", part = "character", label = "Enchant labels on the character sheet", items = {} },
 	{ name = "Weapons & consumables", part = "poisons", label = "Weapon and consumables button", items = {
 		{ "check", "Swap hands", function() return A.db.poisons and A.db.poisons.swap end,

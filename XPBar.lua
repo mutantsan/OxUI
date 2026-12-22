@@ -15,7 +15,7 @@ local RESTED   = { 0.58, 0.74, 0.88, 0.45 }   -- pale steel run ahead of the fil
 
 local REP_H    = 6                          -- rep strip height while leveling: half the trough
 
-local bar, fill, rested, repFill, repLine
+local bar, fill, rested, repFill
 local target, shown = 0, 0
 
 local function fmt(n)
@@ -42,15 +42,15 @@ local function watched()
 end
 
 -- XP fills the whole trough, or leaves the bottom strip to the reputation.
-local function layout(withRep)
-	for _, f in ipairs({ fill, rested }) do
+local function layout(b, withRep)
+	for _, f in ipairs({ b.fill, b.rested }) do
 		f:ClearAllPoints()
 		f:SetPoint("TOPLEFT")
 		f:SetPoint("TOPRIGHT")
-		f:SetPoint("BOTTOM", bar, "BOTTOM", 0, withRep and REP_H or 0)
+		f:SetPoint("BOTTOM", b, "BOTTOM", 0, withRep and REP_H or 0)
 	end
-	repFill:SetShown(withRep)
-	repLine:SetShown(withRep)
+	b.repFill:SetShown(withRep)
+	b.repLine:SetShown(withRep)
 end
 
 local function update()
@@ -67,7 +67,7 @@ local function update()
 		target = cur
 		info = { xp = { level = UnitLevel("player"), cur = cur, max = max, rest = rest } }
 		local rname, standing, rv, rspan, c = watched()
-		layout(rname ~= nil)
+		layout(bar, rname ~= nil)
 		if rname then
 			repFill:SetStatusBarColor(c.r, c.g, c.b)
 			repFill:SetMinMaxValues(0, rspan)
@@ -81,7 +81,7 @@ local function update()
 	mode = "rep"
 	local rname, standing, rv, rspan, c = watched()
 	if not rname then bar:Hide() return end
-	layout(false)
+	layout(bar, false)
 	fill:SetStatusBarColor(c.r, c.g, c.b)
 	fill:SetMinMaxValues(0, rspan)
 	rested:Hide()
@@ -112,33 +112,33 @@ end
 
 function A.PlaceXPBar() if bar then place() end end
 
-local function build()
-	bar = CreateFrame("Frame", "OxUIXPBar", UIParent)
+-- one bar's art; the preview draws its samples with it too
+local function make(name, parent)
+	local bar = CreateFrame("Frame", name, parent)
 	bar:SetHeight(H)
-	bar:SetFrameStrata("LOW")
 
 	local bg = bar:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints()
 	bg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
 
-	rested = CreateFrame("StatusBar", nil, bar)
+	local rested = CreateFrame("StatusBar", nil, bar)
 	rested:SetAllPoints()
 	rested:SetStatusBarTexture(A.BAR)
 	rested:SetStatusBarColor(RESTED[1], RESTED[2], RESTED[3], RESTED[4])
 
-	fill = CreateFrame("StatusBar", nil, bar)
+	local fill = CreateFrame("StatusBar", nil, bar)
 	fill:SetAllPoints()
 	fill:SetStatusBarTexture(A.BAR)
 	fill:SetFrameLevel(rested:GetFrameLevel() + 1)
 
 	-- reputation strip along the bottom, with a dark seam above it
-	repFill = CreateFrame("StatusBar", nil, bar)
+	local repFill = CreateFrame("StatusBar", nil, bar)
 	repFill:SetPoint("BOTTOMLEFT")
 	repFill:SetPoint("BOTTOMRIGHT")
 	repFill:SetHeight(REP_H)
 	repFill:SetStatusBarTexture(A.BAR)
 	repFill:SetFrameLevel(fill:GetFrameLevel())
-	repLine = repFill:CreateTexture(nil, "OVERLAY")
+	local repLine = repFill:CreateTexture(nil, "OVERLAY")
 	repLine:SetHeight(1)
 	repLine:SetPoint("LEFT", repFill, "TOPLEFT")      -- straddles the boundary
 	repLine:SetPoint("RIGHT", repFill, "TOPRIGHT")
@@ -169,7 +169,14 @@ local function build()
 	end
 	edge:SetFrameLevel(ticks:GetFrameLevel() + 2)
 	bar.oxEdge = edge
+	bar.fill, bar.rested, bar.repFill, bar.repLine = fill, rested, repFill, repLine
+	return bar
+end
 
+local function build()
+	bar = make("OxUIXPBar", UIParent)
+	bar:SetFrameStrata("LOW")
+	fill, rested, repFill = bar.fill, bar.rested, bar.repFill
 
 	bar:EnableMouse(true)
 	bar:SetScript("OnEnter", function(self)
@@ -209,12 +216,59 @@ local function build()
 end
 
 -- heights apply at once: the bar, the reputation strip and the iron casing
+local function size(b)
+	b:SetHeight(H)
+	b.repFill:SetHeight(REP_H)
+	if b.oxEdge.SetBarHeight then b.oxEdge.SetBarHeight(H) end
+end
+
+---------------------------------------------------------------------------
+-- Preview: the bar's three states beside the settings window
+---------------------------------------------------------------------------
+local SAMPLES = {   -- xp, rested up to, reputation (parts of the bar), its standing
+	{ "Leveling, with rested experience", xp = 0.42, rest = 0.7 },
+	{ "Leveling, with a watched reputation", xp = 0.42, rest = 0.7, rep = 0.6, standing = 6 },
+	{ "At the highest level: reputation only", rep = 0.6, standing = 6 },
+}
+local preview = A.SidePreview(function(board)
+	board.bars = {}
+	for i, d in ipairs(SAMPLES) do
+		local b = make(nil, board)
+		b:SetWidth(320)
+		for _, f in ipairs({ b.fill, b.rested, b.repFill }) do f:SetMinMaxValues(0, 1) end
+		b.label = b:CreateFontString(nil, "OVERLAY")
+		b.label:SetFont(A.FONT_BODY, A.FS(11), "OUTLINE")
+		b.label:SetPoint("BOTTOM", b, "TOP", 0, 12)
+		b.label:SetText(d[1])
+		b.label:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])
+		board.bars[i] = b
+	end
+end, function(board)
+	local k = UIParent:GetEffectiveScale() / board:GetEffectiveScale()
+	for i, d in ipairs(SAMPLES) do
+		local b = board.bars[i]
+		size(b)
+		b:SetScale(k)
+		b:ClearAllPoints()
+		b:SetPoint("LEFT", board, "LEFT", 30, ((#SAMPLES + 1) / 2 - i) * (H + 56))   -- 30: the casing's tip
+		local c = FACTION_BAR_COLORS and FACTION_BAR_COLORS[d.standing] or { r = 0.4, g = 0.7, b = 0.3 }
+		layout(b, d.xp ~= nil and d.rep ~= nil)
+		b.rested:SetShown(d.rest ~= nil)
+		b.rested:SetValue(d.rest or 0)
+		b.fill:SetValue(d.xp or d.rep)
+		if d.xp then b.fill:SetStatusBarColor(XP_COLOR[1], XP_COLOR[2], XP_COLOR[3])
+		else b.fill:SetStatusBarColor(c.r, c.g, c.b) end
+		b.repFill:SetValue(d.rep or 0)
+		b.repFill:SetStatusBarColor(c.r, c.g, c.b)
+	end
+end)
+A.PreviewXPBar = preview.toggle
+
 local function resize()
-	if not bar then return end
 	H, REP_H = A.Tune("xp.h"), A.Tune("xp.repH")
-	bar:SetHeight(H)
-	repFill:SetHeight(REP_H)
-	if bar.oxEdge and bar.oxEdge.SetBarHeight then bar.oxEdge.SetBarHeight(H) end
+	preview.refresh()
+	if not bar then return end
+	size(bar)
 	update()
 	place()
 end

@@ -8,7 +8,8 @@
 --   * cast bar with icon and spell name (grey when it can't be interrupted)
 --   * your own debuffs on it, with their timers
 --   * raid marker; plates other than your target fade a little
--- Friendly plates stay Blizzard's. With Plater loaded this part stays out of the way.
+-- Friendly units get just their name (and an NPC's title), or a full plate, or
+-- Blizzard's own, as set. With Plater loaded this part stays out of the way.
 
 local _, A = ...
 
@@ -89,6 +90,13 @@ local function build(plate)
 	f.name:SetPoint("BOTTOMRIGHT", hp, "TOPRIGHT", -24, 3)
 	f.name:SetJustifyH("LEFT")
 	f.name:SetWordWrap(false)
+
+	-- "Paladin Trainer" under a friendly NPC's name (name-only plates)
+	f.title = f:CreateFontString(nil, "OVERLAY")
+	f.title:SetFont(A.FONT_BODY, A.FS(10), "OUTLINE")
+	f.title:SetPoint("TOP", f.name, "BOTTOM", 0, -1)
+	f.title:SetWordWrap(false)
+	f.title:Hide()
 
 	f.level = f:CreateFontString(nil, "OVERLAY")
 	f.level:SetFont(A.FONT_BODY, A.FS(10), "OUTLINE")
@@ -287,7 +295,43 @@ local function lend(f, on)
 	return true
 end
 
+-- Questie's quest icon (loot bag, sword...) hangs on the plate, placed for
+-- Blizzard's layout. Ours: left of the health bar and level with it, or left of
+-- the name on name-only plates; further out when a raid marker is there. The
+-- X and Y offsets in Questie's settings still count, from its defaults on.
+-- Same point name as Questie uses ("LEFT"), so each replaces the other's.
+local QX, QY = -17, -7   -- Questie's defaults
+local function placeQuestIcon(plate)
+	local f = plate.ox
+	if not (Questie and plate.oxActive and f) then return end
+	local db = Questie.db and Questie.db.profile or {}
+	for _, q in ipairs({ plate:GetChildren() }) do
+		if q.lastIcon and q.Icon and q:IsShown() then
+			if not q.oxPlaced then
+				q.oxPlaced = true
+				hooksecurefunc(q, "SetPoint", function(self)
+					local p = self:GetParent()
+					if not self.oxPlacing and p and p.ox then pcall(placeQuestIcon, p) end
+				end)
+			end
+			local x = (db.nameplateX or QX) - QX - q:GetWidth() - 4
+			local y = (db.nameplateY or QY) - QY
+			if f.raid:IsShown() then x = x - 22 end
+			q.oxPlacing = true
+			if f.nameOnly then
+				local ok, half = pcall(function() return math.min(f.name:GetStringWidth(), f.name:GetWidth()) / 2 end)
+				q:SetPoint("LEFT", f.name, "CENTER", x - (ok and half or S().width / 2), y)
+			else
+				q:SetPoint("LEFT", f.hp, "LEFT", x, y)
+			end
+			q.oxPlacing = nil
+		end
+	end
+end
+
 local function updateRaid(f)
+	-- once this and Questie's own work are done
+	if Questie then C_Timer.After(0, function() pcall(placeQuestIcon, f:GetParent()) end) end
 	local ok, i = pcall(GetRaidTargetIndex, f.unit)
 	if ok and readable(i) then
 		lend(f, false)
@@ -422,6 +466,7 @@ local function layout(f)
 	local s = S()
 	f:SetSize(s.width, s.height)
 	f.name:SetFont(A.FONT_BODY, A.FS(f.nameOnly and (s.friendNameSize or 12) or s.nameSize), "OUTLINE")
+	f.title:SetFont(A.FONT_BODY, A.FS(math.max(7, (s.friendNameSize or 12) - 2)), "OUTLINE")
 	f.level:SetFont(A.FONT_BODY, A.FS(s.nameSize), "OUTLINE")
 	f.pct:SetFont(A.FONT_BODY, A.FS(math.max(7, s.height - 2)), "OUTLINE")
 	local up = s.nameSize + 7
@@ -461,10 +506,39 @@ local function nameMode(f, on)
 		f.name:SetWidth(S().width + 60)
 		f.name:SetJustifyH("CENTER")
 	else
-		f.hp:Show(); f.level:Show()
+		f.hp:Show(); f.level:Show(); f.title:Hide()
 		f.name:SetPoint("BOTTOMLEFT", f.hp, "TOPLEFT", 0, 3)
 		f.name:SetPoint("BOTTOMRIGHT", f.hp, "TOPRIGHT", -24, 3)
 		f.name:SetJustifyH("LEFT")
+	end
+end
+
+-- An NPC's title ("Paladin Trainer"): only its tooltip has it, on the line
+-- between the name and the level. Your standing with its faction ("Honored")
+-- can sit there too, and is no title.
+local LEVEL_WORD = (TOOLTIP_UNIT_LEVEL or "Level %s"):gsub("%%.*", ""):gsub("%s+$", "")
+local STANDING = {}
+for i = 1, 8 do
+	for _, suffix in ipairs({ "", "_FEMALE" }) do
+		local label = _G["FACTION_STANDING_LABEL" .. i .. suffix]
+		if label then STANDING[label] = true end
+	end
+end
+local function npcTitle(u)
+	if not (C_TooltipInfo and C_TooltipInfo.GetUnit) then return end
+	if flag(UnitIsPlayer, u) ~= false then return end
+	local data = flag(C_TooltipInfo.GetUnit, u)
+	local lines = data and data.lines
+	if not readable(lines) or LEVEL_WORD == "" then return end
+	local function text(i)
+		local t = lines[i] and lines[i].leftText
+		return readable(t) and type(t) == "string" and t or ""
+	end
+	local title
+	for i = 2, #lines do
+		local t = text(i)
+		if t:find(LEVEL_WORD, 1, true) then return title end
+		if not title and t ~= "" and not STANDING[t] then title = t end
 	end
 end
 
@@ -480,6 +554,11 @@ local function updateFriendName(f)
 		end
 	end
 	f.name:SetTextColor(c[1], c[2], c[3])
+	local ok, title = pcall(npcTitle, u)
+	title = ok and title or nil
+	f.title:SetText(title and "<" .. title .. ">" or "")
+	f.title:SetTextColor(c[1], c[2], c[3])
+	f.title:SetShown(title ~= nil)
 end
 
 local function updateAll(f)
@@ -689,6 +768,38 @@ function A.NameplatesReadd()
 		if u then removed(u); added(u) end
 	end
 end
+
+---------------------------------------------------------------------------
+-- Friendly NPCs have no plate by default, only the game's big floating name;
+-- the highlighter's soft interact gives one to whichever NPC you face, so that
+-- one alone would change looks. In "name only" mode every friendly NPC gets a
+-- plate. The game's own value is kept (A.db.npNPCSaved) and put back when this
+-- is off. The setting can't change in combat: it waits.
+---------------------------------------------------------------------------
+local NPC_CVAR = "nameplateShowFriendlyNPCs"
+local cvarWait = CreateFrame("Frame")
+function A.NameplatesNPCs()
+	if not (A.db and C_CVar and C_CVar.GetCVar and C_CVar.SetCVar) then return end
+	if InCombatLockdown() then cvarWait:RegisterEvent("PLAYER_REGEN_ENABLED") return end
+	local s = S()
+	local mode = s.friendlyMode or (s.friendly == false and "blizzard") or "name"
+	local want = A.db.modules.nameplates ~= false and not A.nameplatesOff
+		and mode == "name" and s.friendNPCs ~= false
+	if want then
+		local ok, cur = pcall(C_CVar.GetCVar, NPC_CVAR)
+		if not ok or not readable(cur) then return end
+		if A.db.npNPCSaved == nil then A.db.npNPCSaved = cur end
+		if cur ~= "1" then pcall(C_CVar.SetCVar, NPC_CVAR, "1") end
+	elseif A.db.npNPCSaved ~= nil then
+		pcall(C_CVar.SetCVar, NPC_CVAR, A.db.npNPCSaved)
+		A.db.npNPCSaved = nil
+	end
+end
+cvarWait:RegisterEvent("PLAYER_LOGIN")
+cvarWait:SetScript("OnEvent", function(self, e)
+	self:UnregisterEvent(e)
+	C_Timer.After(0, A.NameplatesNPCs)   -- once every part has started
+end)
 
 ---------------------------------------------------------------------------
 A.Tunable("Nameplates", "np.castH", "Cast bar height", 8, 4, 16, 1, { fmt = A.PX, live = function(v)

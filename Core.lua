@@ -269,9 +269,13 @@ local defaults = {
 	loot = { window = true, cursor = true, quietAuto = true,             -- loot window
 	         feed = true, feedTime = 8, feedMoney = true, feedQuality = 0, -- loot feed (feedQuality: lowest shown)
 	         feedPrice = "auction",   -- or "vendor", "none"
-	         rolls = true, rollTime = 10 },                                -- roll cards (rollTime: result stays, s)
+	         rolls = true, rollTime = 10,                                  -- roll cards (rollTime: result stays, s)
+	         rollList = "hover" },    -- who rolled what: on "hover", or "always"
 	ct = {},            -- combat text (CombatText.lua fills its defaults)
+	raidName = 10,      -- raid frames: name size
+	raidBar = "auto",   -- and health bar: "auto" (as the unit frames), "blood", "bar", "flat"
 	gatherQuest = true, -- highlight quest objects too
+	gatherChest = true, -- and chests
 	gatherSize = 100,   -- herb and ore highlight icon size, percent
 	gatherRange = 15,   -- herb and ore highlight reach, yards   -- nameplates
 	dayNightPaths = {}, -- the day/night disc, wherever this client keeps it
@@ -1585,7 +1589,7 @@ end
 -- small format (never runs the text), so a pasted string can't run code.
 ---------------------------------------------------------------------------
 local applyTable
-local NOT_EXPORTED = { errors = true, reports = true, layoutBackup = true, gatherSaved = true, schema = true,
+local NOT_EXPORTED = { errors = true, reports = true, layoutBackup = true, gatherSaved = true, npNPCSaved = true, schema = true,
 	whisperModeSet = true, hidden = true, hiddenMiss = true, dayNightPaths = true, profiles = true, activeProfile = true }
 local function ser(v, out)
 	local t = type(v)

@@ -1227,18 +1227,36 @@ local function partyDebuffs(f)
 	f:HookScript("OnShow", update)
 end
 
--- Role (tank / healer / damage), when the group has them set: a small badge on
--- the portrait's bottom-left.
-local ROLE_ATLAS = { TANK = "roleicon-tiny-tank", HEALER = "roleicon-tiny-healer", DAMAGER = "roleicon-tiny-dps" }
+-- Role (tank / healer / damage), when the group has them set: the bare icon inside
+-- the portrait's bottom-left corner, above the frame's border.
+local ROLE_SZ = 18
+local ROLE_ATLAS = {   -- the large icon, else the tiny one
+	TANK    = { "groupfinder-icon-role-large-tank", "roleicon-tiny-tank" },
+	HEALER  = { "groupfinder-icon-role-large-heal", "roleicon-tiny-healer" },
+	DAMAGER = { "groupfinder-icon-role-large-dps", "roleicon-tiny-dps" },
+}
+local function roleAtlas(role)
+	local info = C_Texture and C_Texture.GetAtlasInfo
+	for _, atlas in ipairs(role and ROLE_ATLAS[role] or {}) do
+		if not info or info(atlas) then return atlas end
+	end
+end
 local function partyRole(f)
-	local r = f:CreateTexture(nil, "OVERLAY")
-	r:SetSize(14, 14)
-	r:SetPoint("CENTER", f.portrait, "BOTTOMLEFT", 3, 3)
-	r:Hide()
+	local b = CreateFrame("Frame", nil, f)
+	b:SetSize(ROLE_SZ, ROLE_SZ)
+	b:SetPoint("BOTTOMLEFT", f.portrait, "BOTTOMLEFT", 0, 0)
+	b:SetFrameLevel(f:GetFrameLevel() + 10)
+	b:EnableMouse(false)
+	b.icon = b:CreateTexture(nil, "ARTWORK")
+	b.icon:SetAllPoints()
+	b:Hide()
+	f.role = b
+	function f.showRole(role)
+		local atlas = roleAtlas(role)
+		b:SetShown(atlas ~= nil and pcall(b.icon.SetAtlas, b.icon, atlas))
+	end
 	function f.updateRole()
-		local role = UnitGroupRolesAssigned and flag(UnitGroupRolesAssigned, f.unit)
-		local atlas = role and ROLE_ATLAS[role]
-		if atlas and pcall(r.SetAtlas, r, atlas) then r:Show() else r:Hide() end
+		f.showRole(UnitGroupRolesAssigned and flag(UnitGroupRolesAssigned, f.unit))
 	end
 end
 
@@ -1499,10 +1517,10 @@ local SAMPLES = {
 	           auras = { "Ability_Rogue_Rupture", "Ability_Gouge", "Ability_Warrior_Sunder", "Spell_Fire_Immolation" } },
 	tot    = { name = "Borin", level = "12", hp = 0.85, max = 900, react = "friendly", pow = 0.3, powMax = 100, power = "RAGE" },
 	pet    = { name = "Wolf", level = "12", hp = 1, max = 640, react = "friendly", pow = 0.8, powMax = 100, power = "FOCUS" },
-	{ name = "Borin Stonehelm", class = "WARRIOR", level = "17", hp = 0.45, max = 1650, react = "friendly", pow = 0.6, powMax = 100, power = "RAGE", lead = true },
-	{ name = "Elunara Moonwhisper", class = "PRIEST", level = "18", hp = 0.92, max = 1100, react = "friendly", pow = 0.7, powMax = 1500, power = "MANA" },
-	{ name = "Zulmara Vex", class = "MAGE", level = "16", hp = 1, max = 940, react = "friendly", pow = 0.35, powMax = 1400, power = "MANA" },
-	{ name = "Wren Holloway", class = "ROGUE", level = "17", hp = 0.7, max = 1200, react = "friendly", pow = 0.9, powMax = 100, power = "ENERGY" },
+	{ name = "Borin Stonehelm", class = "WARRIOR", level = "17", hp = 0.45, max = 1650, react = "friendly", pow = 0.6, powMax = 100, power = "RAGE", lead = true, role = "TANK" },
+	{ name = "Elunara Moonwhisper", class = "PRIEST", level = "18", hp = 0.92, max = 1100, react = "friendly", pow = 0.7, powMax = 1500, power = "MANA", role = "HEALER" },
+	{ name = "Zulmara Vex", class = "MAGE", level = "16", hp = 1, max = 940, react = "friendly", pow = 0.35, powMax = 1400, power = "MANA", role = "DAMAGER" },
+	{ name = "Wren Holloway", class = "ROGUE", level = "17", hp = 0.7, max = 1200, react = "friendly", pow = 0.9, powMax = 100, power = "ENERGY", role = "DAMAGER" },
 }
 local previewing   -- { timer, ... } while the samples show
 
@@ -1545,6 +1563,7 @@ local function paintSample(f, d)
 		percentText(f.pow.right, nil, pow, d.powMax, true)
 	end
 	if f.lead then f.lead:SetShown(d.lead == true) end
+	if f.showRole then f.showRole(d.role) end
 	if d.auras and f.auraButtons then
 		for i, btn in ipairs(f.auraButtons) do
 			local icon = i <= MAX_AURAS and d.auras[i]
@@ -1691,6 +1710,10 @@ A.Tunable(P, "uf.gem",      "Combo point gem size", 16, 10, 28, 1, { fmt = A.PX,
 A.Tunable(P, "uf.gemStep",  "Combo point spacing", 26, 16, 44, 1, { fmt = A.PX, live = liveGems })
 A.Tunable(P, "uf.partyW",   "Party frame width", 180, 120, 300, 2, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
 A.Tunable(P, "uf.partyGap", "Party frame spacing", 14, 4, 40, 1, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.roleSz",   "Party role icon size", 18, 12, 32, 1, { fmt = A.PX, live = function(v)
+	ROLE_SZ = v
+	for _, f in ipairs(frames.party and frames.party.members or {}) do f.role:SetSize(v, v) end
+end })
 A.Tunable(P, "uf.debuffSz", "Party debuff size", 22, 12, 36, 1, { fmt = A.PX, live = function(v)
 	DEBUFF_SZ = v
 	for _, row in ipairs(partyRows) do layoutDebuffs(row) end
@@ -1700,6 +1723,7 @@ A.Module("unitframes", function()
 	local T = A.Tune
 	AURA_SZ, MAX_AURAS = T("uf.auraSz"), T("uf.auraMax")
 	GEM, STEP = T("uf.gem"), T("uf.gemStep")
+	ROLE_SZ = T("uf.roleSz")
 	PARTY.width, PARTY_GAP, DEBUFF_SZ = T("uf.partyW"), T("uf.partyGap"), T("uf.debuffSz")
 	if InCombatLockdown() then
 		local w = CreateFrame("Frame")

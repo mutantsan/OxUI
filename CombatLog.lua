@@ -265,6 +265,7 @@ ev:SetScript("OnEvent", function(_, event, text, r, g, b, order)
 		lines[#lines + 1] = line
 		sawLine = true
 		if kind == "kill" and L.onKill then pcall(L.onKill, line) end
+		if L.onMiss and (kind == "meleeMiss" or kind == "rangedMiss" or kind == "directMiss") then pcall(L.onMiss, line) end
 	elseif event == "PLAYER_ENTERING_WORLD" then
 		wipe(lines)
 	elseif event == "PLAYER_LOGOUT" then

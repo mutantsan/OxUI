@@ -25,6 +25,7 @@ local function showExact(btn, timeLeft)
 end
 
 local function kindOf(btn)
+	if btn.oxKind then return btn.oxKind end   -- a preview sample
 	local f = btn
 	while f do
 		if f == DebuffFrame then return "debuff" end
@@ -98,8 +99,69 @@ local function skinContainer(frame)
 	end
 end
 
+---------------------------------------------------------------------------
+-- Preview: made-up buffs, a weapon enchant and debuffs beside the settings
+-- window, counting down, dressed by the same skin() as the real ones.
+---------------------------------------------------------------------------
+local SIZE, STEP, ROW = 30, 40, 74
+-- icon, seconds left, stacks
+local SAMPLES = {
+	{ "Buffs", "buff", { "Spell_Holy_WordFortitude", 6900 }, { "Spell_Nature_Regeneration", 1500 },
+	  { "Spell_Holy_SealOfWisdom", 582 }, { "Spell_Nature_LightningShield", 45, 3 } },
+	{ "Weapon enchants", "enchant", { "Ability_Poisons", 1680, 60 } },
+	{ "Debuffs", "debuff", { "Spell_Shadow_CurseOfTounges", 95 }, { "Ability_Warrior_Sunder", 24, 5 },
+	  { "Spell_Nature_CorrosiveBreath", 9 } },
+}
+local preview = A.SidePreview(function(board)
+	board.buttons = {}
+	local all = CreateFrame("Frame", nil, board)
+	all:SetSize(4 * STEP, #SAMPLES * ROW)
+	board.all = all
+	for row, d in ipairs(SAMPLES) do
+		local top = -(row - 1) * ROW
+		local label = all:CreateFontString(nil, "OVERLAY")
+		label:SetFont(A.FONT_BODY, A.FS(11), "OUTLINE")
+		label:SetPoint("TOPLEFT", 0, top)
+		label:SetText(d[1])
+		label:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])
+		for i = 3, #d do
+			local s = d[i]
+			local b = CreateFrame("Frame", nil, all)
+			b:SetSize(SIZE, SIZE)
+			b:SetPoint("TOPLEFT", (i - 3) * STEP + 2, top - 18)
+			b.Icon = b:CreateTexture(nil, "ARTWORK")
+			b.Icon:SetAllPoints()
+			b.Icon:SetTexture("Interface\\Icons\\" .. s[1])
+			b.Duration = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+			b.Count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+			b.Count:SetText(s[3] or "")
+			b.oxKind, b.left = d[2], s[2]
+			board.buttons[#board.buttons + 1] = b
+		end
+	end
+	local acc = 0
+	all:SetScript("OnUpdate", function(_, el)
+		acc = acc + el
+		if acc < 0.2 then return end
+		acc = 0
+		for _, b in ipairs(board.buttons) do showExact(b, math.max(0.1, b.ends - GetTime())) end
+	end)
+end, function(board)
+	local real = BuffFrame and BuffFrame.AuraContainer or BuffFrame or UIParent
+	board.all:SetScale(real:GetEffectiveScale() / board:GetEffectiveScale())
+	board.all:ClearAllPoints()
+	board.all:SetPoint("LEFT", board, "LEFT")
+	for _, b in ipairs(board.buttons) do
+		b.ends = GetTime() + b.left
+		skin(b)
+		showExact(b, b.left)
+	end
+end)
+A.PreviewBuffs = preview.toggle
+
 local buffsOn
 local function liveFonts()
+	preview.refresh()
 	if not buffsOn then return end
 	skinContainer(BuffFrame)
 	skinContainer(DebuffFrame)

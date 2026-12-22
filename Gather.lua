@@ -1,7 +1,7 @@
--- OxUI Gather: a highlight on the herb, ore node or quest object in front of
--- you (quest objects only while an unfinished objective needs them). Blizzard's
+-- OxUI Gather: a highlight on the herb, ore node, chest or quest object in
+-- front of you (quest objects only while an unfinished objective needs them). Blizzard's
 -- soft interact picks the gatherable object you face and gives it a nameplate
--- ("softinteract"); on a herb or ore node OxUI hangs a framed icon: the
+-- ("softinteract"); on those OxUI hangs a framed icon: the
 -- profession's, or one of your choice for quests. Addons can't draw
 -- on world objects otherwise, so only that one node lights up, within the
 -- soft-interact reach (the client caps it at 15 yards).
@@ -29,9 +29,20 @@ local function nodeKind(name)
 	if name:find(" Vein$") or name:find(" Deposit$") then return "ore" end
 end
 
+-- treasure: Battered Chest, Waterlogged Footlocker, Buccaneer's Strongbox...
+local CHESTS = { "Chest", "Footlocker", "Strongbox", "Lockbox", "Coffer" }
+local function isChestName(name)
+	if type(name) ~= "string" or secret(name) then return false end
+	for _, word in ipairs(CHESTS) do
+		if name == word or name:find(" " .. word .. "$") then return true end
+	end
+	return false
+end
+
 local KIND = {
 	herb = { icon = "Interface\\Icons\\Trade_Herbalism" },
 	ore  = { icon = "Interface\\Icons\\Trade_Mining" },
+	chest = { icon = "Interface\\Icons\\INV_Box_02" },
 }
 
 -- what marks a quest object, to choose from in the settings
@@ -109,12 +120,18 @@ local function questKind(unit, name)
 	end
 end
 
+local function chestKind(unit, name)
+	if A.db.gatherChest == false or not isChestName(name) then return end
+	if isObject(unit, flag(UnitGUID, unit)) then return "chest" end   -- not a mimic
+end
+
 -- /ox gather: what is known about the object in front of you
 function A.GatherDebug()
 	local unit = "softinteract"
 	local name, guid = flag(UnitName, unit), flag(UnitGUID, unit)
 	if not name then A.Print("nothing in front of you to interact with") return end
-	A.Print(name .. "  " .. tostring(guid) .. "  object: " .. tostring(isObject(unit, guid)) .. "  node: " .. (nodeKind(name) or "no"))
+	A.Print(name .. "  " .. tostring(guid) .. "  object: " .. tostring(isObject(unit, guid)) .. "  node: " .. (nodeKind(name) or "no")
+		.. "  chest: " .. (isChestName(name) and "yes" or "no"))
 	for _, a in ipairs(ASK) do
 		local ok, yes = pcall(a[2], unit, name, guid)
 		print("  quest by " .. a[1] .. ": " .. (ok and (yes and "yes" or "no") or ("error, " .. tostring(yes))))
@@ -147,7 +164,7 @@ local function glowFor(plate)
 end
 
 -- Blizzard's own soft-target icon (the bare pickaxe / herb above the node):
--- ours replaces it on herbs and ores; other objects keep theirs. It lives on
+-- ours replaces it on what we mark; other objects keep theirs. It lives on
 -- the plate's unit frame; if this client draws it elsewhere, the icon CVar
 -- for game objects is switched off instead.
 -- Every game setting changed here is saved first (A.db.gatherSaved) and put
@@ -200,7 +217,7 @@ local function markNode(unit)
 	local plate = C_NamePlate.GetNamePlateForUnit(unit)
 	if not plate or (plate.IsForbidden and plate:IsForbidden()) then return end
 	local ok, name = pcall(UnitName, unit)
-	local kind = ok and (nodeKind(name) or questKind(unit, name))
+	local kind = ok and (nodeKind(name) or questKind(unit, name) or chestKind(unit, name))
 	if not kind then
 		if plate.oxGlow then plate.oxGlow:Hide() end
 		blizzIcon(plate, true)
@@ -211,8 +228,8 @@ local function markNode(unit)
 	paint(plate, kind)
 end
 
--- The three marks beside the settings window, at the size they have in the world.
-local SAMPLES = { { "herb", "Peacebloom" }, { "ore", "Copper Vein" }, { "quest", "Quest object" } }
+-- One mark of each kind beside the settings window, at the size they have in the world.
+local SAMPLES = { { "herb", "Peacebloom" }, { "ore", "Copper Vein" }, { "chest", "Battered Chest" }, { "quest", "Quest object" } }
 local preview = A.SidePreview(function(f)
 	f.plates = {}
 	for i, sample in ipairs(SAMPLES) do
@@ -231,7 +248,7 @@ end, function(f)
 		local p = f.plates[i]
 		p:SetScale(A.PlateScaleIn(f))
 		p:ClearAllPoints()
-		p:SetPoint("LEFT", f, "LEFT", 0, (2 - i) * step)
+		p:SetPoint("LEFT", f, "LEFT", 0, ((#SAMPLES + 1) / 2 - i) * step)
 		paint(p, sample[1])
 	end
 end)

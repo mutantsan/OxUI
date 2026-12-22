@@ -16,14 +16,42 @@ local function trackFont(fs, font, key)
 	fs:SetFont(font, A.FS(A.Tune(key)), "")
 	fonted[fs] = { font, key }
 end
+local preview
+
+-- Objective lines keep the game's typeface, in our size. Its shared font object
+-- is resized first, so Blizzard measures the lines right when it lays them out;
+-- lines that don't follow that object are set one by one.
+local lineTexts = setmetatable({}, { __mode = "k" })
+local function sizeFont(f, size)
+	local file, cur, flags = f:GetFont()
+	if file and math.abs((cur or 0) - size) > 0.1 then f:SetFont(file, size, flags or "") end
+end
+local function sizeLines()
+	local size = A.FS(A.Tune("tr.objFont"))
+	if A.db.modules.tracker ~= false then
+		if ObjectiveTrackerLineFont then sizeFont(ObjectiveTrackerLineFont, size) end
+		-- quest titles: our wider font wraps sooner, so measure them in it too
+		local head = ObjectiveTrackerHeaderFont
+		if head then
+			local want = A.FS(A.Tune("tr.titleFont"))
+			local file, cur = head:GetFont()
+			if file ~= A.FONT_BODY or math.abs((cur or 0) - want) > 0.1 then head:SetFont(A.FONT_BODY, want, "") end
+		end
+	end
+	for fs in pairs(lineTexts) do sizeFont(fs, size) end
+end
+
 local function refreshFonts()
+	sizeLines()
 	for fs, f in pairs(fonted) do fs:SetFont(f[1], A.FS(A.Tune(f[2])), "") end
+	preview.refresh()   -- other heights, laid out anew
 end
 
 -- Quest icons sit left of Blizzard's header edge; headers and backing reach
 -- out this far so the column lines up.
 local INDENT = 16
-local DIAMOND = A.MEDIA .. "diamond"
+local DIAMOND = A.MEDIA .. "diamond"   -- 16px art, for the small dots
+local GEM = A.MEDIA .. "gem"           -- 64px, for the level gem
 
 local SECTIONS = {
 	"ScenarioObjectiveTracker", "UIWidgetObjectiveTracker", "CampaignQuestObjectiveTracker",
@@ -96,7 +124,8 @@ function A.TrackerCollapsed()
 	return (t.isCollapsed or t.collapsed) and true or false
 end
 
-local function styleTitle(h)
+-- sample: the preview's header, which never folds
+local function styleTitle(h, sample)
 	local strip = h:CreateTexture(nil, "BACKGROUND", nil, -7)
 	strip:SetPoint("TOPLEFT", -INDENT, -1)
 	strip:SetPoint("BOTTOMRIGHT", 2, 1)
@@ -117,6 +146,7 @@ local function styleTitle(h)
 		A.Ink(text)
 		keepColor(text, A.C.ink)
 	end
+	if sample then return end
 	tintButton(h.MinimizeButton, { 0.42, 0.28, 0.14 })
 
 	-- folded: the strip fades back until the mouse comes near it
@@ -245,11 +275,11 @@ local function styleBlock(block)
 	badge:SetPoint("CENTER", fs, "LEFT", -17, 0)
 	local bd = badge:CreateTexture(nil, "BACKGROUND")
 	bd:SetAllPoints()
-	bd:SetTexture(DIAMOND)
+	bd:SetTexture(GEM)
 	local bf = badge:CreateTexture(nil, "BORDER")
 	bf:SetPoint("CENTER")
 	bf:SetSize(bs * 22 / 28, bs * 22 / 28)
-	bf:SetTexture(DIAMOND)
+	bf:SetTexture(GEM)
 	bf:SetVertexColor(0.10, 0.075, 0.055, 1)
 	local num = badge:CreateFontString(nil, "OVERLAY")
 	num:SetFont(A.FONT_BODY, A.FS(9), "")
@@ -319,6 +349,7 @@ local function styleLine(line)
 	local fs = line.Text
 	if not fs or line.ox then return end
 	line.ox = true
+	lineTexts[fs] = true
 
 	fs:SetShadowColor(0, 0, 0, 1)
 	fs:SetShadowOffset(1, -1)
@@ -389,10 +420,40 @@ local function sectionFolded(m)
 	return cf ~= nil and not cf:IsVisible()
 end
 
+-- A quest laid out before our fonts were on it can be a line too short, and the
+-- next one runs into it. Lines and quests hang below each other, so making the
+-- short one taller moves the rest down. Heights only: nothing of Blizzard's is
+-- called or written, and the next layout sets its own again.
+local function taller(f, h)
+	if h <= f:GetHeight() + 1 or (InCombatLockdown() and f:IsProtected()) then return 0 end
+	local more = h - f:GetHeight()
+	f:SetHeight(h)
+	return more
+end
+local function fitBlocks(m, blocks)
+	local more = 0
+	for _, b in ipairs(blocks) do
+		local low = b.HeaderText:GetBottom()
+		for _, line in ipairs({ b:GetChildren() }) do
+			if line.Text and (line.Dash or line.Icon) and line:IsVisible() then
+				taller(line, line.Text:GetStringHeight())
+				local lb = line:GetBottom()
+				if lb and (not low or lb < low) then low = lb end
+			end
+		end
+		local top = b:GetTop()
+		if top and low then more = more + taller(b, top - low) end
+	end
+	-- the section grows along, for the one below it
+	if more > 0 then taller(m, m:GetHeight() + more) end
+end
+
 local function styleModule(m)
 	local blocks = {}
 	walkBlocks(m, blocks)
 	walkBlocks(m.ContentsFrame, blocks)
+	sizeLines()
+	pcall(fitBlocks, m, blocks)
 	-- no rule above the first quest: the header's rule is there
 	local top, first = -math.huge, nil
 	for _, b in ipairs(blocks) do
@@ -619,15 +680,124 @@ local function restoreFold()
 	applyBackdrop()
 end
 
+---------------------------------------------------------------------------
+-- Preview: a made-up quest list beside the settings window. Frames shaped like
+-- Blizzard's (Header, HeaderText, Text, Dash), styled by the functions above.
+---------------------------------------------------------------------------
+local PREVIEW_W = 235
+-- level: compared to yours, for the difficulty colors
+local SAMPLES = {
+	{ "Deaths in the Family", 0, { "3/8 Rot Hide Graverobber slain", "8/8 Embalming Ichor" } },
+	{ "The Weaver", 3, { "0/1 Head of Archmage Ataeric" } },
+	{ "Wild Hearts", -4, { "Bring the hearts to Apothecary Renferrel" } },
+}
+local function sampleText(parent, width)
+	local fs = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+	fs:SetJustifyH("LEFT")
+	if width then fs:SetWidth(width) end
+	return fs
+end
+
+preview = A.SidePreview(function(board)
+	local all = CreateFrame("Frame", nil, board)
+	all:SetWidth(PREVIEW_W)
+	board.all = all
+
+	local title = CreateFrame("Frame", nil, all)
+	title:SetSize(PREVIEW_W, 26)
+	title:SetPoint("TOPLEFT")
+	title.Text = sampleText(title)
+	title.Text:SetText(TRACKER_ALL_OBJECTIVES or "All Objectives")
+	styleTitle(title, true)
+
+	local m = CreateFrame("Frame", nil, all)
+	m:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
+	m:SetWidth(PREVIEW_W)
+	m.Header = CreateFrame("Frame", nil, m)
+	m.Header:SetSize(PREVIEW_W, 26)
+	m.Header:SetPoint("TOPLEFT")
+	m.Header.Text = sampleText(m.Header)
+	m.Header.Text:SetPoint("LEFT", 4, 0)
+	m.Header.Text:SetText(TRACKER_HEADER_QUESTS or "Quests")
+	styleHeader(m.Header, false)
+	backSection(m)
+	all.section = m
+
+	all.blocks = {}
+	for i, q in ipairs(SAMPLES) do
+		local b = CreateFrame("Frame", nil, m)
+		b:SetWidth(PREVIEW_W - 20)
+		b.HeaderText = sampleText(b, PREVIEW_W - 30)
+		b.HeaderText:SetPoint("TOPLEFT")
+		styleBlock(b)
+		b.oxRule:SetShown(i > 1)
+		b.lines = {}
+		for j, s in ipairs(q[3]) do
+			local l = CreateFrame("Frame", nil, b)
+			l:SetWidth(PREVIEW_W - 20)
+			l.Dash = sampleText(l)
+			l.Dash:SetPoint("TOPLEFT", 0, 0)
+			l.Dash:SetText("- ")
+			l.Text = sampleText(l, PREVIEW_W - 40)
+			l.Text:SetPoint("TOPLEFT", 10, 0)
+			if ObjectiveTrackerLineFont then l.Text:SetFontObject(ObjectiveTrackerLineFont) end
+			l.Text:SetText(s)
+			styleLine(l)
+			-- Blizzard's greys: to do, done
+			local have, need = s:match("^(%d+)/(%d+)")
+			local grey = have and have == need and 0.6 or 0.8
+			l.Text:SetTextColor(grey, grey, grey)
+			b.lines[j] = l
+		end
+		all.blocks[i] = b
+	end
+end, function(board)
+	sizeLines()
+	local all = board.all
+	local real = ObjectiveTrackerFrame or UIParent
+	all:SetScale(real:GetEffectiveScale() / board:GetEffectiveScale())
+	local mine = UnitLevel("player")
+	local y = 36   -- below the section header
+	for i, b in ipairs(all.blocks) do
+		local q = SAMPLES[i]
+		b.HeaderText:SetText("[" .. math.max(1, mine + q[2]) .. "] " .. q[1])
+		local h = b.HeaderText:GetStringHeight() + 4
+		for _, l in ipairs(b.lines) do
+			local lh = l.Text:GetStringHeight()
+			l:SetHeight(lh)
+			l:ClearAllPoints()
+			l:SetPoint("TOPLEFT", 0, -h)
+			h = h + lh + 4
+		end
+		b:SetHeight(h)
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", all.section, "TOPLEFT", 20, -y)
+		y = y + h + 10
+	end
+	all.section:SetHeight(y - 10)
+	all:SetHeight(26 + 6 + y - 10)
+	all:ClearAllPoints()
+	all:SetPoint("LEFT", board, "LEFT", INDENT + 8, 0)
+end)
+A.PreviewTracker = preview.toggle
+
+-- quests may need more room at the new size
+local function refreshText()
+	refreshFonts()
+	if A.db.modules.tracker ~= false then queue() end
+end
+
 local P = "Quest tracker"
 A.Tunable(P, "tr.headFont",    "Header text size", 13, 9, 20, 1, { live = refreshFonts })
 A.Tunable(P, "tr.sectionFont", "Section text size", 12, 8, 18, 1, { live = refreshFonts })
-A.Tunable(P, "tr.titleFont",   "Quest title text size", 12, 8, 18, 1, { live = refreshFonts })
+A.Tunable(P, "tr.titleFont",   "Quest title text size", 12, 8, 18, 1, { live = refreshText })
+A.Tunable(P, "tr.objFont",     "Objective text size", 12, 8, 20, 1, { live = refreshText })
 A.Tunable(P, "tr.badge",       "Level gem size", 28, 18, 40, 1, { fmt = A.PX, live = function(v)
 	for _, b in ipairs(badges) do sizeBadge(b, v) end
 end })
 
 A.Module("tracker", function()
+	sizeLines()   -- before the first layout
 	hookUpdates()
 	followBackdrop()
 	restoreFold()

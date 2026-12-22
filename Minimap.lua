@@ -197,13 +197,12 @@ local function pvpType()
 	if GetZonePVPInfo then return (GetZonePVPInfo()) end
 end
 
-local function updateZone()
-	if not zoneText then return end
-	zoneText:SetText(GetMinimapZoneText() or "")
+local function showZone(zoneText, zoneDot, name, pvp)
+	zoneText:SetText(name)
 	zoneDot:ClearAllPoints()
 	zoneDot:SetPoint("RIGHT", zoneText, "CENTER", -math.min(zoneText:GetStringWidth(), zoneText:GetWidth()) / 2 - 5, 0)
 	-- plain ink reads best; the PvP status shows as a colored dot instead
-	local c = PVP_INK[pvpType() or ""]
+	local c = PVP_INK[pvp or ""]
 	zoneText:SetTextColor(A.C.ink[1], A.C.ink[2], A.C.ink[3])
 	if c then
 		zoneDot:SetColorTexture(c[1], c[2], c[3], 1)
@@ -213,13 +212,21 @@ local function updateZone()
 	end
 end
 
+local function updateZone()
+	if zoneText then showZone(zoneText, zoneDot, GetMinimapZoneText() or "", pvpType()) end
+end
+
 local function safe(v)
 	return v ~= nil and not (issecretvalue and issecretvalue(v))
 end
 
+local function clockNow()
+	return A.db.clock24 and date("%H:%M") or (date("%I:%M %p"):gsub("^0", ""))
+end
+
 local function updateClock()
 	if not footer or not footer:IsVisible() then return end
-	local clock = A.db.clock24 and date("%H:%M") or (date("%I:%M %p"):gsub("^0", ""))
+	local clock = clockNow()
 	local invites = C_Calendar and C_Calendar.GetNumPendingInvites and C_Calendar.GetNumPendingInvites()
 	if safe(invites) and invites > 0 then
 		clock = clock .. "  |cffff6040invite|r"
@@ -841,15 +848,168 @@ local function enableWheelZoom()
 	end)
 end
 
+---------------------------------------------------------------------------
+-- Preview: a still map beside the settings window (a piece of your zone's world
+-- map), with mail, a contested zone, the menu strip and the addon drawer open.
+---------------------------------------------------------------------------
+local SAMPLE_MICRO = { "CharacterMicroButton", "ProfessionMicroButton", "PlayerSpellsMicroButton", "AchievementMicroButton",
+	"QuestLogMicroButton", "GuildMicroButton", "LFDMicroButton", "CollectionsMicroButton", "MainMenuMicroButton" }
+local SAMPLE_ADDONS = { "INV_Misc_Map_01", "INV_Misc_Coin_01", "Ability_DualWield", "INV_Misc_Note_01",
+	"INV_Misc_Bag_08", "Trade_Engineering", "INV_Misc_Spyglass_02", "Spell_Holy_MagicalSentry" }
+
+local function sampleIcon(parent, file)
+	local f = CreateFrame("Frame", nil, parent)
+	f.icon = f:CreateTexture(nil, "ARTWORK")
+	f.icon:SetPoint("TOPLEFT", 1, -1)
+	f.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+	f.icon:SetTexCoord(0.1, 0.9, 0.1, 0.9)
+	if file == "portrait" then SetPortraitTexture(f.icon, "player") else f.icon:SetTexture(file) end
+	A.Frame(f, 6, true):SetAllPoints()
+	return f
+end
+local function sampleFont(parent, point, x)
+	local fs = parent:CreateFontString(nil, "OVERLAY")
+	fs:SetFont(A.FONT_BODY, A.FS(12), "")
+	fs:SetPoint(point, x, 0)
+	A.Ink(fs)
+	return fs
+end
+
+local preview = A.SidePreview(function(board)
+	local all = CreateFrame("Frame", nil, board)
+	board.all = all
+
+	local head = CreateFrame("Frame", nil, all)
+	head:SetPoint("TOPLEFT")
+	head:SetPoint("TOPRIGHT")
+	A.Parchment(head, "BOTTOM")
+	head.text = head:CreateFontString(nil, "OVERLAY")
+	head.text:SetFont(A.FONT_BODY, A.FS(12), "")
+	head.text:SetPoint("LEFT", 26, 1)
+	head.text:SetPoint("RIGHT", -26, 1)
+	head.text:SetWordWrap(false)
+	A.Ink(head.text)
+	head.text:SetShadowColor(0, 0, 0, 0)
+	head.dot = head:CreateTexture(nil, "OVERLAY")
+	head.dot:SetSize(6, 6)
+	local track = head:CreateTexture(nil, "OVERLAY")
+	track:SetSize(16, 16)
+	track:SetPoint("RIGHT", -5, 0)
+	track:SetTexture("Interface\\Minimap\\Tracking\\None")
+
+	local map = CreateFrame("Frame", nil, all)
+	map:SetPoint("TOPLEFT", head, "BOTTOMLEFT")
+	local ground = map:CreateTexture(nil, "BACKGROUND", nil, -8)
+	ground:SetAllPoints()
+	ground:SetColorTexture(0.24, 0.27, 0.16, 1)
+	map.tile = map:CreateTexture(nil, "BACKGROUND")
+	map.tile:SetAllPoints()
+	local arrow = map:CreateTexture(nil, "OVERLAY")
+	arrow:SetSize(32, 32)
+	arrow:SetPoint("CENTER")
+	arrow:SetTexture("Interface\\Minimap\\MinimapArrow")
+	local mail = map:CreateTexture(nil, "OVERLAY")
+	mail:SetSize(18, 18)
+	mail:SetPoint("TOPLEFT", 3, -3)
+	mail:SetTexture("Interface\\Minimap\\Tracking\\Mailbox")
+
+	local foot = CreateFrame("Frame", nil, all)
+	foot:SetPoint("TOPLEFT", map, "BOTTOMLEFT")
+	foot:SetPoint("TOPRIGHT", map, "BOTTOMRIGHT")
+	A.Parchment(foot, "TOP")
+	foot.clock, foot.coords = sampleFont(foot, "LEFT", 6), sampleFont(foot, "RIGHT", -6)
+
+	local strip = CreateFrame("Frame", nil, all)
+	strip:SetPoint("TOPLEFT", foot, "BOTTOMLEFT")
+	strip:SetPoint("TOPRIGHT", foot, "BOTTOMRIGHT")
+	A.Parchment(strip, "TOP")
+	strip.icons = {}
+	for i, name in ipairs(SAMPLE_MICRO) do strip.icons[i] = sampleIcon(strip, MICRO_ICONS[name]) end
+
+	local edge = A.Frame(all, 16)
+	edge:SetPoint("TOPLEFT", head, "TOPLEFT", -OUT, OUT)
+	edge:SetPoint("BOTTOMRIGHT", strip, "BOTTOMRIGHT", OUT, -OUT)
+	edge:SetFrameLevel(all:GetFrameLevel() + 6)
+
+	local box = CreateFrame("Frame", nil, board)
+	A.Parchment(box)
+	local boxEdge = A.Frame(box, 14)
+	boxEdge:SetPoint("TOPLEFT", -4, 4)
+	boxEdge:SetPoint("BOTTOMRIGHT", 4, -4)
+	box.icons = {}
+	for i, name in ipairs(SAMPLE_ADDONS) do box.icons[i] = sampleIcon(box, "Interface\\Icons\\" .. name) end
+	board.head, board.map, board.foot, board.strip, board.box = head, map, foot, strip, box
+end, function(board)
+	local all, head, map, foot, strip, box = board.all, board.head, board.map, board.foot, board.strip, board.box
+	local headH, footH = A.Tune("mm.headerH"), A.Tune("mm.footerH")
+	local w, h = Minimap:GetWidth(), Minimap:GetHeight()
+	if not w or w <= 0 then w, h = 180, 180 end
+
+	head:SetHeight(headH)
+	head.text:SetFont(A.FONT_BODY, A.FS(A.Tune("mm.zoneFont")), "")
+	map:SetSize(w, h)
+	foot:SetHeight(footH)
+	foot.clock:SetFont(A.FONT_BODY, A.FS(A.Tune("mm.footFont")), "")
+	foot.clock:SetText(clockNow())
+	foot.coords:SetFont(A.FONT_BODY, A.FS(A.Tune("mm.footFont")), "")
+	foot.coords:SetText(A.db.coords and "45.2, 61.8" or "")
+
+	-- a tile from the middle of your zone's world map; plain ground without one
+	local ok, tiles = pcall(function() return C_Map.GetMapArtLayerTextures(C_Map.GetBestMapForUnit("player"), 1) end)
+	local tile = ok and type(tiles) == "table" and tiles[math.ceil(#tiles / 2)]
+	map.tile:SetShown(tile and true or false)
+	if tile then map.tile:SetTexture(tile) end
+
+	-- the strip, spaced like the real one (placeMicro)
+	local n, edge, gap = #strip.icons, 4, 3
+	local cell = (w - 2 * edge + gap) / n
+	for i, f in ipairs(strip.icons) do
+		f:SetSize(cell - gap, cell - gap)
+		f:ClearAllPoints()
+		f:SetPoint("LEFT", strip, "LEFT", edge + (i - 1) * cell, -1)
+	end
+	local stripH = cell - gap + 2 * edge + 2
+	strip:SetHeight(stripH)
+
+	-- the drawer under it
+	local btn, cols = A.Tune("mm.btn"), A.Tune("mm.cols")
+	for i, f in ipairs(box.icons) do
+		local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
+		f:SetSize(22, 22)
+		f:ClearAllPoints()
+		f:SetPoint("CENTER", box, "TOPLEFT", PAD + col * (btn + GAP) + btn / 2, -(PAD + row * (btn + GAP) + btn / 2))
+	end
+	local across, down = math.min(#box.icons, cols), math.ceil(#box.icons / cols)
+	local boxH = PAD * 2 + down * btn + (down - 1) * GAP
+	box:SetSize(PAD * 2 + across * btn + (across - 1) * GAP, boxH)
+
+	-- as big as the real ones, both centered on the board
+	local k = Minimap:GetEffectiveScale() / board:GetEffectiveScale()
+	local kb = UIParent:GetEffectiveScale() / board:GetEffectiveScale()
+	local allH = headH + h + footH + stripH
+	local total = allH * k + 16 + boxH * kb
+	all:SetScale(k)
+	all:SetSize(w, allH)
+	all:ClearAllPoints()
+	all:SetPoint("TOPLEFT", board, "LEFT", OUT, total / 2 / k)
+	box:SetScale(kb)
+	box:ClearAllPoints()
+	box:SetPoint("BOTTOMLEFT", board, "LEFT", OUT, -total / 2 / kb)
+	showZone(head.text, head.dot, "Stranglethorn Vale", "contested")
+end)
+A.PreviewMinimap = preview.toggle
+
 function A.RefreshMinimap()
 	updateZone()
 	updateFooter()
+	preview.refresh()
 end
 
 local P = "Minimap"
 -- fine-tuning, applied to the built frames (nothing here is protected)
 local function liveSizes()
 	HEADER_H, FOOTER_H, MARGIN = A.Tune("mm.headerH"), A.Tune("mm.footerH"), A.Tune("mm.margin")
+	preview.refresh()
 	if not header then return end
 	header:SetHeight(HEADER_H)
 	footer:SetHeight(FOOTER_H)
@@ -865,6 +1025,7 @@ end
 local function liveDrawer()
 	BTN, COLS = A.Tune("mm.btn"), A.Tune("mm.cols")
 	A.LayoutDrawer()
+	preview.refresh()
 end
 A.Tunable(P, "mm.headerH",  "Zone banner height", 24, 16, 40, 1, { fmt = A.PX, live = liveSizes })
 A.Tunable(P, "mm.zoneFont", "Zone text size", 13, 9, 20, 1, { live = liveFonts })

@@ -40,12 +40,13 @@ local FOOD = {
 }
 local _, A = ...
 
-local ICON = "Interface\\Icons\\Ability_Poisons"
 local MAIN, OFF = 16, 17
 -- Sizes: icon, gap between icons, list padding, icons per row.
 local SIZE, GAP, PAD, COLUMNS = 36, 6, 10, 4
 
 local isRogue = select(2, UnitClass("player")) == "ROGUE"
+-- the button's own icon, always the same: a flask, or poisons for rogues
+local ICON = "Interface\\Icons\\" .. (isRogue and "Ability_Poisons" or "Trade_Alchemy")
 local TITLE = isRogue and "Poisons and consumables" or "Weapon oils and consumables"
 
 local db   -- OxUIDB.poisons: pos, swap
@@ -431,7 +432,6 @@ local function Refresh()
 	-- not a rogue: the button only while you carry something for it (or while moving frames)
 	if not isRogue then
 		bar:SetShown(#found > 0 or A.moving)
-		if found[1] then main.icon:SetTexture(C_Item.GetItemIconByID(found[1].id) or ICON) end
 	end
 
 	list.empty:SetShown(#found == 0)

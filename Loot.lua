@@ -3,8 +3,9 @@
 --           running underneath, unseen, so bind confirmations, Esc and addons
 --           that ask whether it is open work as before.
 --   feed    what you just looted, right of center, fading after a while
---   rolls   a card per group roll: Need / Greed / Pass, and under it who chose
---           what and the number they rolled, live, until somebody wins
+--   rolls   a card per group roll: Need / Greed / Pass, and a line that sums up
+--           how it stands. Who chose what and rolled which number is a table
+--           beside the card, under the mouse only (or always, in the card)
 --
 -- Roll data comes from two places: the client's loot history (choice and number
 -- of everyone) and, for drops that aren't in it, the roll lines in chat.
@@ -711,6 +712,36 @@ local CHOICES = {
 
 local layoutCards, drawCard
 
+-- The table of who rolled what: beside the card while the mouse is on it, so
+-- nothing in the stack moves under the mouse; or always, inside the card.
+local function tableInside() return cfg().rollList == "always" end
+
+local SHOW_END = 5   -- seconds it opens by itself when a roll of yours is decided
+
+-- One table at a time, they would overlap: the card under the mouse, else the
+-- last one decided that you rolled on.
+local function tableCard()
+	local now, last = GetTime(), nil
+	for _, c in ipairs(cards) do
+		if c:IsMouseOver() then return c end
+		local me = c.people.me
+		if c.doneAt and c.winner and me and KIND[me.kind] and now - c.doneAt < SHOW_END
+			and (not last or c.doneAt >= last.doneAt) then last = c end
+	end
+	return last
+end
+
+-- to the right of the card if there's room, else to the left
+local function placeTable(c)
+	local l = c.list
+	l:ClearAllPoints()
+	if tableInside() then l:SetAllPoints(c) return end
+	local right = c:GetRight()
+	if right and right + CARD_W + 20 > UIParent:GetWidth() then l:SetPoint("TOPRIGHT", c, "TOPLEFT", -12, 0)
+	else l:SetPoint("TOPLEFT", c, "TOPRIGHT", 12, 0) end
+	l:SetSize(CARD_W, l.height or 30)
+end
+
 local function dropCard(c)
 	for i, x in ipairs(cards) do
 		if x == c then table.remove(cards, i) break end
@@ -724,7 +755,7 @@ end
 local function cardLine(c, i)
 	local l = c.lines[i]
 	if l then return l end
-	l = CreateFrame("Frame", nil, c)
+	l = CreateFrame("Frame", nil, c.list)
 	l:SetSize(CARD_W - 16, LINE)
 	l.hl = wash(l, A.C.amber, 0.28, 0)
 	l.icon = l:CreateTexture(nil, "ARTWORK")
@@ -805,7 +836,18 @@ local function newCard()
 	end
 
 	c.more = text(c, 10)
+	c.more:SetWidth(CARD_W - 24)
 	c.more:SetTextColor(0.70, 0.66, 0.58)
+
+	c.list = CreateFrame("Frame", nil, c)
+	c.list:EnableMouse(false)
+	c.list:SetClampedToScreen(true)
+	c.list.bg = A.Panel(c.list, 0.96)
+	c.list.bg:SetAllPoints()
+	c.list.edge = A.Wrap(c.list, c.list, 14)
+	c.list.more = text(c.list, 10)
+	c.list.more:SetTextColor(0.70, 0.66, 0.58)
+	c.list:Hide()
 	c.close = closeButton(c, function() dropCard(c) end)
 	c.close:SetPoint("TOPRIGHT", -5, -5)
 
@@ -814,7 +856,11 @@ local function newCard()
 		-- once you have chosen it steps back; under the mouse it is solid again
 		local mine = self.people.me and self.people.me.kind
 		local chosen = not self.open or (mine ~= nil and mine ~= "wait")
-		local want = chosen and not self:IsMouseOver() and A.Tune("loot.rollFade") / 100 or 1
+		local inside = tableInside()
+		local open = not inside and self.listed > 0 and tableCard() == self
+		if open and not self.list:IsShown() then placeTable(self) end
+		self.list:SetShown(inside or open)
+		local want = chosen and not open and not self:IsMouseOver() and A.Tune("loot.rollFade") / 100 or 1
 		local step = elapsed * 4
 		self.seen = self.seen < want and math.min(want, self.seen + step) or math.max(want, self.seen - step)
 		if self.doneAt then
@@ -843,6 +889,27 @@ local function better(a, b)
 	return a.name < b.name
 end
 
+-- How the roll stands, in one line: your number and the leader's once there
+-- are numbers, until then (and if you're not in it) how many chose what.
+local function summary(c, list, passed, waiting)
+	local me, first = c.people.me, list[1]
+	local roll = me and KIND[me.kind] and me.roll
+	if roll and not c.doneAt and first.roll then
+		if first == me then return "You lead with " .. roll end
+		local by = first.kind ~= me.kind and KIND[first.kind].label:lower() .. " " or ""
+		return "You " .. roll .. ", " .. first.name .. " leads with " .. by .. first.roll
+	end
+	local parts, n = {}, {}
+	if roll and c.doneAt and not me.winner then parts[1] = "You rolled " .. roll end
+	for _, p in ipairs(list) do n[p.kind] = (n[p.kind] or 0) + 1 end
+	for _, k in ipairs({ "need", "off", "transmog", "greed", "de" }) do
+		if n[k] then parts[#parts + 1] = n[k] .. " " .. KIND[k].label:lower() end
+	end
+	if passed > 0 then parts[#parts + 1] = passed .. " passed" end
+	if waiting > 0 and not c.doneAt then parts[#parts + 1] = waiting .. " choosing" end
+	return table.concat(parts, ", ")
+end
+
 function drawCard(c)
 	local cr, cg, cb = qualityColor(c.quality)
 	c.icon:Set(c.texture, c.count, cr, cg, cb)
@@ -862,6 +929,7 @@ function drawCard(c)
 		waiting = math.max(0, (c.groupSize or 0) - #list - passed)
 	end
 	table.sort(list, better)
+	c.winner, c.listed = winner, #list
 
 	local y = c.doneAt and 50 or 58   -- no timer bar once it's over
 	local choosing = c.open and (mine == nil or mine == "wait")
@@ -887,13 +955,19 @@ function drawCard(c)
 		y = y + 28
 	end
 
+	-- the table: its lines go in the card, or in the panel beside it
+	local inside = tableInside()
+	local cardY = y
+	if not inside then y = 8 end
+	c.list.bg:SetShown(not inside)
+	c.list.edge:SetShown(not inside)
 	local max = A.Tune("loot.rollMax")
 	for i = 1, math.max(#c.lines, math.min(#list, max)) do
 		local p, l = list[i], cardLine(c, i)
 		if p and i <= max then
 			local k = KIND[p.kind]
 			l:ClearAllPoints()
-			l:SetPoint("TOPLEFT", 8, -y)
+			l:SetPoint("TOPLEFT", c.list, "TOPLEFT", 8, -y)
 			l.icon:SetTexture(k.icon)
 			l.name:SetText(p.name)
 			local r, g, b
@@ -914,16 +988,31 @@ function drawCard(c)
 		end
 	end
 
-	local notes = {}
-	if #list > max then notes[#notes + 1] = (#list - max) .. " more rolled" end
-	if passed > 0 then notes[#notes + 1] = passed .. " passed" end
-	if waiting > 0 and not c.doneAt then notes[#notes + 1] = waiting .. " choosing" end
-	c.more:SetText(table.concat(notes, ", "))
-	if #notes > 0 then
+	local extra = #list > max and (#list - max) .. " more rolled" or nil
+	c.list.more:SetShown(not inside and extra ~= nil)
+	if inside then
+		local notes = { extra }
+		if passed > 0 then notes[#notes + 1] = passed .. " passed" end
+		if waiting > 0 and not c.doneAt then notes[#notes + 1] = waiting .. " choosing" end
+		c.more:SetText(table.concat(notes, ", "))
+	else
+		if extra then
+			c.list.more:SetText(extra)
+			c.list.more:ClearAllPoints()
+			c.list.more:SetPoint("TOPLEFT", 12, -y - 2)
+			y = y + 16
+		end
+		c.list.height = y + 6
+		c.more:SetText(summary(c, list, passed, waiting))
+		y = cardY
+	end
+	-- beside the card the line keeps its place even when empty: no jumping
+	if not inside or c.more:GetText() ~= "" then
 		c.more:ClearAllPoints()
 		c.more:SetPoint("TOPLEFT", 12, -y - 2)
 		y = y + 16
 	end
+	placeTable(c)
 
 	if winner then
 		c.status:SetText((winner.me and "You win" or (winner.name .. " wins")) .. (winner.roll and (" with " .. winner.roll) or ""))
@@ -1399,6 +1488,7 @@ function A.LootRefresh()
 		LootFrame[cfg().window and "UnregisterEvent" or "RegisterEvent"](LootFrame, "OPEN_MASTER_LOOT_LIST")
 	end
 	takeRolls(cfg().rolls and not handedBack)
+	for _, c in ipairs(cards) do drawCard(c) end
 end
 
 function A.LootCommand(arg)

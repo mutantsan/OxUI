@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Friendly NPCs all get the same OxUI name, with their title ("Paladin Trainer"), instead of only the one you face. Switch: Nameplates, "All friendly NPCs".
+- The highlighter also marks chests, footlockers and strongboxes.
+- Combat text shows misses, yours and theirs.
+- Questie's quest icon on nameplates lines up with the health bar.
+- Role icons on party frames are clearer; their size is a slider.
+- Raid frames have their own settings page: name size, health bar style and a preview.
+- Quest tracker: sharp level gems, and a slider for the objective text size, and long quest titles no longer push into the next quest.
+- Tooltips, the quest tracker, the minimap, the XP bar and buffs have a Preview button.
+- The consumables button always shows the same icon, not the first item in its list.
+- Roll cards are smaller: one line sums up the roll, and the table of who rolled what opens beside the card on hover, and for 5 seconds when a roll of yours is decided. To keep the full list in the card: Loot, "Table of rolls", "Inside the card".
+
 ## 0.2.0
 
 - New part, Loot: a loot window, a feed of what you looted and what it's worth, and roll cards with everyone's choice and number. `/ox loot test` shows all three without a group.

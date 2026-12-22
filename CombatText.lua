@@ -435,7 +435,9 @@ local function incoming(unit, action, flag, amount, school)
 		text = withSign("-", amount)
 		if text == nil then
 			-- a hit fully soaked up: say how
-			if flag and AVOIDED[flag] then text, opts = AVOIDED[flag], base; opts.color = AVOID end
+			-- (no reason given: a miss, as in Blizzard's own text)
+			text, opts = AVOIDED[flag or "MISS"] or AVOIDED.MISS, base
+			opts.color = AVOID
 		else
 			opts = hitStyle(flag, base)
 			-- crits keep their school color (just bigger); crushing blows go amber
@@ -526,11 +528,23 @@ local function outgoing(action, flag, amount, school, line, plate)
 	if plate and not own then return end
 	action, flag = plain(action), plain(flag)
 	local text, opts
-	if action == "WOUND" then
+	-- what the target avoided: bright when it was yours, dim when someone else's
+	local function avoided(why)
+		if logged and not own then
+			if not ct.others then return end
+			text, opts = AVOIDED_T[why], { color = DIM, scale = 0.7 }
+		else
+			text, opts = AVOIDED_T[why], { color = AVOID, scale = plate and 0.68 or 0.85 }
+		end
+	end
+	if own and line.class == "miss" and (action == nil or action == "WOUND") then
+		-- the log says miss, whatever the (hidden) amount
+		avoided(flag and AVOIDED_T[flag] and flag or "MISS")
+	elseif action == "WOUND" then
 		text = number(amount)
 		if text == nil then
-			if logged and not own then return end
-			if flag and AVOIDED_T[flag] then text, opts = AVOIDED_T[flag], { color = AVOID } end
+			-- nothing got through: how, if told; without a reason it's a miss
+			avoided(flag and AVOIDED_T[flag] and flag or "MISS")
 		else
 			opts = hitStyle(flag, {})
 			local s = plain(school)
@@ -570,8 +584,7 @@ local function outgoing(action, flag, amount, school, line, plate)
 			end
 		end
 	elseif action and AVOIDED_T[action] then
-		if logged and not own then return end
-		text, opts = AVOIDED_T[action], { color = AVOID, scale = 0.85 }
+		avoided(action)
 	elseif action == nil then
 		if logged and not own then return end
 		text, opts = number(amount), { color = DIM }
@@ -813,16 +826,20 @@ end
 ---------------------------------------------------------------------------
 function A.PreviewCombatText()
 	if not next(lanes) then A.Print("combat text is off") return end
+	-- as yours, also while the combat log is followed
+	local swing, spell = { kind = "melee" }, { kind = "direct" }
 	local steps = {
 		{ 0.0, function() incoming("player", "WOUND", "", 312, 1) end },
-		{ 0.15, function() outgoing("WOUND", "", 148, 1) end },
+		{ 0.15, function() outgoing("WOUND", "", 148, 1, swing) end },
 		{ 0.3, function() incoming("player", "WOUND", "CRITICAL", 645, 4) end },
-		{ 0.45, function() outgoing("WOUND", "CRITICAL", 402, 1) end },
+		{ 0.45, function() outgoing("WOUND", "CRITICAL", 402, 1, swing) end },
 		{ 0.6, function() notice("Combat", CRIT) end },
 		{ 0.7, function() incoming("player", "DODGE") end },
-		{ 0.85, function() outgoing("WOUND", "", 96, 16) end },
+		{ 0.85, function() outgoing("WOUND", "", 96, 16, spell) end },
 		{ 1.0, function() incoming("player", "HEAL", "", 420) end },
-		{ 1.15, function() outgoing("PARRY") end },
+		{ 1.15, function() outgoing("PARRY", nil, nil, nil, swing) end },
+		{ 1.4, function() incoming("player", "WOUND", "", 0, 1) end },
+		{ 1.75, function() outgoing("WOUND", "", 0, 1, swing) end },
 		{ 1.3, function() incoming("player", "WOUND", "RESIST", 88, 32) end },
 		{ 1.45, function() incoming("pet", "WOUND", "", 57, 1) end },
 		{ 1.6, function() incoming("player", "ENERGIZE", "", 25) end },
@@ -905,6 +922,14 @@ A.Module("combattext", function()
 		A.CombatLog.onKill = function()
 			if ct.notices then notice("Killing Blow", CRIT, 0.9) end
 		end
+		-- a miss of yours in the log that no report came with
+		A.CombatLog.onMiss = function(line)
+			C_Timer.After(0.3, function()
+				if line.claimed or not A.CombatLog.Active() then return end
+				line.claimed = true
+				outgoing("MISS", nil, nil, nil, line, false)
+			end)
+		end
 		tev:RegisterEvent("UNIT_COMBAT")
 		-- reports are held a moment: a next-swing strike's placeholder is told
 		-- from its real hit, and each hit waits for its log line
@@ -913,12 +938,13 @@ A.Module("combattext", function()
 			local list = batch
 			batch = {}
 			if GetTime() - queuedAt < 0.5 then
-				local phys = {}
+				local phys, dodged = {}, false
 				for i, r in ipairs(list) do
 					local s = plain(r[4])
+					if not r.plate and AVOIDED_T[plain(r[1]) or ""] then dodged = true end
 					if not r.plate and plain(r[1]) == "WOUND" and (s == nil or s == 1) then phys[#phys + 1] = i end
 				end
-				if #phys >= 2 then
+				if #phys >= 2 or (dodged and #phys == 1 and plain(list[phys[1]][3]) == nil) then
 					table.remove(list, phys[1])   -- the placeholder comes first
 					queuedAt = 0
 				end
@@ -929,6 +955,8 @@ A.Module("combattext", function()
 				if logged then
 					local class = (plain(r[1]) == "WOUND" and plain(r[3]) ~= 0) and "damage" or "miss"
 					line = A.CombatLog.Claim(r.at, class)
+					-- a hidden amount may be a hidden zero
+					if not line and class == "damage" and plain(r[3]) == nil then line = A.CombatLog.Claim(r.at, "miss") end
 				end
 				outgoing(r[1], r[2], r[3], r[4], line, r.plate)
 			end
