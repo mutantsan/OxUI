@@ -670,26 +670,6 @@ do
 	A.db.poisons = A.db.poisons or {}
 	A.char.poisons = A.char.poisons or {}
 	db, char = A.db.poisons, A.char.poisons
-	-- The standalone Envenom, if still enabled, loads after OxUI: once every addon is in,
-	-- take over its settings and hide its button.
-	local login = CreateFrame("Frame")
-	login:RegisterEvent("PLAYER_LOGIN")
-	login:SetScript("OnEvent", function(self)
-		self:UnregisterAllEvents()
-		if not EnvenomBar then return end
-		if not db.migrated then
-			if EnvenomDB then db.pos, db.swap = EnvenomDB.pos, EnvenomDB.swap end
-			if EnvenomCharDB and EnvenomCharDB.recipes then char.recipes = EnvenomCharDB.recipes end
-			db.migrated = true
-			if db.pos and not InCombatLockdown() then
-				bar:ClearAllPoints()
-				bar:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4])
-			end
-			Refresh()
-		end
-		if not InCombatLockdown() then A.Retire(EnvenomBar) end
-		Print("built into OxUI now; you can disable the Envenom addon.")
-	end)
 	if db.pos then
 		bar:ClearAllPoints()
 		bar:SetPoint(db.pos[1], UIParent, db.pos[2], db.pos[3], db.pos[4])

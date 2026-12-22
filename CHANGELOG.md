@@ -1,16 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - New flat theme: Neon.
+- The Modules page has two columns.
+- "Text size" also scales the settings window.
+- A new profile is in use right away, without a reload. Picking another profile asks, then reloads the UI for you.
+- Delete profile is a list to pick from and asks before deleting, instead of a name to type.
+- The campfire glow follows the size of the portrait.
 - Baganator: empty slots no longer keep the color of the item that was there, and edges no longer color the slots next to them. Only uncommon and better items get a colored edge.
 - Chat: a window of your own called Guild, Group, Whispers, Logs, Meter or Errors is left alone. A tab of OxUI's you close stays closed; "Rebuild chat tabs" brings it back (Meter and Errors after a reload).
 - Edit Mode backups of a character's own layout are kept per character.
 - Exported settings leave out where this computer's action bars are. Importing skips values that don't fit, and older strings and stored profiles are brought up to date.
 - A cast bar taller than 16 px makes the class panel taller instead of spilling out of it.
 - `/ox toggle luaerrors` works.
+- The Errors tab shows where a blocked action came from.
 - Problems skinning Baganator show in `/ox errors`.
 - Upcoming: spells that need a talent you no longer have aren't listed.
+- Less work on zone changes, after loading screens and when the game blocks aura reads.
 - Less work in combat: the class panel refreshes at most once per frame, a changed action slot restyles only its own button, and the weapon button ignores Shift while its list is closed.
 - Minimap: an ox icon left of the zone name opens the OxUI settings. Switch: Minimap, "OxUI menu icon next to the zone name".
 - New part, Upcoming: a tab in the spell book (P) with the new spells and higher ranks ahead of you, by level, with prices. Its settings page picks what to show and can announce new spells in chat when you level up.

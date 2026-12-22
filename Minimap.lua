@@ -76,7 +76,8 @@ local function artMatches(region)
 	return false
 end
 
-local function retireDayNight()
+-- the discs known by path or name: cheap, on every event
+local function retireKnown()
 	-- found before (as the moon at night, say): gone right away, whatever it shows now
 	for path in pairs(A.db.dayNightPaths or {}) do
 		local f = A.Resolve and A.Resolve(path)
@@ -96,18 +97,25 @@ local function retireDayNight()
 			end
 		end
 	end
+end
+
+-- the search by art through everything on the map
+local lastScan
+local function retireDayNight()
+	lastScan = GetTime()
+	retireKnown()
 	local function scan(frame, depth)
 		if depth > 3 or frame == header or frame == footer or frame == micro or frame == drawer then return end
 		-- any frame, not just buttons: this client's disc is a plain Frame
 		if frame ~= Minimap and frame ~= MinimapCluster and frame ~= (MinimapCluster and MinimapCluster.MinimapContainer) then
+			local n = frame:GetName()
+			if n and n:find("^LibDBIcon") then return end   -- an addon's minimap button
 			local hit = false
 			for _, r in ipairs({ frame:GetRegions() }) do
 				if artMatches(r) then hit = true break end
 			end
 			if not hit and frame.GetNormalTexture then hit = artMatches(frame:GetNormalTexture()) end
 			-- or by name: Blizzard's time / day-night button, whatever its art is this week (holidays swap it)
-			local n = frame:GetName()
-			if n and n:find("^LibDBIcon") then return end   -- an addon's minimap button
 			if not hit and n and (n:find("GameTime") or n:find("DayNight")) then hit = true end
 			if hit then
 				-- remembered: caught as the moon at night, it stays gone by day
@@ -122,6 +130,21 @@ local function retireDayNight()
 	end
 	if MinimapCluster then scan(MinimapCluster, 0) end
 	scan(Minimap, 0)
+end
+
+-- For events that come in bursts (subzones, layout): the known discs go at once, the
+-- search runs a little later and at most every 30 seconds, since addon pins add up.
+local SCAN_EVERY = 30
+local scanQueued = false
+local function queueDayNight()
+	retireKnown()
+	if scanQueued then return end
+	scanQueued = true
+	local wait = lastScan and (lastScan + SCAN_EVERY - GetTime()) or 0
+	C_Timer.After(math.max(0.2, wait), function()
+		scanQueued = false
+		retireDayNight()
+	end)
 end
 
 -- Move Blizzard's useful minimap buttons onto our frame. Called again whenever
@@ -158,7 +181,7 @@ local function placeButtons()
 	end
 
 	if A.LayoutDrawer then A.LayoutDrawer() end
-	retireDayNight()
+	queueDayNight()
 
 	local mail = (cluster and cluster.IndicatorFrame) or MiniMapMailFrame
 	if mail then
@@ -1106,6 +1129,7 @@ A.Module("minimap", function()
 			retireClutter()
 			placeButtons()
 			placeMicro()
+			retireDayNight()
 			-- late addons create their buttons after login
 			collect()
 			C_Timer.After(3, collect)
@@ -1115,7 +1139,7 @@ A.Module("minimap", function()
 			C_Timer.After(8, retireDayNight)
 			C_Timer.After(8, retireForeignCoords)
 		end
-		if event ~= "PLAYER_ENTERING_WORLD" then C_Timer.After(0.2, retireDayNight) end
+		if event ~= "PLAYER_ENTERING_WORLD" then queueDayNight() end
 		updateZone()
 	end)
 

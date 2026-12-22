@@ -65,6 +65,13 @@ end
 -- or import (paste, then Import).
 local textBox
 local refreshAll   -- every widget and sidebar mark, after any change (defined with the window)
+
+-- "Text size" scales this window as a whole, so its rows and buttons keep fitting their text.
+local function applyScale()
+	local sc = (A.db.textScale or 100) / 100
+	if win then win:SetScale(sc) end
+	if textBox then textBox:SetScale(sc) end
+end
 local function showTextBox(title, text, onAccept)
 	if not textBox then
 		local f = CreateFrame("Frame", nil, UIParent)
@@ -113,6 +120,7 @@ local function showTextBox(title, text, onAccept)
 		f.msg:SetPoint("RIGHT", f.ok, "LEFT", -8, 0)
 		f.msg:SetJustifyH("LEFT")
 		textBox = f
+		applyScale()
 	end
 	local f = textBox
 	f.title:SetText(title)
@@ -125,6 +133,42 @@ local function showTextBox(title, text, onAccept)
 	f.eb:SetFocus()
 	if text and text ~= "" then f.eb:HighlightText() end
 	return f
+end
+
+-- A yes/no question over the settings window. With `reload`, yes also reloads the UI:
+-- ReloadUI is the click handler itself, as this client can block it when called from
+-- addon code, and onYes runs just before it.
+local confirmBox
+local function confirm(text, yes, onYes, reload)
+	local f = confirmBox
+	if not f then
+		f = CreateFrame("Frame", nil, win)
+		confirmBox = f
+		f:SetSize(320, 110)
+		f:SetPoint("CENTER")
+		f:SetFrameStrata("FULLSCREEN_DIALOG")
+		f:EnableMouse(true)
+		A.Panel(f, 1):SetAllPoints()
+		A.Wrap(f, f, 14)
+		f.text = f:CreateFontString(nil, "OVERLAY")
+		f.text:SetFont(A.FONT_BODY, 12, "")
+		f.text:SetPoint("TOPLEFT", 18, -18)
+		f.text:SetPoint("BOTTOMRIGHT", -18, 46)
+		f.text:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])
+		f.yes = button(f, "", 120)
+		f.yes:SetPoint("BOTTOMLEFT", 18, 14)
+		button(f, "Cancel", 120, function() f:Hide() end):SetPoint("BOTTOMRIGHT", -18, 14)
+		f:SetScript("OnHide", f.Hide)   -- closed with the window: stays closed
+	end
+	f.text:SetText(text)
+	f.yes.label:SetText(yes)
+	f.yes:SetScript("PreClick", reload and onYes or nil)
+	f.yes:SetScript("OnClick", reload and ReloadUI or function()
+		f:Hide()
+		onYes()
+		refreshAll()
+	end)
+	f:Show()
 end
 
 local checks = {}
@@ -308,7 +352,7 @@ local function choice(parent, text, getOptions, get, set)
 
 	local list
 	local box = button(holder, "", 220, function()
-		if list:IsShown() then list:Hide() else list:Show() end
+		list:SetShown(#options > 0 and not list:IsShown())
 	end)
 	box:SetPoint("TOPLEFT", 0, -20)
 	box.label:ClearAllPoints()
@@ -354,7 +398,7 @@ local function choice(parent, text, getOptions, get, set)
 		row:SetScript("OnClick", function()
 			list:Hide()
 			if o[1] ~= get() then set(o[1]) end
-			holder.refresh()
+			if refreshAll then refreshAll() else holder.refresh() end
 		end)
 	end
 
@@ -409,7 +453,7 @@ local function upcomingRefresh() if A.RefreshUpcoming then A.RefreshUpcoming() e
 
 local GROUPS
 GROUPS = {
-	{ name = "Modules", items = function()
+	{ name = "Modules", columns = 2, items = function()
 		-- every part of OxUI; the same switches as on each part's own page
 		local names = {}
 		for _, g in ipairs(GROUPS) do
@@ -433,38 +477,47 @@ GROUPS = {
 	end },
 	{ name = "General", items = {
 		{ "slider", "Text size", 80, 140, 5, function() return A.db.textScale or 100 end,
-			function(v) A.db.textScale = (v ~= 100) and v or nil; markReload() end, A.PCT, true, 100 },
+			function(v)
+				A.db.textScale = (v ~= 100) and v or nil
+				markReload()
+				C_Timer.After(0, applyScale)   -- once the slider has let go of the mouse
+			end, A.PCT, true, 100 },
 		{ "heading", "Profile" },
 		{ "choice", "This character uses", function()
 			local o = {}
 			for _, n in ipairs(A.ProfileList()) do o[#o + 1] = { n, n } end
 			return o
-		end, function() return A.CurrentProfile() end, function(v) A.UseProfile(v); markReload() end },
+		end, function() return A.CurrentProfile() end, function(v)
+			confirm("Switch to \"" .. v .. "\"? This reloads the UI.", "Switch", function()
+				A.UseProfile(v)
+				markReload()   -- should the reload not come, its button glows
+			end, true)
+		end },
 		{ "button", "New profile", function()
 			showTextBox("New profile", "", function(text)
-				local name = (text or ""):gsub("[\r\n]", ""):gsub("^%s+", ""):gsub("%s+$", "")
-				local ok, why = A.UseProfile(name)
+				local name = (text or ""):gsub("[\r\n]", "")
+				local ok, why = A.NewProfile(name)
 				if ok then
-					textBox.msg:SetText("\"" .. name .. "\" made from your current settings. Reload to use it.")
-					markReload()
+					textBox:Hide()
 				else
 					textBox.msg:SetText("|cffd04030" .. tostring(why) .. "|r")
 				end
 			end).msg:SetText("Type a name, then Create.")
 			if textBox.ok.label then textBox.ok.label:SetText("Create") end
 		end, nil, "A new set of settings for this character (a healer alt with other frame sizes), starting as a copy of the current one." },
-		{ "button", "Delete profile", function()
-			local others = {}
+		{ "choice", "Delete profile", function()
+			local o = {}
 			for _, n in ipairs(A.ProfileList()) do
-				if n ~= "Default" and n ~= A.CurrentProfile() then others[#others + 1] = n end
+				if n ~= "Default" and n ~= A.CurrentProfile() and n ~= A.db.activeProfile then o[#o + 1] = { n, n } end
 			end
-			showTextBox("Delete profile", "", function(text)
-				local name = (text or ""):gsub("[\r\n]", ""):gsub("^%s+", ""):gsub("%s+$", "")
-				local ok, why = A.DeleteProfile(name)
-				textBox.msg:SetText(ok and ("\"" .. name .. "\" deleted.") or ("|cffd04030" .. tostring(why) .. "|r"))
-			end).msg:SetText(#others > 0 and ("Type one: " .. table.concat(others, ", ")) or "No other profiles to delete.")
-			if textBox.ok.label then textBox.ok.label:SetText("Delete") end
-		end, nil, "Characters still using it go back to Default." },
+			return o
+		end, function() return "Choose one " end,   -- profile names never end in a space: no clash
+			function(name)
+				confirm("Delete \"" .. name .. "\"? Characters still using it go back to Default.", "Delete", function()
+					local ok, why = A.DeleteProfile(name)
+					if not ok then A.Print(why) end
+				end)
+			end },
 		{ "heading", "Settings" },
 		{ "button", "Export settings", function()
 			local f = showTextBox("Export settings", A.ExportSettings())
@@ -881,12 +934,24 @@ local function buildPage(parent, g)
 			"Turns this part of OxUI on or off. Takes effect after reloading the UI."), 34, g.label or "Enabled")
 	end
 	local items = type(g.items) == "function" and g.items() or g.items
-	for _, it in ipairs(items) do
+	-- g.columns: a page of nothing but checks, in columns read top to bottom
+	local rows = g.columns and math.ceil(#items / g.columns)
+	local top, colW = y, 356 / (g.columns or 1)
+	for i, it in ipairs(items) do
 		local kind = it[1]
 		-- label plus tooltip, color codes stripped
 		local text = (it[2] or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
 		if kind == "check" and type(it[5]) == "string" then text = text .. " " .. it[5] end
-		if kind == "check" then
+		if rows then
+			local row = (i - 1) % rows
+			y = top - row * 26
+			local c = check(page, it[2], it[3], it[4], it[5])
+			c:SetWidth(colW - 8)
+			put(c, 26, text)
+			c:SetPoint("TOPLEFT", math.floor((i - 1) / rows) * colW, top - row * 26)
+			y = top - rows * 26
+			page:SetHeight(-y + 10)
+		elseif kind == "check" then
 			put(check(page, it[2], it[3], it[4], it[5]), 26, text)
 		elseif kind == "slider" then
 			put(slider(page, it[2], it[3], it[4], it[5], it[6], it[7], it[8], it[9], it[10]), 48, text)
@@ -1153,6 +1218,7 @@ local function build()
 	n:SetText("Parts on or off: reload")
 
 	refreshAll = function()
+		applyScale()
 		for _, c in ipairs(checks) do c.refresh() end
 		for _, sl in ipairs(sliders) do sl.refresh() end
 		for _, ch in ipairs(choices) do ch.refresh() end

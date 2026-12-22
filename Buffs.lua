@@ -16,12 +16,12 @@ local function exact(t)
 	return format("%ds", math.max(0, math.floor(t + 0.5)))
 end
 
+local function setExact(dur, timeLeft)
+	if timeLeft > 0 then dur:SetText(exact(timeLeft)) end
+end
 local function showExact(btn, timeLeft)
 	local dur = btn and (btn.Duration or btn.duration)
-	if not dur or not timeLeft then return end
-	pcall(function()
-		if timeLeft > 0 then dur:SetText(exact(timeLeft)) end
-	end)
+	if dur and timeLeft then pcall(setExact, dur, timeLeft) end   -- the time can be secret
 end
 
 local function kindOf(btn)

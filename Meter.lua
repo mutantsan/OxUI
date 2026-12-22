@@ -15,15 +15,12 @@ local anchoring = false
 
 local function candidates()
 	local list = {}
-	for name, obj in pairs(_G) do
-		if type(name) == "string" and type(obj) == "table" and name:find("DamageMeter")
-			and not name:find("^OxUI") and type(obj.IsObjectType) == "function" then
-			local ok, isFrame = pcall(obj.IsObjectType, obj, "Frame")
-			if ok and isFrame and obj:GetParent() == UIParent then
-				local w, h = obj:GetSize()
-				if w and w >= 80 and w <= 1200 and h and h >= 16 then
-					list[#list + 1] = { frame = obj, name = name }
-				end
+	for _, f in ipairs({ UIParent:GetChildren() }) do
+		local name = not (f.IsForbidden and f:IsForbidden()) and f:GetName()
+		if name and name:find("DamageMeter") and not name:find("^OxUI") then
+			local w, h = f:GetSize()
+			if w and w >= 80 and w <= 1200 and h and h >= 16 then
+				list[#list + 1] = { frame = f, name = name }
 			end
 		end
 	end

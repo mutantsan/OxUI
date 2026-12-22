@@ -694,7 +694,6 @@ local CAMPFIRE = { "^Campfire Nearby$", "^Cozy Fire$" }
 local function buildCampfire(f)
 	local p = f.portrait
 	if not p then return end
-	local H = p:GetHeight()
 	-- one holder so the whole fire flickers together
 	local fire = CreateFrame("Frame", nil, f)
 	fire:SetAllPoints(p)
@@ -702,13 +701,12 @@ local function buildCampfire(f)
 	fire:SetClipsChildren(true)
 
 	-- firelight from below: plain color bands, deep orange at the bottom fading out
-	local BANDS = 10
+	-- (placed and sized in layout below, like everything that follows the portrait's size)
+	local BANDS, bands = 10, {}
 	for i = 1, BANDS do
 		local t = fire:CreateTexture(nil, "OVERLAY")
+		bands[i] = t
 		local frac = (i - 1) / BANDS
-		t:SetPoint("BOTTOMLEFT", fire, "BOTTOMLEFT", 0, H * 0.6 * frac)
-		t:SetPoint("BOTTOMRIGHT", fire, "BOTTOMRIGHT", 0, H * 0.6 * frac)
-		t:SetHeight(H * 0.6 / BANDS + 1)
 		local k = 1 - frac
 		t:SetColorTexture(1, 0.28 + 0.35 * frac, 0.04, 0.5 * k * k)
 	end
@@ -722,8 +720,8 @@ local function buildCampfire(f)
 		return t
 	end
 	line("BOTTOMLEFT", "BOTTOMRIGHT", nil, 2)
-	local l = line("BOTTOMLEFT", "LEFT", 1); l:SetPoint("TOPLEFT", fire, "LEFT", 0, -H * 0.1)
-	local r = line("BOTTOMRIGHT", "RIGHT", 1); r:SetPoint("TOPRIGHT", fire, "RIGHT", 0, -H * 0.1)
+	local l = line("BOTTOMLEFT", "LEFT", 1)
+	local r = line("BOTTOMRIGHT", "RIGHT", 1)
 
 	-- flicker: uneven steps, so it never reads as a plain pulse
 	local fl = fire:CreateAnimationGroup()
@@ -741,17 +739,35 @@ local function buildCampfire(f)
 		local e = fire:CreateTexture(nil, "OVERLAY", nil, 2)
 		e:SetSize(2, 2)
 		e:SetColorTexture(1, 0.75, 0.3, 1)
-		e:SetPoint("BOTTOM", fire, "BOTTOMLEFT", p:GetWidth() * sp[1], 2)
 		local g = e:CreateAnimationGroup()
 		g:SetLooping("REPEAT")
 		local up = g:CreateAnimation("Translation")
-		up:SetOffset(math.random(-4, 4), H * 0.7)
 		up:SetDuration(sp[2]); up:SetStartDelay(sp[3])
 		local fade = g:CreateAnimation("Alpha")
 		fade:SetFromAlpha(1); fade:SetToAlpha(0)
 		fade:SetDuration(sp[2]); fade:SetStartDelay(sp[3])
+		g.dot, g.at, g.up, g.drift = e, sp[1], up, math.random(-4, 4)
 		sparks[#sparks + 1] = g
 	end
+
+	-- again whenever the frame gets a new size (resizeFrame)
+	local function layout()
+		local W, H = p:GetSize()
+		for i, t in ipairs(bands) do
+			local y = H * 0.6 * (i - 1) / BANDS
+			t:SetPoint("BOTTOMLEFT", fire, "BOTTOMLEFT", 0, y)
+			t:SetPoint("BOTTOMRIGHT", fire, "BOTTOMRIGHT", 0, y)
+			t:SetHeight(H * 0.6 / BANDS + 1)
+		end
+		l:SetPoint("TOPLEFT", fire, "LEFT", 0, -H * 0.1)
+		r:SetPoint("TOPRIGHT", fire, "RIGHT", 0, -H * 0.1)
+		for _, g in ipairs(sparks) do
+			g.dot:SetPoint("BOTTOM", fire, "BOTTOMLEFT", W * g.at, 2)
+			g.up:SetOffset(g.drift, H * 0.7)
+		end
+	end
+	layout()
+	f.layoutCampfire = layout
 
 	local icon = fire:CreateTexture(nil, "OVERLAY", nil, 3)   -- above the firelight
 	icon:SetSize(14, 14)
@@ -1526,6 +1542,7 @@ local function resizeFrame(f, opts)
 	f:SetSize(opts.width, h)
 	if f.portrait then
 		f.portrait:SetSize(h, h)
+		if f.layoutCampfire then f.layoutCampfire() end
 		f.area:ClearAllPoints()
 		f.area:SetPoint("TOP"); f.area:SetPoint("BOTTOM")
 		if opts.portrait == "LEFT" then

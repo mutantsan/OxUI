@@ -796,26 +796,33 @@ end
 A.AURA_WAYS = {
 	{ "index", byIndex }, { "list", byList }, { "ids", byIDs }, { "slots", bySlots },
 }
+local refused = {}   -- unit kind -> when to ask again, after every way was blocked
 function A.UnitAuras(unit, filter, max)
 	if not C_UnitAuras then return {}, nil end
 	max = max or 40
 	local key = (unit:match("^%a+") or unit) .. filter
-	local tries = {}
+	-- blocked a moment ago in this fight: the answer won't differ on the next event
+	local fight = InCombatLockdown()
+	if fight and refused[key] and GetTime() < refused[key] then return {}, nil end
 	local last = auraWay[key]
-	if last then tries[1] = last end
-	for _, w in ipairs(A.AURA_WAYS) do
-		tries[#tries + 1] = { w, filter }
-		-- only your own debuffs may be open in combat: that filter too
-		if filter == "HARMFUL" then tries[#tries + 1] = { w, "HARMFUL|PLAYER" } end
+	if last then
+		local list = last[2](unit, filter, max)
+		if list then return list, last[1] end
 	end
-	for _, t in ipairs(tries) do
-		local list = t[1][2](unit, t[2], max)
+	for _, w in ipairs(A.AURA_WAYS) do
+		local list = w ~= last and w[2](unit, filter, max)
 		if list then
-			-- "only yours" is a stopgap: not remembered, or it would stick out of combat
-			if t[2] == filter then auraWay[key] = t end
-			return list, t[1][1] .. (t[2] ~= filter and "+player" or "")
+			auraWay[key] = w
+			return list, w[1]
+		end
+		-- only your own debuffs may be open in combat: that filter too. A stopgap: not
+		-- remembered, or it would stick out of combat
+		if filter == "HARMFUL" then
+			list = w[2](unit, "HARMFUL|PLAYER", max)
+			if list then return list, w[1] .. "+player" end
 		end
 	end
+	if fight then refused[key] = GetTime() + 1 end
 	return {}, nil
 end
 
@@ -1638,17 +1645,22 @@ function A.ProfileList()
 	end)
 	return names
 end
--- Use a profile on this character (after a reload). A new name starts as a copy
--- of the settings in use now.
+-- Use an existing profile on this character (after a reload).
 function A.UseProfile(name)
+	A.char.profile = (name ~= DEFAULT_PROFILE) and name or nil
+end
+-- A new profile, a copy of the settings in use now, and in use right away: the
+-- settings stay as they are, only the old profile is put aside. No reload.
+function A.NewProfile(name)
 	name = (name or ""):gsub("^%s+", ""):gsub("%s+$", "")
 	if name == "" then return false, "give it a name" end
-	local active = A.db.activeProfile or DEFAULT_PROFILE
-	A.db.profiles = A.db.profiles or {}
-	if name ~= active and name ~= DEFAULT_PROFILE and not A.db.profiles[name] then
-		A.db.profiles[name] = snapshot(A.db)
+	for _, n in ipairs(A.ProfileList()) do
+		if n:lower() == name:lower() then return false, "that name is taken" end
 	end
-	A.char.profile = (name ~= DEFAULT_PROFILE) and name or nil
+	A.db.profiles = A.db.profiles or {}
+	A.db.profiles[A.db.activeProfile or DEFAULT_PROFILE] = snapshot(A.db)
+	A.db.activeProfile = name
+	A.char.profile = name
 	return true
 end
 function A.DeleteProfile(name)

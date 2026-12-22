@@ -67,8 +67,11 @@ ev:RegisterEvent("ADDON_ACTION_FORBIDDEN")
 ev:SetScript("OnEvent", function(_, e, addon, fn)
 	if not on() then return end
 	local what = (e == "ADDON_ACTION_BLOCKED") and "blocked" or "forbidden"
+	-- the event comes in the middle of the refused call, so the stack leads to it; the
+	-- first line names the addon (addonOf reads it)
+	local stack = debugstack and debugstack(2, 8, 0) or ""
 	pcall(record, ("%s tried to call %s (%s)"):format(tostring(addon), tostring(fn), what),
-		"Interface/AddOns/" .. tostring(addon) .. "/")
+		("Interface/AddOns/%s/%s\n%s"):format(tostring(addon), InCombatLockdown() and " in combat" or "", stack))
 end)
 
 -- the tab, once Chat has set up its own
