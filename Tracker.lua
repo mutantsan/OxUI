@@ -68,6 +68,21 @@ local OBJ_HI   = { 1.00, 0.95, 0.85 }
 local OBJ_DONE = { 0.55, 0.53, 0.48 }
 local COUNT    = "ffffb84a"   -- amber
 local COUNT_OK = "ff7fc46a"   -- soft green
+local BADGE    = { 0.10, 0.075, 0.055 }   -- the level gem's face
+local BUTTON   = { 0.42, 0.28, 0.14 }     -- the fold button, on paper
+
+-- flat themes: the same steps in the theme's own text and accent colors
+local function themeColors()
+	if not A.Flat() then return end
+	local t = A.C.text
+	local function shade(k) return { t[1] * k, t[2] * k, t[3] * k } end
+	local function code(c) return ("ff%02x%02x%02x"):format(c[1] * 255 + 0.5, c[2] * 255 + 0.5, c[3] * 255 + 0.5) end
+	TITLE, TITLE_HI = t, { 1, 1, 1 }
+	OBJ, OBJ_HI, OBJ_DONE = shade(0.85), { 1, 1, 1 }, shade(0.55)
+	COUNT = code(A.C.amber)
+	if A.Style() == "bw" then COUNT_OK = "ffffffff" end
+	BADGE, BUTTON = A.C.slot, A.C.ink
+end
 
 local function gradient(t, dir, r, g, b, a1, a2)
 	t:SetColorTexture(1, 1, 1, 1)
@@ -147,7 +162,7 @@ local function styleTitle(h, sample)
 		keepColor(text, A.C.ink)
 	end
 	if sample then return end
-	tintButton(h.MinimizeButton, { 0.42, 0.28, 0.14 })
+	tintButton(h.MinimizeButton, BUTTON)
 
 	-- folded: the strip fades back until the mouse comes near it
 	local tracker = h:GetParent()
@@ -280,7 +295,7 @@ local function styleBlock(block)
 	bf:SetPoint("CENTER")
 	bf:SetSize(bs * 22 / 28, bs * 22 / 28)
 	bf:SetTexture(GEM)
-	bf:SetVertexColor(0.10, 0.075, 0.055, 1)
+	bf:SetVertexColor(BADGE[1], BADGE[2], BADGE[3], 1)
 	local num = badge:CreateFontString(nil, "OVERLAY")
 	num:SetFont(A.FONT_BODY, A.FS(9), "")
 	num:SetPoint("CENTER", 0, 0)
@@ -797,6 +812,7 @@ A.Tunable(P, "tr.badge",       "Level gem size", 28, 18, 40, 1, { fmt = A.PX, li
 end })
 
 A.Module("tracker", function()
+	themeColors()
 	sizeLines()   -- before the first layout
 	hookUpdates()
 	followBackdrop()

@@ -64,6 +64,7 @@ end
 -- A box of text over the settings window: export (selected, ready to copy)
 -- or import (paste, then Import).
 local textBox
+local refreshAll   -- every widget and sidebar mark, after any change (defined with the window)
 local function showTextBox(title, text, onAccept)
 	if not textBox then
 		local f = CreateFrame("Frame", nil, UIParent)
@@ -98,7 +99,11 @@ local function showTextBox(title, text, onAccept)
 		end)
 		sf:SetScript("OnMouseDown", function() eb:SetFocus() end)
 		f.eb = eb
-		f.ok = button(f, "", 130, function() if f.accept then f.accept(eb:GetText()) end end)
+		f.ok = button(f, "", 130, function()
+			if not f.accept then return end
+			f.accept(eb:GetText())
+			if refreshAll then refreshAll() end   -- a new profile, say
+		end)
 		f.ok:SetPoint("BOTTOMRIGHT", -150, 12)
 		local close = button(f, "Close", 120, function() f:Hide() end)
 		close:SetPoint("BOTTOMRIGHT", -16, 12)
@@ -123,7 +128,6 @@ local function showTextBox(title, text, onAccept)
 end
 
 local checks = {}
-local refreshAll   -- every widget and sidebar mark, after any change (defined with the window)
 local function check(parent, text, get, set, note)
 	local c = CreateFrame("Button", nil, parent)
 	c:SetSize(300, 20)
@@ -283,10 +287,12 @@ end
 local moving = false
 ---------------------------------------------------------------------------
 -- Dropdown: a button showing the current choice; click opens the list below.
--- options = { { key, label }, ... }
+-- getOptions() returns { { key, label }, ... }; asked again on every refresh, so
+-- a list that grows (profiles) stays right.
 ---------------------------------------------------------------------------
 local choices = {}
-local function choice(parent, text, options, get, set)
+local function choice(parent, text, getOptions, get, set)
+	local options = getOptions()
 	local holder = CreateFrame("Frame", nil, parent)
 	holder:SetSize(300, 52)
 	local label = holder:CreateFontString(nil, "OVERLAY")
@@ -315,15 +321,16 @@ local function choice(parent, text, options, get, set)
 
 	list = CreateFrame("Frame", nil, box)
 	list:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -2)
-	list:SetSize(220, #options * 22 + 8)
 	list:SetFrameStrata("FULLSCREEN_DIALOG")
 	local bg = A.Panel(list, 0.98)
 	bg:SetAllPoints()
 	A.Wrap(list, list, 10, true)
 	list:Hide()
 	list:EnableMouse(true)
-	for i, o in ipairs(options) do
+	local rows, drawn = {}, nil
+	local function addRow(i, o)
 		local row = CreateFrame("Button", nil, list)
+		rows[i] = row
 		row:SetSize(212, 22)
 		row:SetPoint("TOPLEFT", 4, -4 - (i - 1) * 22)
 		local fs = row:CreateFontString(nil, "OVERLAY")
@@ -351,7 +358,25 @@ local function choice(parent, text, options, get, set)
 		end)
 	end
 
-	holder.refresh = function() box.label:SetText(labelOf(get())) end
+	-- the rows are made anew only when the options changed
+	local function fill()
+		local sig = {}
+		for i, o in ipairs(options) do sig[i] = tostring(o[1]) .. "=" .. tostring(o[2]) end
+		sig = table.concat(sig, "\n")
+		if sig == drawn then return end
+		drawn = sig
+		for _, row in ipairs(rows) do row:Hide() end
+		wipe(rows)
+		for i, o in ipairs(options) do addRow(i, o) end
+		list:SetSize(220, #options * 22 + 8)
+	end
+	fill()
+
+	holder.refresh = function()
+		options = getOptions()
+		fill()
+		box.label:SetText(labelOf(get()))
+	end
 	holder:SetScript("OnHide", function() list:Hide() end)
 	choices[#choices + 1] = holder
 	return holder
@@ -380,6 +405,7 @@ end
 local function npRefresh() if A.NameplatesRefresh then A.NameplatesRefresh() end end
 
 local function refreshBars() if A.RefreshActionButtons then A.RefreshActionButtons() end end
+local function upcomingRefresh() if A.RefreshUpcoming then A.RefreshUpcoming() end end
 
 local GROUPS
 GROUPS = {
@@ -455,14 +481,6 @@ GROUPS = {
 				end
 			end).msg:SetText("Paste a string, then Import.")
 		end, nil, "Replaces your OxUI settings with a pasted export string (after a reload)." },
-		{ "button", "Show hidden frames", function()
-			local later = false
-			for path in pairs(A.db.hidden) do
-				if not A.UnhidePath(path) then later = true end
-			end
-			wipe(A.db.hidden)
-			if later then markReload() end
-		end },
 	} },
 	{ name = "Hide anything", items = function()   -- built when the window opens (needs saved settings)
 		local items = {
@@ -482,30 +500,9 @@ GROUPS = {
 						elseif not A.RefreshFlag(e.key) then
 							markReload()     -- its part only reads it at load
 						end
-						-- the disc's remembered spots are forgotten once it's shown (after bringing them back)
-						if e.key == "daynight" and not v then wipe(A.db.dayNightPaths) end
 					end, e.tip }
 			end
 		end
-		-- whatever you hid by hovering it (/ox hide)
-		items[#items + 1] = { "heading", "Hidden with /ox hide" }
-		local any = false
-		for path in pairs(A.db and A.db.hidden or {}) do
-			any = true
-			items[#items + 1] = { "check", path,
-				function() return A.db.hidden[path] == true end,
-				function(v)
-					A.db.hidden[path] = v or nil
-					if v then
-						local f = A.Resolve(path)
-						if type(f) == "table" and f.GetObjectType then A.Retire(f) end
-					elseif not A.UnhidePath(path) then
-						markReload()
-					end
-				end,
-				"Untick to bring it back." }
-		end
-		if not any then items[#items + 1] = { "note", "Nothing hidden with /ox hide yet." } end
 		return items
 	end },
 	{ name = "Style", items = {
@@ -544,7 +541,7 @@ GROUPS = {
 	} },
 	{ name = "Cooldowns", part = "cooldowns", label = "Class panel", items = {
 		{ "check", "Faded out of combat", function() return A.db.cdFadeOOC ~= false end,
-			function(v) A.db.cdFadeOOC = v end },
+			function(v) A.db.cdFadeOOC = v; if A.CooldownsRefresh then A.CooldownsRefresh() end end },
 		{ "check", "Pulse on missing buffs", function() return A.db.cdPulse ~= false end,
 			function(v) A.db.cdPulse = v; if A.CooldownsRefresh then A.CooldownsRefresh() end end,
 			"Stance or aura, blessings and self-buffs (armor, Fortitude, aspects...) glow when they're missing; seal, Battle Shout and weapon imbue pulse red in combat." },
@@ -555,6 +552,8 @@ GROUPS = {
 		{ "check", "Blood health bars", function() return A.db.bloodHealth ~= false end,
 			function(v) A.db.bloodHealth = v; markReload() end,
 			"Crimson liquid health fills, with friend/foe shown as a thin colored line on top. Off: health colored by reaction. Takes effect after reloading the UI." },
+		{ "check", "Players' full names (first and last)", function() return A.db.ufFullNames ~= false end,
+			function(v) A.db.ufFullNames = v; if A.RefreshUnitNames then A.RefreshUnitNames() end end },
 		{ "check", "Party frames", function() return A.db.partyFrames ~= false end,
 			function(v) A.db.partyFrames = v; markReload() end,
 			"Your group in the same look, stacked on the left, with their debuffs and a fade when out of range. Hidden in raids. Off: Blizzard's party frames. Takes effect after reloading the UI." },
@@ -713,6 +712,8 @@ GROUPS = {
 			function(v) A.db.clock24 = v; if A.RefreshMinimap then A.RefreshMinimap() end end },
 		{ "check", "Coordinates", function() return A.db.coords end,
 			function(v) A.db.coords = v; if A.RefreshMinimap then A.RefreshMinimap() end end },
+		{ "check", "OxUI menu icon next to the zone name", function() return A.db.minimapMenu end,
+			function(v) A.db.minimapMenu = v; if A.RefreshMinimap then A.RefreshMinimap() end end },
 		{ "check", "Addon button drawer pinned open", function() return A.db.drawerOpen end,
 			function(v) if A.SetDrawer then A.SetDrawer(v) end end },
 		{ "check", "Hide bag buttons", function() return A.db.hideBags end,
@@ -787,6 +788,21 @@ GROUPS = {
 		end },
 	} },
 	{ name = "Character", part = "character", label = "Enchant labels on the character sheet", items = {} },
+	{ name = "Upcoming", part = "upcoming", label = "Upcoming spells in the spell book", items = {
+		{ "choice", "Show", function()
+			return { { "all", "New spells and higher ranks" }, { "new", "New spells only" }, { "ranks", "Higher ranks only" } }
+		end, function() return A.db.upcoming.show end, function(v) A.db.upcoming.show = v; upcomingRefresh() end },
+		{ "slider", "Levels ahead", 0, 20, 2, function() return A.db.upcoming.ahead end,
+			function(v) A.db.upcoming.ahead = v; upcomingRefresh() end, function(v) return v == 0 and "all" or tostring(v) end },
+		{ "check", "Prices", function() return A.db.upcoming.price end,
+			function(v) A.db.upcoming.price = v; upcomingRefresh() end },
+		{ "check", "Total price per level", function() return A.db.upcoming.total end,
+			function(v) A.db.upcoming.total = v; upcomingRefresh() end },
+		{ "check", "Spells on the level-up banner", function() return A.db.upcoming.banner end,
+			function(v) A.db.upcoming.banner = v end, "The spells you can train at the new level, and what they cost." },
+		{ "check", "Chat message on level-up", function() return A.db.upcoming.chat end,
+			function(v) A.db.upcoming.chat = v end, "How many spells you can train at the new level, and what they cost." },
+	} },
 	{ name = "Weapons & consumables", part = "poisons", label = "Weapon and consumables button", items = {
 		{ "check", "Swap hands", function() return A.db.poisons and A.db.poisons.swap end,
 			function() if A.PoisonCommand then A.PoisonCommand("swap") end end,
@@ -887,7 +903,7 @@ local function buildPage(parent, g)
 			end
 			put(b, 32, text)
 		elseif kind == "choice" then
-			put(choice(page, it[2], it[3](), it[4], it[5]), 60, text)
+			put(choice(page, it[2], it[3], it[4], it[5]), 60, text)
 		elseif kind == "note" then
 			local n = note(page, it[2])
 			put(n, n:GetStringHeight() + 10)

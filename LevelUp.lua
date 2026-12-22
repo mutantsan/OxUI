@@ -1,6 +1,7 @@
 -- OxUI Level Up: Blizzard's "You've Reached Level N" toast is replaced by an
 -- iron-framed banner that also lists what the level gave you:
 --   +23 Health   +20 Mana   +1 Strength   (in columns, and talent points)
+-- and the spells you can now train, from the Upcoming part.
 -- Health/mana and talent points come from PLAYER_LEVEL_UP; the attribute gains
 -- are measured (base stats before vs. after), since the event's stat arguments
 -- are laid out differently between client flavors.
@@ -8,7 +9,7 @@
 
 local _, A = ...
 
-local banner, title, level, stats, extra
+local banner, title, level, stats, extra, spells
 local base = {}           -- base attributes at the last snapshot
 local suppressUntil = 0   -- Blizzard level toasts shown before this time are skipped
 
@@ -38,6 +39,7 @@ end
 -- the name left-aligned, so the columns line up. A short last row is centered.
 local COLS, CELL_W, NUM_W, ROW_H = 3, 140, 44, 18
 local cells = {}
+local ICON, ICON_GAP, MAX_ICONS = 28, 6, 12
 
 ---------------------------------------------------------------------------
 -- The banner
@@ -71,7 +73,8 @@ local function build()
 	level = banner:CreateFontString(nil, "OVERLAY")
 	level:SetFont(A.FONT_TITLE, A.FS(38), "")
 	level:SetPoint("TOP", strip, "BOTTOM", 0, -6)
-	level:SetTextColor(1, 0.84, 0.36)
+	if A.Flat() then level:SetTextColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
+	else level:SetTextColor(1, 0.84, 0.36) end
 	level:SetShadowColor(0, 0, 0, 1)
 	level:SetShadowOffset(2, -2)
 
@@ -136,13 +139,73 @@ local function build()
 	extra:SetShadowColor(0, 0, 0, 1)
 	extra:SetShadowOffset(1, -1)
 
+	-- spells to train: a caption over a row of icons
+	spells = CreateFrame("Frame", nil, banner)
+	spells:SetSize(COLS * CELL_W, 48)
+	spells.text = spells:CreateFontString(nil, "OVERLAY")
+	spells.text:SetFont(A.FONT_BODY, A.FS(12), "")
+	spells.text:SetPoint("TOP")
+	spells.text:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])
+	spells.text:SetShadowColor(0, 0, 0, 1)
+	spells.text:SetShadowOffset(1, -1)
+	spells.icons = {}
+	for i = 1, MAX_ICONS do
+		local b = CreateFrame("Frame", nil, spells)
+		b:SetSize(ICON, ICON)
+		local edge = b:CreateTexture(nil, "BACKGROUND")
+		edge:SetPoint("TOPLEFT", -1, 1)
+		edge:SetPoint("BOTTOMRIGHT", 1, -1)
+		edge:SetColorTexture(A.C.bronze[1], A.C.bronze[2], A.C.bronze[3], 1)
+		b.icon = b:CreateTexture(nil, "ARTWORK")
+		b.icon:SetAllPoints()
+		b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+		b:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM", 0, -4)
+			GameTooltip:SetSpellByID(self.id)
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", GameTooltip_Hide)
+		b:SetScript("OnHide", function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+		b:SetScript("OnMouseDown", function() A.FadeOut(banner, 0.2) end)
+		spells.icons[i] = b
+	end
+	spells:Hide()
+
 	-- click to dismiss
 	banner:EnableMouse(true)
 	banner:SetScript("OnMouseDown", function() A.FadeOut(banner, 0.2) end)
 end
 
+local function showSpells(list, cost)
+	local n = list and #list or 0
+	spells:SetShown(n > 0)
+	if n == 0 then return end
+	spells.text:SetText(format("%d %s to train%s", n, n == 1 and "spell" or "spells",
+		cost > 0 and ("   " .. C_CurrencyInfo.GetCoinTextureString(cost, 12)) or ""))
+	local shown = math.min(n, MAX_ICONS)
+	for i, b in ipairs(spells.icons) do
+		local e = list[i]
+		b:SetShown(i <= shown)
+		if i <= shown then
+			b.id = e.id
+			b.icon:SetTexture(e.icon)
+			b:ClearAllPoints()
+			b:SetPoint("TOP", spells, "TOP", (i - (shown + 1) / 2) * (ICON + ICON_GAP), -20)
+		end
+	end
+end
+
 local hideTimer
-local function show(lvl, gains, talents)
+-- stays while the mouse is on it
+local hideAfter
+function hideAfter(seconds)
+	if hideTimer then hideTimer:Cancel() end
+	hideTimer = C_Timer.NewTimer(seconds, function()
+		if banner:IsMouseOver() then hideAfter(1) else A.FadeOut(banner, 0.6) end
+	end)
+end
+
+local function show(lvl, gains, talents, list, cost)
 	title:SetText("You've Reached")
 	level:SetText("Level " .. lvl)
 	local n = math.min(#gains, #cells)
@@ -172,12 +235,18 @@ local function show(lvl, gains, talents)
 	-- header 28 + level ~46 + rule gap 14, then the grid and the talent line
 	local h = 98
 	if n > 0 then h = h + rows * ROW_H + 2 end
-	if extra:GetText() ~= "" then h = h + 18 end
+	local hasExtra = talents and talents > 0
+	if hasExtra then h = h + 18 end
+	showSpells(list, cost)
+	if spells:IsShown() then
+		spells:ClearAllPoints()
+		spells:SetPoint("TOP", hasExtra and extra or stats, "BOTTOM", 0, -8)
+		h = h + 60
+	end
 	banner:SetHeight(h)
 	banner:SetAlpha(0)
 	A.FadeIn(banner, 0.35)
-	if hideTimer then hideTimer:Cancel() end
-	hideTimer = C_Timer.NewTimer(A.Tune("lu.time"), function() A.FadeOut(banner, 0.6) end)
+	hideAfter(A.Tune("lu.time"))
 end
 
 ---------------------------------------------------------------------------
@@ -196,9 +265,8 @@ local function onLevelUp(lvl, hp, power, talents)
 		local gains = {}
 		if hp and hp > 0 then gains[#gains + 1] = chip(hp, "Health") end
 		if power and power > 0 then
-			local _, token = UnitPowerType("player")
-			local name = token and _G[token] or "Mana"
-			gains[#gains + 1] = chip(power, name)
+			-- always mana, also when you level as a cat or bear
+			gains[#gains + 1] = chip(power, MANA or "Mana")
 		end
 		local now = readBase()
 		for i = 1, 5 do
@@ -207,7 +275,10 @@ local function onLevelUp(lvl, hp, power, talents)
 			end
 		end
 		base = now
-		show(lvl or UnitLevel("player"), gains, talents)
+		lvl = lvl or UnitLevel("player")
+		local list, cost
+		if A.UpcomingAt then list, cost = A.UpcomingAt(lvl) end
+		show(lvl, gains, talents, list, cost)
 	end)
 end
 
@@ -229,7 +300,14 @@ end
 
 function A.PreviewLevelUp()
 	local lvl = UnitLevel("player")
-	show(lvl, { chip(23, "Health"), chip(20, "Mana"), chip(1, "Strength"), chip(1, "Stamina") }, lvl >= 10 and 1 or 0)
+	-- the spells of the next level that has any
+	local list, cost
+	for l = lvl + 1, 60 do
+		if A.UpcomingAt then list, cost = A.UpcomingAt(l) end
+		if not list or #list > 0 then break end
+	end
+	show(lvl, { chip(23, "Health"), chip(20, "Mana"), chip(1, "Strength"), chip(1, "Stamina") }, lvl >= 10 and 1 or 0,
+		list, cost)
 end
 
 A.Tunable("Level-up banner", "lu.scale", "Size", 100, 60, 150, 5, { fmt = A.PCT,

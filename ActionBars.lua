@@ -459,6 +459,7 @@ function A.LineUpBars(quiet)
 
 	-- stance bar / pet bar: on top of the stack, at its left / right edge. Found by
 	-- their buttons; if Edit Mode doesn't manage one, it is placed directly.
+	local oldTop = A.db.topBars
 	A.db.topBars = {}
 	for bar, side in pairs(TOP) do
 		local l, b, w, h = rectOf(bar)
@@ -504,7 +505,7 @@ function A.LineUpBars(quiet)
 		sys.isInDefaultPosition = false
 	end
 	local ok, err = saveAndApply(info)
-	if not ok then return fail(err) end
+	if not ok then A.db.topBars = oldTop return fail(err) end
 	return true
 end
 
@@ -563,10 +564,21 @@ function A.ShiftBars(dx, dy)
 			end
 		end
 	end
-	for _, p in pairs(A.db.topBars or {}) do p[1] = math.floor(p[1] + dx + 0.5); p[2] = math.floor(p[2] + dy + 0.5) end
-	A.db.barsOffsetX = (A.db.barsOffsetX or 0) + dx
+	-- saving places the top bars too, so the new spots go in first, and back out
+	-- if Edit Mode refuses
+	local oldTop, oldX = A.db.topBars, A.db.barsOffsetX
+	if oldTop then
+		A.db.topBars = {}
+		for name, p in pairs(oldTop) do
+			A.db.topBars[name] = { math.floor(p[1] + dx + 0.5), math.floor(p[2] + dy + 0.5) }
+		end
+	end
+	A.db.barsOffsetX = (oldX or 0) + dx
 	local ok, err = saveAndApply(info)
-	if not ok then A.Print(err) end
+	if not ok then
+		A.db.topBars, A.db.barsOffsetX = oldTop, oldX
+		A.Print(err)
+	end
 	return ok
 end
 

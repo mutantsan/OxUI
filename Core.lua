@@ -247,6 +247,7 @@ end
 
 local defaults = {
 	clock24 = true,     -- 24h clock in the minimap footer
+	minimapMenu = true, -- the ox on the minimap banner, opens the settings
 	coords  = true,     -- coordinates in the minimap footer
 	hideBags = true,    -- hide the bag buttons next to the micro menu
 	style = "iron",     -- look: "iron" (default), "gold", or a flat theme; see A.STYLES
@@ -259,9 +260,8 @@ local defaults = {
 	            tracker = true, meter = true, character = true,
 	            xpbar = true, buffs = true, poisons = true, levelup = true, castbar = true, cooldowns = true,
 	            skins = true, raidframes = true, nameplates = true, gather = true, combattext = true,
-	            loot = true },
-	hidden = {},        -- frames hidden with /ox hide, by name,
-	hide = { daynight = true },   -- Hide anything page (A.HIDEABLE keys)
+	            loot = true, upcoming = true },
+	hide = { othercoords = true },   -- Hide anything page (A.HIDEABLE keys)
 	np = { width = 124, height = 10, nameSize = 10, healthText = "percent", level = true,
 	       classColors = true, cast = true, auras = 5, fade = 70, targetScale = 110,
 	       friendlyMode = "name", friendNameSize = 12 },   -- friendly plates: "name" only, "full" plate, or "blizzard"
@@ -272,6 +272,7 @@ local defaults = {
 	         rolls = true, rollTime = 10,                                  -- roll cards (rollTime: result stays, s)
 	         rollList = "hover" },    -- who rolled what: on "hover", or "always"
 	ct = {},            -- combat text (CombatText.lua fills its defaults)
+	upcoming = { show = "all", ahead = 0, price = true, total = true, chat = false, banner = true },   -- spell book tab (show: "all", "new", "ranks"; ahead: levels, 0 = all)
 	raidName = 10,      -- raid frames: name size
 	raidBar = "auto",   -- and health bar: "auto" (as the unit frames), "blood", "bar", "flat"
 	gatherQuest = true, -- highlight quest objects too
@@ -526,9 +527,9 @@ function A.Print(msg)
 end
 
 ---------------------------------------------------------------------------
--- /ox hide: retire the named frame under the mouse and remember it
+-- Frames and their addresses
 ---------------------------------------------------------------------------
--- Big containers that must never be hidden this way.
+-- Big containers that must never be retired whole.
 local NEVER = {}
 local function never(f)
 	if not next(NEVER) then
@@ -564,37 +565,21 @@ local function resolve(path)
 	return obj
 end
 
-function A.HideUnderMouse()
-	local f = GetMouseFoci and GetMouseFoci()[1] or (GetMouseFocus and GetMouseFocus())
-	-- climb to the first thing with an address, but never to a big container
-	local path
-	while f and not never(f) do
-		path = pathOf(f)
-		if path and not path:find("^OxUI") then break end
-		path = nil
-		f = f.GetParent and f:GetParent()
-	end
-	if not path then A.Print("can't hide that one by hovering; tell Claude what it is") return end
-	if f:IsProtected() and InCombatLockdown() then A.Print("not in combat") return end
-	A.db.hidden[path] = true
-	A.Retire(f)
-	A.Print("hid " .. path .. " (/ox unhide to bring it back)")
-end
-
 A.PathOf, A.Resolve = pathOf, resolve
 
 ---------------------------------------------------------------------------
 -- Hide anything: the catalog behind the settings page of that name. Each entry
 -- names the frames to retire; A.db.hide[key] = true hides them. Bringing one
 -- back needs a reload (a retired frame has left the UI). Entries with `flag`
--- are read by their part instead (the day/night disc, the combat icon).
+-- are read by their part instead (the combat icon, say).
 ---------------------------------------------------------------------------
 local function cl() return MinimapCluster end
 A.HIDEABLE = {
 	{ section = "Minimap" },
 	{ key = "minimap", label = "The whole minimap", flag = true,
 	  tip = "With its zone banner, clock and coordinates, the micro menu under it and the addon drawer." },
-	{ key = "daynight", label = "Day/night disc (sun / moon)", flag = true },
+	{ key = "othercoords", label = "Other addons' coordinates", flag = true,
+	  tip = "Coordinate text another addon or the game puts on the minimap, next to OxUI's own." },
 	{ key = "tracking", label = "Tracking button", frames = function() return { cl() and cl().Tracking, MiniMapTracking } end },
 	{ key = "mail", label = "Mail icon", frames = function()
 		local ind = cl() and cl().IndicatorFrame
@@ -967,7 +952,7 @@ end
 
 function A.Hidden(key) return A.db and A.db.hide and A.db.hide[key] == true end
 
--- Bring back one catalog entry's frames, or a path hidden with /ox hide.
+-- Bring back one catalog entry's frames.
 -- Returns false when something has to wait for a reload.
 function A.UnhideEntry(key)
 	for _, e in ipairs(A.HIDEABLE) do
@@ -991,10 +976,10 @@ function A.RefreshFlag(key)
 		if hidden then A.ApplyHides() return true end
 		for _, fr in ipairs({ MinimapCluster, Minimap }) do if fr then fr:Show() end end
 		return true
-	elseif key == "daynight" then
-		if not hidden then return A.ShowDayNight and A.ShowDayNight() or false end
-		if A.HideDayNight then A.HideDayNight() return true end
-		return false
+	elseif key == "othercoords" then
+		local fn = hidden and A.HideOtherCoords or not hidden and A.ShowOtherCoords
+		if not fn then return false end
+		return fn() ~= false
 	elseif key == "pvpicon" then
 		if A.UpdatePvPIcon then A.UpdatePvPIcon() return true end
 		return false
@@ -1008,12 +993,6 @@ function A.RefreshFlag(key)
 	elseif key == "bags" then
 		return A.ApplyBags and A.ApplyBags() or false
 	end
-	return false
-end
-
-function A.UnhidePath(path)
-	local f = resolve(path)
-	if type(f) == "table" and f.GetObjectType then return A.Unretire(f) end
 	return false
 end
 
@@ -1040,8 +1019,14 @@ function A.ApplyHides()
 		end
 	end
 	if UIErrorsFrame then
-		if A.Hidden("errors") then UIErrorsFrame:UnregisterEvent("UI_ERROR_MESSAGE")
-		else UIErrorsFrame:RegisterEvent("UI_ERROR_MESSAGE") end
+		-- only switched back on if OxUI switched them off: another addon may have silenced them
+		if A.Hidden("errors") then
+			UIErrorsFrame:UnregisterEvent("UI_ERROR_MESSAGE")
+			A.errorsOff = true
+		elseif A.errorsOff then
+			UIErrorsFrame:RegisterEvent("UI_ERROR_MESSAGE")
+			A.errorsOff = nil
+		end
 	end
 end
 
@@ -1061,16 +1046,7 @@ do
 	end)
 end
 
--- Hide a frame for good from code (same store as /ox hide). Returns its path.
-function A.HideForGood(f)
-	local path = f and pathOf(f)
-	if not path or path:find("^OxUI") or never(f) then return end
-	A.db.hidden[path] = true
-	A.Retire(f)
-	return path
-end
-
--- /ox what: what is under the mouse, for telling Claude exactly what to hide or fix.
+-- /ox what: what is under the mouse, for telling Claude exactly what to fix.
 function A.WhatUnderMouse()
 	local f = GetMouseFoci and GetMouseFoci()[1] or (GetMouseFocus and GetMouseFocus())
 	local function art(r)
@@ -1143,50 +1119,6 @@ function A.WhatUnderMouse()
 		depth = depth + 1
 	end
 end
-
-local function retireSaved()
-	for path in pairs(A.db.hidden) do
-		local f = resolve(path)
-		if type(f) == "table" and f.GetObjectType and not never(f) then A.Retire(f) end
-	end
-end
-
--- Paths that stopped pointing at anything (a Blizzard patch renamed a frame)
--- are dropped, counted over logins so a frame that just isn't made yet stays:
--- 3 logins when the path's first part exists but the rest is gone, 10 when
--- nothing of it exists (it may belong to an addon that loads on demand).
-local function pruneHidden()
-	A.db.hiddenMiss = A.db.hiddenMiss or {}
-	local miss, dropped = A.db.hiddenMiss, {}
-	for path in pairs(A.db.hidden) do
-		local f = resolve(path)
-		if type(f) == "table" and f.GetObjectType then
-			miss[path] = nil
-		else
-			miss[path] = (miss[path] or 0) + 1
-			local root = resolve(path:match("^[^%.]+"))
-			if miss[path] >= (root ~= nil and 3 or 10) then dropped[#dropped + 1] = path end
-		end
-	end
-	for _, path in ipairs(dropped) do
-		A.db.hidden[path], miss[path] = nil, nil
-	end
-	for path in pairs(miss) do
-		if not A.db.hidden[path] then miss[path] = nil end   -- unhidden since
-	end
-	if #dropped > 0 then
-		table.sort(dropped)
-		A.Print("no longer hiding " .. table.concat(dropped, ", ") .. " (gone from the game)")
-	end
-end
-
-local saved = CreateFrame("Frame")
-saved:RegisterEvent("PLAYER_ENTERING_WORLD")
-saved:SetScript("OnEvent", function(_, _, isLogin)
-	retireSaved()
-	C_Timer.After(3, retireSaved)
-	if isLogin then C_Timer.After(15, pruneHidden) end
-end)
 
 ---------------------------------------------------------------------------
 -- Fine-tuning: the small numbers of every part (sizes, gaps, fonts, opacity)
@@ -1323,12 +1255,13 @@ local function snapSave(spec)
 	-- saved by the corner the frame grows from (buffs grow leftward: TOPRIGHT)
 	local right = spec.point == "TOPRIGHT"
 	local x = (right and (l + w) or l) - UIParent:GetWidth() / 2
-	local y = (b + h) - UIParent:GetHeight() / 2
+	local low = spec.point == "BOTTOMLEFT"   -- grows upward (the class panel)
+	local y = (low and b or (b + h)) - UIParent:GetHeight() / 2
 	if not IsShiftKeyDown() then
 		x = math.floor(x / GRID + 0.5) * GRID
 		y = math.floor(y / GRID + 0.5) * GRID
 	end
-	local p = { right and "TOPRIGHT" or "TOPLEFT", "UIParent", "CENTER", math.floor(x / s + 0.5), math.floor(y / s + 0.5) }
+	local p = { right and "TOPRIGHT" or low and "BOTTOMLEFT" or "TOPLEFT", "UIParent", "CENTER", math.floor(x / s + 0.5), math.floor(y / s + 0.5) }
 	if spec.save then spec.save(p) else A.db.pos[spec.key] = p end
 end
 
@@ -1583,6 +1516,13 @@ local MIGRATIONS = {
 	end,
 	-- 4: retired one-time flags
 	function(db) db.iconSizeSet = nil; db.npError = nil end,   -- npError: now in the error log
+	-- 5: the day/night disc could be mistaken for an addon button with a moon or
+	-- calendar icon, and that was remembered: forget them, the real one is found again
+	function(db) db.dayNightPaths = nil end,
+	-- 6: /ox hide is gone, and its list with it
+	function(db) db.hidden = nil; db.hiddenMiss = nil end,
+	-- 7: the day/night disc is always hidden, no longer a choice
+	function(db) if db.hide then db.hide.daynight = nil end end,
 }
 
 local function migrate(db)
@@ -1600,7 +1540,7 @@ end
 ---------------------------------------------------------------------------
 local applyTable
 local NOT_EXPORTED = { errors = true, reports = true, layoutBackup = true, gatherSaved = true, npNPCSaved = true, combatLogPrev = true, schema = true,
-	whisperModeSet = true, hidden = true, hiddenMiss = true, dayNightPaths = true, profiles = true, activeProfile = true }
+	whisperModeSet = true, dayNightPaths = true, profiles = true, activeProfile = true }
 local function ser(v, out)
 	local t = type(v)
 	if t == "table" then
@@ -1926,9 +1866,6 @@ SlashCmdList.OXUI = function(msg)
 	elseif cmd == "combattext" or cmd == "ct" then
 		if A.PreviewCombatText then A.PreviewCombatText() else A.Print("the combat text part is off") end
 		return
-	elseif cmd == "hide" then
-		A.HideUnderMouse()
-		return
 	elseif cmd == "probe" then
 		-- what this client lets addons read about the target (for Claude)
 		local u = "target"
@@ -1959,18 +1896,6 @@ SlashCmdList.OXUI = function(msg)
 	elseif cmd == "what" then
 		A.WhatUnderMouse()
 		return
-	elseif cmd == "unhide" then
-		local later = false
-		for path in pairs(A.db.hidden) do
-			if not A.UnhidePath(path) then later = true end
-		end
-		wipe(A.db.hidden)
-		A.Print("nothing is hidden any more" .. (later and " (some come back after /reload)" or ""))
-		return
-	elseif cmd == "bags" then
-		A.db.hideBags = not A.db.hideBags
-		local now = A.ApplyBags and A.ApplyBags()
-		A.Print("bag buttons: " .. (A.db.hideBags and "hidden" or "shown") .. (now and "" or " (takes effect after /reload)"))
 	elseif cmd == "chat" and (arg == "toggle" or arg == "hide" or arg == "show") then
 		-- for macros: /ox chat toggle (the same as the button beside the chat)
 		local hide = arg == "hide" or (arg == "toggle" and not A.char.chatHidden)
@@ -1994,8 +1919,6 @@ SlashCmdList.OXUI = function(msg)
 		A.Print("commands (or just /ox for the settings window):")
 		print("  /ox clock - 24h / 12h clock")
 		print("  /ox coords - show or hide coordinates")
-		print("  /ox hide - hide the thing under the mouse, for good (hover it, then type this)")
-		print("  /ox unhide - bring back everything hidden that way")
 		print("  /ox what - name the thing under the mouse (for reporting)")
 		print("  /ox errors - the last errors OxUI hit (full: with stacks, clear: empty the list)")
 		print("  /ox meter FrameName - which frame is the damage meter (from /fstack)")

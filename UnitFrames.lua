@@ -352,7 +352,12 @@ local CLASSIFICATION = { elite = "Elite", rareelite = "Rare Elite", rare = "Rare
 
 local function updateName(f)
 	local u = f.unit
-	local name = UnitName(u)
+	-- characters have two names here; UnitName's second value is the last one
+	local name, last = UnitName(u)
+	if A.db.ufFullNames ~= false and readable(last) and last ~= "" and flag(UnitIsPlayer, u) then
+		local ok, full = pcall(function() return name .. " " .. last end)
+		if ok then name = full end
+	end
 	if name == nil or not pcall(f.name.SetText, f.name, name) then f.name:SetText("") end
 	-- players: name in their class color
 	local cc = flag(UnitIsPlayer, u) and classColor(u)
@@ -582,6 +587,14 @@ local function buildCombo(f)
 		return t
 	end
 
+	-- the setting's metal; flat themes: their own border and trough colors
+	local rim, bevel, socket, core = { 1.00, 0.84, 0.46 }, { 0.62, 0.42, 0.14 }, { 0.16, 0.09, 0.04 }, { 1.00, 0.86, 0.50 }
+	if A.Flat() then
+		local a = A.C.amber
+		rim, bevel, socket = A.C.edge2, A.C.umber, A.C.slot
+		core = { (a[1] + 1) / 2, (a[2] + 1) / 2, (a[3] + 1) / 2 }
+	end
+
 	local function gem(i)
 		local g = holder.gems[i]
 		if g then return g end
@@ -589,11 +602,11 @@ local function buildCombo(f)
 		g:SetSize(STEP, STEP)
 		g.diamonds = {}
 		diamond(g, "BACKGROUND", 0, -3, 0, 0, 0, 0.55)                       -- shadow
-		diamond(g, "BORDER", 0, 0, 1.00, 0.84, 0.46)                          -- gold setting
-		diamond(g, "BORDER", 1, 3, 0.62, 0.42, 0.14)                          -- setting, lower bevel
-		diamond(g, "ARTWORK", 0, 5, 0.16, 0.09, 0.04)                         -- socket
+		diamond(g, "BORDER", 0, 0, rim[1], rim[2], rim[3])                    -- gold setting
+		diamond(g, "BORDER", 1, 3, bevel[1], bevel[2], bevel[3])              -- setting, lower bevel
+		diamond(g, "ARTWORK", 0, 5, socket[1], socket[2], socket[3])          -- socket
 		g.fill = diamond(g, "ARTWORK", 1, 7, A.C.amber[1], A.C.amber[2], A.C.amber[3])
-		g.core = diamond(g, "ARTWORK", 2, 11, 1.00, 0.86, 0.50)               -- lit core
+		g.core = diamond(g, "ARTWORK", 2, 11, core[1], core[2], core[3])      -- lit core
 		g.shine = g:CreateTexture(nil, "OVERLAY")
 		g.shine:SetSize(3, 3)
 		g.shine:SetPoint("CENTER", -2, 3)
@@ -1244,6 +1257,7 @@ local function partyDebuffs(f)
 	ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 	ev:SetScript("OnEvent", update)
 	f:HookScript("OnShow", update)
+	return row
 end
 
 -- Role (tank / healer / damage), when the group has them set: the bare icon inside
@@ -1324,6 +1338,44 @@ local function partyBuffs(f)
 	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 	ev:SetScript("OnEvent", update)
 	f:HookScript("OnShow", update)
+end
+
+-- Made-up buffs and debuffs for the preview. The client's own rows can't be filled
+-- by hand, so the buffs get stand-in icons in the same spot. nil clears them.
+local function partySampleAuras(f, row)
+	local top = CreateFrame("Frame", nil, f.hp)
+	top:SetAllPoints()
+	top:SetFrameLevel(f.hp:GetFrameLevel() + 6)
+	top:Hide()
+	local icons = {}
+	for i = 1, PARTY_BUFFS do
+		local t = top:CreateTexture(nil, "ARTWORK")
+		t:SetSize(PARTY_BUFF_SZ, PARTY_BUFF_SZ)
+		t:SetPoint("TOPRIGHT", -2 - (i - 1) * (PARTY_BUFF_SZ + 2), -2)
+		t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		icons[i] = t
+	end
+	function f.sampleAuras(buffs, debuffs)
+		top:SetShown(buffs ~= nil)
+		for i, t in ipairs(icons) do
+			local icon = buffs and buffs[i]
+			if icon then t:SetTexture("Interface\\Icons\\" .. icon) end
+			t:SetShown(icon ~= nil)
+		end
+		if not debuffs and UnitExists(f.unit) then return end   -- somebody real by now: theirs
+		for i, b in ipairs(row.buttons) do
+			local d = debuffs and debuffs[i]
+			if d then
+				local c = d[2] and DebuffTypeColor and DebuffTypeColor[d[2]]
+				b.icon:SetTexture("Interface\\Icons\\" .. d[1])
+				b.edge:SetBackdropBorderColor(c and c.r or A.C.edge2[1], c and c.g or A.C.edge2[2], c and c.b or A.C.edge2[3], 1)
+				b.auraID = nil
+				b.count:SetText(d[3] or "")
+				b.cd:SetCooldown(GetTime() - i * 2, 20 + i)
+			end
+			b:SetShown(d ~= nil)
+		end
+	end
 end
 
 -- Ready check: a tick, cross or question mark over each portrait while it runs,
@@ -1409,8 +1461,9 @@ local function buildParty()
 			self.lead:SetShown(flag(UnitIsGroupLeader, self.unit) == true)
 			self.updateRole()
 		end
-		partyDebuffs(f)
+		local row = partyDebuffs(f)
 		partyBuffs(f)
+		partySampleAuras(f, row)
 		watch(f)
 		header.members[i] = f
 	end
@@ -1482,7 +1535,7 @@ local function resizeFrame(f, opts)
 		end
 	end
 	f.strip:SetHeight(opts.nameH)
-	f.hp:SetHeight(opts.hpH)
+	f.hp:SetHeight(f.powHidden and opts.hpH + opts.powH + 1 or opts.hpH)   -- no power: its room too
 	f.pow:SetHeight(opts.powH)
 	local nf = A.FS(opts.nameFont or (opts.nameH >= 16 and 12 or 10))
 	f.name:SetFont(A.FONT_BODY, nf, "")
@@ -1492,6 +1545,15 @@ local function resizeFrame(f, opts)
 		b[1].right:SetFont(A.FONT_BODY, A.FS(b[2]), "OUTLINE")
 	end
 	updateAll(f)
+end
+
+-- settings window: full names switched
+function A.RefreshUnitNames()
+	for _, f in pairs(frames) do
+		for _, m in ipairs(f.members or { f }) do
+			if UnitExists(m.unit) then updateName(m) end
+		end
+	end
 end
 
 local pendingResize
@@ -1536,10 +1598,15 @@ local SAMPLES = {
 	           auras = { "Ability_Rogue_Rupture", "Ability_Gouge", "Ability_Warrior_Sunder", "Spell_Fire_Immolation" } },
 	tot    = { name = "Borin", level = "12", hp = 0.85, max = 900, react = "friendly", pow = 0.3, powMax = 100, power = "RAGE" },
 	pet    = { name = "Wolf", level = "12", hp = 1, max = 640, react = "friendly", pow = 0.8, powMax = 100, power = "FOCUS" },
-	{ name = "Borin Stonehelm", class = "WARRIOR", level = "17", hp = 0.45, max = 1650, react = "friendly", pow = 0.6, powMax = 100, power = "RAGE", lead = true, role = "TANK" },
-	{ name = "Elunara Moonwhisper", class = "PRIEST", level = "18", hp = 0.92, max = 1100, react = "friendly", pow = 0.7, powMax = 1500, power = "MANA", role = "HEALER" },
-	{ name = "Zulmara Vex", class = "MAGE", level = "16", hp = 1, max = 940, react = "friendly", pow = 0.35, powMax = 1400, power = "MANA", role = "DAMAGER" },
-	{ name = "Wren Holloway", class = "ROGUE", level = "17", hp = 0.7, max = 1200, react = "friendly", pow = 0.9, powMax = 100, power = "ENERGY", role = "DAMAGER" },
+	{ name = "Borin Stonehelm", class = "WARRIOR", level = "17", hp = 0.45, max = 1650, react = "friendly", pow = 0.6, powMax = 100, power = "RAGE", lead = true, role = "TANK",
+	  buffs = { "Spell_Holy_Renew", "Spell_Holy_PowerWordShield" },
+	  debuffs = { { "Ability_Warrior_Sunder", nil, 3 }, { "Spell_Shadow_ShadowWordPain", "Magic" }, { "Ability_Poisons", "Poison" } } },
+	{ name = "Elunara Moonwhisper", class = "PRIEST", level = "18", hp = 0.92, max = 1100, react = "friendly", pow = 0.7, powMax = 1500, power = "MANA", role = "HEALER",
+	  buffs = { "Spell_Holy_WordFortitude" }, debuffs = { { "Spell_Shadow_CurseOfTounges", "Curse" } } },
+	{ name = "Zulmara Vex", class = "MAGE", level = "16", hp = 1, max = 940, react = "friendly", pow = 0.35, powMax = 1400, power = "MANA", role = "DAMAGER",
+	  buffs = { "Spell_Holy_WordFortitude", "Spell_Holy_Renew", "Spell_Nature_Rejuvenation" } },
+	{ name = "Wren Holloway", class = "ROGUE", level = "17", hp = 0.7, max = 1200, react = "friendly", pow = 0.9, powMax = 100, power = "ENERGY", role = "DAMAGER",
+	  buffs = { "Spell_Holy_Renew" }, debuffs = { { "Ability_Gouge" }, { "Spell_Nature_NullifyDisease", "Disease" } } },
 }
 local previewing   -- { timer, ... } while the samples show
 
@@ -1583,6 +1650,7 @@ local function paintSample(f, d)
 	end
 	if f.lead then f.lead:SetShown(d.lead == true) end
 	if f.showRole then f.showRole(d.role) end
+	if f.sampleAuras then f.sampleAuras(d.buffs or {}, d.debuffs or {}) end
 	if d.auras and f.auraButtons then
 		for i, btn in ipairs(f.auraButtons) do
 			local icon = i <= MAX_AURAS and d.auras[i]
@@ -1630,7 +1698,7 @@ function A.EndUnitPreview()
 	end
 	if targetAuras then targetAuras() end
 	if frames.party then
-		for _, f in ipairs(frames.party.members) do updateAll(f) end
+		for _, f in ipairs(frames.party.members) do f.sampleAuras(); updateAll(f) end
 		frames.party.onLock()
 	end
 end

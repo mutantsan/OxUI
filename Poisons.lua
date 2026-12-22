@@ -51,6 +51,7 @@ local TITLE = isRogue and "Poisons and consumables" or "Weapon oils and consumab
 
 local db   -- OxUIDB.poisons: pos, swap
 local char -- OxUICharDB.poisons: recipes = { [poison item ID] = recipe ID }, as last seen in the Poisons window
+local scaleLater = false -- a new size waits for the end of combat
 local dirty = false -- the list must be redone once combat ends
 
 local function Print(msg) A.Print("weapon button: " .. msg) end
@@ -691,7 +692,8 @@ do
 		UpdateGlow()
 	end
 	function A.PoisonScale(v)
-		if InCombatLockdown() then return end
+		scaleLater = InCombatLockdown()   -- the button is locked: once combat ends
+		if scaleLater then return end
 		bar:SetScale((v or A.Tune("poi.scale")) / 100)
 	end
 	A.PoisonScale()
@@ -719,6 +721,7 @@ do
 	Refresh()
 end
 events:SetScript("OnEvent", function(self, event, arg)
+	if event == "PLAYER_REGEN_ENABLED" and scaleLater then A.PoisonScale() end
 	if event == "PLAYER_REGEN_DISABLED" then
 		StopMove() -- last moment before the button locks in place
 	elseif event == "TRADE_SKILL_CLOSE" then

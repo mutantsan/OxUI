@@ -23,6 +23,7 @@ copy() {
 copy "$NAME.toc"
 copy LICENSE
 copy Media/FONT-LICENSE.md
+copy Media/WHATSTRAINING-LICENSE.txt
 
 # Art and fonts: loaded by path from the code, not listed in the .toc.
 for file in Media/*.tga Media/*.ttf; do

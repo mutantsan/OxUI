@@ -334,7 +334,7 @@ end
 
 -- width, height and text size apply at once (the iron casing is redrawn for the height)
 local function resize()
-	if not holder or InCombatLockdown() then return end
+	if not holder then return end   -- a plain frame: fine in combat too
 	W, H = A.Tune("cb.w"), A.Tune("cb.h")
 	holder:SetSize(W, H)
 	spark:SetSize(20, H * 2.2)

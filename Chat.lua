@@ -100,8 +100,10 @@ function A.EnsureChatWindow(key, name)
 	if not f then return end
 	clearGroups(f)
 	A.char.chatKeys[f:GetName()] = key
-	if A.FrameChats then A.FrameChats() end
-	if A.StyleChatTabs then A.StyleChatTabs() end
+	if A.db.modules.chat ~= false then   -- the bug grabber's tab comes here with Chat off too
+		A.FrameChats()
+		A.StyleChatTabs()
+	end
 	return f
 end
 

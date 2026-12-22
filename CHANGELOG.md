@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Minimap: an ox icon left of the zone name opens the OxUI settings. Switch: Minimap, "OxUI menu icon next to the zone name".
+- New part, Upcoming: a tab in the spell book (P) with the new spells and higher ranks ahead of you, by level, with prices. Its settings page picks what to show and can announce new spells in chat when you level up.
+- The level-up banner shows the spells you can train at the new level and their price. Switch: Upcoming, "Spells on the level-up banner".
+- The unit frames preview shows a few buffs and debuffs on the party frames.
+- Unit frames show players' first and last names. Switch: Unit frames, "Players' full names".
+- A class panel you have moved stays put when its top row appears or empties.
+- Cast bar and weapon button sizes changed in combat are applied, the button's once combat ends.
+- Nameplates: "Your debuffs shown" at none clears plates already on screen, and large names no longer run into the debuffs.
+- Minimap: addon buttons with a moon or calendar icon are no longer taken for the day/night disc.
+- The day/night disc is always hidden with the minimap part on; its switch is gone.
+- Hide anything has a switch for other addons' coordinates.
+- Removed `/ox hide`, `/ox unhide` and the Show hidden frames button. The Hide anything page stays.
+- New profiles show in the profile list right away.
+- Flat themes also color the tooltip health bar, quest tracker text, combo points and level-up number.
+- Leveling up in cat or bear form names the mana gain correctly.
+- OxUI no longer turns red error messages back on when another addon silenced them.
+- With the chat part off, the bug grabber's Errors tab leaves your chat's look alone.
 - Friendly NPCs all get the same OxUI name, with their title ("Paladin Trainer"), instead of only the one you face. Switch: Nameplates, "All friendly NPCs".
 - The highlighter also marks chests, footlockers and strongboxes.
 - Combat text shows misses, yours and theirs.

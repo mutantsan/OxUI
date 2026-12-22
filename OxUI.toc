@@ -32,5 +32,7 @@ CombatText.lua
 ClassData.lua
 Cooldowns.lua
 Poisons.lua
+UpcomingData.lua
+Upcoming.lua
 Skins.lua
 Options.lua

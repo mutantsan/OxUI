@@ -33,6 +33,7 @@ local PVP_INK = {
 function GetMinimapShape() return "SQUARE" end
 
 local header, footer, border, overlay, zoneText, zoneDot, clockText, coordText
+local menuBtn   -- the ox at the left of the banner: opens the settings
 local micro, drawer, toggle   -- declared up here: the button collector skips our own frames
 
 local function retireClutter()
@@ -63,6 +64,8 @@ local function artMatches(region)
 	if type(tex) ~= "string" then tex = region.GetTexture and region:GetTexture() end
 	atlas = type(atlas) == "string" and atlas:lower() or ""
 	tex = type(tex) == "string" and tex:lower():gsub("\\", "/") or ""
+	-- a spell or item icon, or an addon's own art, is never the disc, whatever it's called
+	if tex:find("interface/icons/", 1, true) or tex:find("interface/addons/", 1, true) then return false end
 	local s = atlas .. " " .. tex
 	for _, w in ipairs(ART_WORDS) do
 		if s:find(w, 1, true) then return true end
@@ -73,26 +76,7 @@ local function artMatches(region)
 	return false
 end
 
--- the disc back (Hide anything unticked): everything it was found as
-function A.ShowDayNight()
-	local all = true
-	local list = { GameTimeFrame, MinimapCluster and MinimapCluster.GameTime, TimeManagerClockButton }
-	for path in pairs(A.db.dayNightPaths or {}) do
-		local f = A.Resolve and A.Resolve(path)
-		if type(f) == "table" and f.GetObjectType then list[#list + 1] = f end
-	end
-	for _, f in pairs(list) do
-		if f then
-			all = A.Unretire(f) and all
-			if f.SetAlpha then f:SetAlpha(1) end
-			if f.oxWasShown == nil and f.Show then f:Show() end
-		end
-	end
-	return all
-end
-
 local function retireDayNight()
-	if A.db.hide and A.db.hide.daynight == false then return end   -- Hide anything: shown
 	-- found before (as the moon at night, say): gone right away, whatever it shows now
 	for path in pairs(A.db.dayNightPaths or {}) do
 		local f = A.Resolve and A.Resolve(path)
@@ -106,7 +90,6 @@ local function retireDayNight()
 			if not f.oxNoShow then
 				f.oxNoShow = true
 				hooksecurefunc(f, "Show", function(self)
-					if A.db.hide and A.db.hide.daynight == false then return end   -- shown again
 					if self:GetParent() ~= A.hider and not InCombatLockdown() then A.Retire(self) end
 					self:Hide()
 				end)
@@ -124,6 +107,7 @@ local function retireDayNight()
 			if not hit and frame.GetNormalTexture then hit = artMatches(frame:GetNormalTexture()) end
 			-- or by name: Blizzard's time / day-night button, whatever its art is this week (holidays swap it)
 			local n = frame:GetName()
+			if n and n:find("^LibDBIcon") then return end   -- an addon's minimap button
 			if not hit and n and (n:find("GameTime") or n:find("DayNight")) then hit = true end
 			if hit then
 				-- remembered: caught as the moon at night, it stays gone by day
@@ -139,7 +123,6 @@ local function retireDayNight()
 	if MinimapCluster then scan(MinimapCluster, 0) end
 	scan(Minimap, 0)
 end
-A.HideDayNight = function() retireDayNight() end
 
 -- Move Blizzard's useful minimap buttons onto our frame. Called again whenever
 -- Blizzard lays the cluster out, since it re-anchors them.
@@ -305,6 +288,18 @@ local function squareMask()
 	end
 end
 
+-- the ox, cropped to its head, sized to the banner
+local function oxIcon(tex)
+	tex:SetTexture(A.MEDIA .. "icon")
+	tex:SetTexCoord(0.1, 0.9, 0.1, 0.9)
+end
+local function fitMenu(b, zone)
+	local s = math.max(10, math.min(HEADER_H - 5, 19))
+	b:SetSize(s, s)
+	b:SetShown(A.db.minimapMenu)
+	zone:SetPoint("LEFT", A.db.minimapMenu and 35 or 26, 1)   -- room for the PvP dot between them
+end
+
 local function build()
 	local lvl = Minimap:GetFrameLevel()
 
@@ -337,6 +332,24 @@ local function build()
 		GameTooltip:Show()
 	end)
 	header:SetScript("OnLeave", GameTooltip_Hide)
+
+	menuBtn = CreateFrame("Button", "OxUIMinimapMenu", header)
+	menuBtn:SetPoint("LEFT", 4, 0)
+	menuBtn:SetFrameLevel(header:GetFrameLevel() + 2)
+	menuBtn.icon = menuBtn:CreateTexture(nil, "ARTWORK")
+	menuBtn.icon:SetAllPoints()
+	oxIcon(menuBtn.icon)
+	local glow = menuBtn:CreateTexture(nil, "HIGHLIGHT")
+	glow:SetAllPoints()
+	glow:SetColorTexture(1, 1, 1, 0.15)
+	menuBtn:SetScript("OnClick", function() A.ToggleOptions() end)
+	menuBtn:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM", 0, -4)
+		GameTooltip:AddLine("OxUI settings", 1, 0.82, 0.4)
+		GameTooltip:Show()
+	end)
+	menuBtn:SetScript("OnLeave", GameTooltip_Hide)
+	fitMenu(menuBtn, zoneText)
 
 	-- Footer
 	footer = CreateFrame("Button", "OxUIMinimapFooter", Minimap)
@@ -825,19 +838,33 @@ local function ours(frame)
 	return false
 end
 
+-- Everything hidden that way, so Hide anything can bring it back.
+local foreignCoords = {}
 local function retireForeignCoords()
-	if not A.db.coords then return end
+	if not (A.db.coords and A.Hidden("othercoords")) then return end
 	local function scan(frame, depth)
 		if depth > 3 or ours(frame) then return end
 		for _, r in ipairs({ frame:GetRegions() }) do
 			if r:IsObjectType("FontString") and isCoords(r:GetText()) then
-				if frame ~= Minimap and frame ~= MinimapCluster then A.Retire(frame) else r:SetAlpha(0) end
+				local whole = frame ~= Minimap and frame ~= MinimapCluster
+				foreignCoords[whole and frame or r] = whole and "frame" or "text"
+				if whole then A.Retire(frame) else r:SetAlpha(0) end
 				return
 			end
 		end
 		for _, child in ipairs({ frame:GetChildren() }) do scan(child, depth + 1) end
 	end
 	if MinimapCluster then scan(MinimapCluster, 0) else scan(Minimap, 0) end
+end
+
+A.HideOtherCoords = retireForeignCoords
+function A.ShowOtherCoords()
+	local all = true
+	for obj, kind in pairs(foreignCoords) do
+		if kind == "text" then obj:SetAlpha(1) else all = A.Unretire(obj) and all end
+	end
+	if all then wipe(foreignCoords) end
+	return all
 end
 
 local function enableWheelZoom()
@@ -938,6 +965,11 @@ local preview = A.SidePreview(function(board)
 	boxEdge:SetPoint("BOTTOMRIGHT", 4, -4)
 	box.icons = {}
 	for i, name in ipairs(SAMPLE_ADDONS) do box.icons[i] = sampleIcon(box, "Interface\\Icons\\" .. name) end
+	head.menu = CreateFrame("Frame", nil, head)
+	head.menu:SetPoint("LEFT", 4, 0)
+	local ox = head.menu:CreateTexture(nil, "ARTWORK")
+	ox:SetAllPoints()
+	oxIcon(ox)
 	board.head, board.map, board.foot, board.strip, board.box = head, map, foot, strip, box
 end, function(board)
 	local all, head, map, foot, strip, box = board.all, board.head, board.map, board.foot, board.strip, board.box
@@ -946,6 +978,7 @@ end, function(board)
 	if not w or w <= 0 then w, h = 180, 180 end
 
 	head:SetHeight(headH)
+	fitMenu(head.menu, head.text)
 	head.text:SetFont(A.FONT_BODY, A.FS(A.Tune("mm.zoneFont")), "")
 	map:SetSize(w, h)
 	foot:SetHeight(footH)
@@ -1000,6 +1033,7 @@ end)
 A.PreviewMinimap = preview.toggle
 
 function A.RefreshMinimap()
+	if menuBtn then fitMenu(menuBtn, zoneText) end
 	updateZone()
 	updateFooter()
 	preview.refresh()
@@ -1012,6 +1046,7 @@ local function liveSizes()
 	preview.refresh()
 	if not header then return end
 	header:SetHeight(HEADER_H)
+	fitMenu(menuBtn, zoneText)
 	footer:SetHeight(FOOTER_H)
 	pinMinimap()   -- the micro menu and the frame hang off these, so they follow
 end

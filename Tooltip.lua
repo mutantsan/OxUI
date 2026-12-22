@@ -42,7 +42,7 @@ end
 
 -- health bar under unit tooltips: amber, or crimson liquid with blood health bars
 local function barLook()
-	if A.db.bloodHealth ~= false then return A.BLOOD, { 0.62, 0.08, 0.06 } end
+	if A.db.bloodHealth ~= false then return A.BLOOD, A.C.blood end
 	return A.BAR, A.C.amber
 end
 

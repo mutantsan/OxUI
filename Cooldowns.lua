@@ -939,6 +939,11 @@ local function place()
 	panel:ClearAllPoints()
 	local p = A.db.pos.cooldowns
 	if p then
+		-- saved by its top before: the same spot by its bottom, which stays put when
+		-- the top row comes and goes (the row counted in, as it usually shows)
+		if p[1] == "TOPLEFT" then
+			p[1], p[5] = "BOTTOMLEFT", p[5] - (TOP_SZ + 6 + ICON + 10 + ICON + 22 + 16)
+		end
 		panel:SetPoint(p[1], _G[p[2]] or UIParent, p[3], p[4], p[5])
 		return
 	end
@@ -951,17 +956,17 @@ local function place()
 end
 A.PlaceCooldowns = place
 
--- settings window: pulse on missing buffs toggled
-function A.CooldownsRefresh()
-	if not panel then return end
-	updateTop(); updateMain()
-end
-
 local function fade()
 	if not panel then return end
-	local fight = InCombatLockdown() or attacking or shooting
+	local fight = InCombatLockdown() or attacking or shooting or A.moving
 	panel:Show()
 	panel:SetAlpha(fight and 1 or (A.db.cdFadeOOC == false and 1 or 0.55))
+end
+
+-- settings window: pulse on missing buffs or the fade toggled
+function A.CooldownsRefresh()
+	if not panel then return end
+	updateTop(); updateMain(); fade()
 end
 
 ---------------------------------------------------------------------------
@@ -1087,7 +1092,7 @@ A.Module("cooldowns", function()
 	end)
 
 	A.RegisterMover({
-		key = "cooldowns", label = "Class panel", target = panel, place = place,
+		key = "cooldowns", label = "Class panel", target = panel, place = place, point = "BOTTOMLEFT",
 		onUnlock = function() panel:SetAlpha(1) end, onLock = fade,
 	})
 end)

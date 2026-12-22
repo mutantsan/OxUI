@@ -469,7 +469,12 @@ local function layout(f)
 	f.title:SetFont(A.FONT_BODY, A.FS(math.max(7, (s.friendNameSize or 12) - 2)), "OUTLINE")
 	f.level:SetFont(A.FONT_BODY, A.FS(s.nameSize), "OUTLINE")
 	f.pct:SetFont(A.FONT_BODY, A.FS(math.max(7, s.height - 2)), "OUTLINE")
-	local up = s.nameSize + 7
+	local up = A.FS(s.nameSize) + 7   -- clear of the name, whatever its size
+	if f.auraRow and f.auraUp ~= up then
+		f.auraUp = up
+		f.auraRow:ClearAllPoints()
+		f.auraRow:SetPoint("BOTTOMLEFT", f.hp, "TOPLEFT", 0, up)
+	end
 	for i, a in ipairs(f.auras) do
 		a:SetSize(AURA, AURA * 0.8)
 		a:ClearAllPoints()
@@ -610,6 +615,11 @@ local function fail(plate, err)
 	end
 end
 
+-- the client's debuff row: on for full plates, off with "Your debuffs shown" at none
+local function pointAuras(f, unit)
+	if f.auraRow then f.auraRow.oxSetUnit(not f.nameOnly and (S().auras or 0) > 0 and unit or nil) end
+end
+
 local function added(unit)
 	local plate = C_NamePlate.GetNamePlateForUnit(unit)
 	if not plate or (plate.IsForbidden and plate:IsForbidden()) then return end
@@ -638,7 +648,7 @@ local function added(unit)
 	f.cast:SetScript("OnUpdate", not f.nameOnly and castTick or nil)
 	plates[unit] = f
 	hideBlizzard(plate)
-	if f.auraRow then f.auraRow.oxSetUnit(not f.nameOnly and (S().auras or 0) > 0 and unit or nil) end
+	pointAuras(f, unit)
 	f:Show()
 end
 
@@ -755,7 +765,7 @@ function A.NameplatesRefresh()
 	preview.refresh()
 	for u, f in pairs(plates) do
 		local ok, err = pcall(updateAll, f)
-		if not ok then removed(u); fail(f:GetParent(), err) end
+		if ok then pointAuras(f, u) else removed(u); fail(f:GetParent(), err) end
 	end
 end
 

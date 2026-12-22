@@ -32,16 +32,17 @@ one thing back. Move mode locks itself when combat starts.
 - **Loot**: a loot window at the cursor, a feed of what you looted that fades away, and roll cards showing who needed, who greeded and what they rolled. Try it alone with `/ox loot test`.
 - **Chat, tooltips, quest tracker, XP bar, buffs, level-up banner**: all in the same look.
 - **Character sheet**: the enchant on each item, written next to its slot.
+- **Upcoming**: one more tab in the spell book (P) with the new spells and higher ranks ahead of you, by level,
+  with prices.
 - **Poison button** for rogues: left-click poisons your main hand, right-click your off hand.
 - **Other addons**: Pointy and Baganator (on Baganator's "Blizzard" skin) are restyled to match.
 
 ## Hide anything
 
-The **Hide anything** page lists what you can switch off with a tick: the whole minimap, the day/night disc,
+The **Hide anything** page lists what you can switch off with a tick: the whole minimap,
 tracking and mail buttons, zone text, red error messages, talking heads, the boss loot banner, the loss of control
 alert, the durability figure, the raid manager, the quest tracker, the chat side buttons and more.
 
-For anything else: hover it and type `/ox hide`. It shows up on that page, where you can untick it to bring it back.
 Not sure what something is? Hover it and type `/ox what`.
 
 ## Notes
@@ -54,4 +55,5 @@ Not sure what something is? Hover it and type `/ox what`.
 ## License
 
 MIT, see [LICENSE](LICENSE). The bundled font is Hack Nerd Font Mono; see
-[Media/FONT-LICENSE.md](Media/FONT-LICENSE.md).
+[Media/FONT-LICENSE.md](Media/FONT-LICENSE.md). Trainer spells and prices come from What's Training? by Sveng
+(MIT, see [Media/WHATSTRAINING-LICENSE.txt](Media/WHATSTRAINING-LICENSE.txt)).
