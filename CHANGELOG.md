@@ -6,6 +6,7 @@
 - Class panel: pick your spells per character. In the Cooldowns settings, click a spell to hide or show it, drag it to change the order or the row, drag it out of the window to remove it, or drop one in from the spell book. This replaces the slider for the number of icons.
 - Class panel: a bar of consumables. Drop elixirs, food, poisons, oils or stones from your bags into the Consumables box; click them to use them, in combat too. The bar starts under the player frame, or where the weapon button was, and moves with Move frames. One glows while its buff, or anything on your weapon, is missing. Right-click an item in the box to choose: glow when missing (amber corner), or only when needed.
 - Removed the Weapons & consumables button, `/ox poisons` and `/envenom`: the consumables bar replaces them. Its "Swap hands" setting carries over. Crafting poisons by Shift-click is gone.
+- `/ox` opens the settings, and the commands they already cover are gone, with the test and debug ones. Left: `/ox chat toggle | hide | show` for macros and `/ox meter FrameName`.
 - Class panel: trinkets you can use, your racial, healthstone and best healing and mana potion show in the long row when you have them. Any other item can be dropped in from the bags.
 - Class panel: Preview button, a ten-second made-up fight.
 - Class panel: "Opacity out of combat" goes from always visible to hidden, in place of the "Faded out of combat" switch.

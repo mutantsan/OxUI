@@ -1515,7 +1515,7 @@ local function buildParty()
 		end
 	end)
 
-	-- /ox unlock: show all four (empty) so the group can be placed
+	-- Move frames: show all four (empty) so the group can be placed
 	function header.onUnlock()
 		UnregisterStateDriver(header, "visibility")
 		header:Show()

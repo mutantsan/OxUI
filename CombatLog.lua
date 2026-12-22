@@ -301,12 +301,6 @@ function L.Claim(at, class, physical, window)
 	return best
 end
 
--- for /ox auratest-style checks
-function L.Status()
-	return ("state=%s lines=%s seen=%s log=%s"):format(L.State(), #lines, tostring(sawLine),
-		tostring(C_CombatLog and C_CombatLog.AreFilteredEventsEnabled and select(2, pcall(C_CombatLog.AreFilteredEventsEnabled))))
-end
-
 local ev = CreateFrame("Frame")
 
 local function keepLogOn()

@@ -995,8 +995,8 @@ GROUPS = {
 		end },
 	} },
 	{ name = "Bug grabber", part = "luaerrors", label = "Catch Lua errors", items = {
-		{ "button", "Show errors", function() A.ShowErrors("full") end, nil,
-			"Prints the error log to chat (also /ox errors full)." },
+		{ "button", "Show errors", function() A.ShowErrors() end, nil,
+			"Prints the error log to chat." },
 		{ "button", "Clear error log", function() A.ClearErrors() end },
 	} },
 	{ name = "Integrations", part = "skins", label = "Restyle other addons", items = function()

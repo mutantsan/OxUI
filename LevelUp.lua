@@ -5,7 +5,7 @@
 -- Health/mana and talent points come from PLAYER_LEVEL_UP; the attribute gains
 -- are measured (base stats before vs. after), since the event's stat arguments
 -- are laid out differently between client flavors.
--- /ox levelup shows a preview.
+-- The settings have a Preview button.
 
 local _, A = ...
 

@@ -125,20 +125,6 @@ local function chestKind(unit, name)
 	if isObject(unit, flag(UnitGUID, unit)) then return "chest" end   -- not a mimic
 end
 
--- /ox gather: what is known about the object in front of you
-function A.GatherDebug()
-	local unit = "softinteract"
-	local name, guid = flag(UnitName, unit), flag(UnitGUID, unit)
-	if not name then A.Print("nothing in front of you to interact with") return end
-	A.Print(name .. "  " .. tostring(guid) .. "  object: " .. tostring(isObject(unit, guid)) .. "  node: " .. (nodeKind(name) or "no")
-		.. "  chest: " .. (isChestName(name) and "yes" or "no"))
-	for _, a in ipairs(ASK) do
-		local ok, yes = pcall(a[2], unit, name, guid)
-		print("  quest by " .. a[1] .. ": " .. (ok and (yes and "yes" or "no") or ("error, " .. tostring(yes))))
-	end
-	print("  nameplate: " .. (C_NamePlate.GetNamePlateForUnit(unit) and "yes" or "no"))
-end
-
 local function glowFor(plate)
 	if plate.oxGlow then return plate.oxGlow end
 	local g = CreateFrame("Frame", nil, plate)

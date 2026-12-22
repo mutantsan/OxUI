@@ -4,7 +4,7 @@
 --   * spell name left, time left on the right, a bright spark at the edge of the fill
 --   * casts fill amber, channels drain in steel blue
 --   * success flashes pale gold, interrupted/failed turns red with the reason, then fades
---   * moves with the unit frames: /ox unlock, drag, /ox lock (/ox reset puts it back)
+--   * moves with the unit frames: Move frames in the settings
 
 local _, A = ...
 
@@ -284,7 +284,7 @@ local function onEvent(_, e, unit, castID)
 end
 
 ---------------------------------------------------------------------------
--- Move mode: joins the unit frames' /ox unlock | lock | reset
+-- Move mode: joins the unit frames'
 ---------------------------------------------------------------------------
 -- Move mode (Core): a preview cast while unlocked; built into the class panel
 -- when that is on, and then it moves with the panel.

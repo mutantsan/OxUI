@@ -591,7 +591,7 @@ A.Module("skins", function()
 		local ok, err = pcall(skins[name])
 		if not ok then
 			A.LogError("skin " .. name, err)
-			A.Print("skin for " .. name .. " failed: " .. tostring(err) .. " (/ox errors)")
+			A.Print("skin for " .. name .. " failed: " .. tostring(err) .. " (/ox, Bug grabber)")
 		end
 	end
 	for name in pairs(skins) do try(name) end

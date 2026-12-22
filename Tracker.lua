@@ -523,25 +523,6 @@ local function styleAll()
 	end
 end
 
--- /ox trackerdebug: raw text of the first few quests, escapes visible
-function A.TrackerDebug()
-	local m = QuestObjectiveTracker or ObjectiveTrackerBlocksFrame
-	local n = 0
-	if not m then return A.Print("no quest tracker") end
-	for _, c in ipairs({ m, m.ContentsFrame }) do
-		for _, block in ipairs({ c:GetChildren() }) do
-			if block.HeaderText and n < 3 then
-				n = n + 1
-				A.Print("title: " .. (block.HeaderText:GetText() or "nil"):gsub("|", "||"))
-				for _, line in ipairs({ block:GetChildren() }) do
-					if line.Text then A.Print("  line: " .. (line.Text:GetText() or "nil"):gsub("|", "||")) end
-				end
-			end
-		end
-	end
-	if n == 0 then A.Print("no quest blocks found") end
-end
-
 -- Blizzard relayouts the tracker often; restyle once on the next frame.
 local pending
 local function queue()

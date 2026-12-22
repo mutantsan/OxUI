@@ -1,5 +1,5 @@
 -- OxUI bug grabber: every Lua error from any addon (and blocked protected
--- actions) is caught, kept in the error log across reloads (/ox errors) and
+-- actions) is caught, kept in the error log across reloads and
 -- shown in an "Errors" chat tab with a short stack. The same error again only
 -- bumps its count, so a looping error can't flood. A part like the others:
 -- off on the Modules page, and errors go back to Blizzard alone.
@@ -94,7 +94,7 @@ A.Module("luaerrors", function()
 			if ChatFrame_RemoveAllMessageGroups then ChatFrame_RemoveAllMessageGroups(win) end
 			if ChatFrame_RemoveAllChannels then ChatFrame_RemoveAllChannels(win) end
 			local list = A.db.errors or {}
-			win:AddMessage(("|cffffb84dOxUI|r bug grabber: %d error%s in the log%s (/ox errors clear to empty it)")
+			win:AddMessage(("|cffffb84dOxUI|r bug grabber: %d error%s in the log%s (empty it in /ox, Bug grabber)")
 				:format(#list, #list == 1 and "" or "s", #list > 0 and ", oldest first:" or ""))
 			-- the log so far, in full: what happened before this tab existed (earlier sessions, loading)
 			for _, e in ipairs(list) do print1(e, e.time or "", true) end

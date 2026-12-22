@@ -707,8 +707,6 @@ function A.AuraContainer(parent, o)
 	end
 	c:SetEnabled(false)
 	c:Hide()
-	A.auraRows = A.auraRows or setmetatable({}, { __mode = "k" })
-	A.auraRows[c] = o.filter
 	-- new icon size and count, applied to the buttons already made too
 	function c.oxResize(w, h, max)
 		o.w, o.h, o.max = w, h, max or o.max
@@ -750,7 +748,7 @@ end
 
 -- All auras of a unit matching filter, as a list (up to max), trying in turn the
 -- ways this client may allow addon code to read them; in combat some are
--- blocked. Returns list, how (the way that worked, for /ox auratest).
+-- blocked. Returns list, how (the way that worked).
 local auraWay = {}   -- unit kind -> the way that worked last
 local function byIndex(unit, filter, max)
 	local list = {}
@@ -826,137 +824,6 @@ function A.UnitAuras(unit, filter, max)
 	end
 	if fight then refused[key] = GetTime() + 1 end
 	return {}, nil
-end
-
--- Reports for bug hunting: kept in the saved settings (OxUIDB.reports), which the
--- game writes to WTF/.../SavedVariables/OxUI.lua on /reload or logout.
-function A.Report(name, lines)
-	A.db.reports = A.db.reports or {}
-	local list = A.db.reports[name] or {}
-	A.db.reports[name] = list
-	list[#list + 1] = { time = date("%Y-%m-%d %H:%M:%S"), lines = lines }
-	while #list > 10 do table.remove(list, 1) end
-end
-
--- /ox auratest: what each way gives on your target right now
-function A.AuraTest()
-	local unit = UnitExists("target") and "target" or "player"
-	local lines = {}
-	local function out(l) lines[#lines + 1] = l; print(l) end
-	local okN, tname = pcall(UnitName, unit)
-	if not okN or (issecretvalue and issecretvalue(tname)) then tname = "?" end
-	out(("aura test on %s %s (%s combat)"):format(unit, tostring(tname), InCombatLockdown() and "in" or "out of"))
-	local names = {}
-	for k, v in pairs(C_UnitAuras or {}) do if type(v) == "function" then names[#names + 1] = k end end
-	table.sort(names)
-	out("  C_UnitAuras: " .. table.concat(names, ", "))
-	for _, filter in ipairs({ "HARMFUL", "HARMFUL|PLAYER", "HELPFUL" }) do
-		for _, w in ipairs(A.AURA_WAYS) do
-			local ok, list = pcall(w[2], unit, filter, 40)
-			local res
-			if not ok then res = "error: " .. tostring(list)
-			elseif list == nil then
-				-- the raw call, to see the client's own words
-				local raw = { index = function() return C_UnitAuras.GetAuraDataByIndex(unit, 1, filter) end,
-					list = function() return C_UnitAuras.GetUnitAuras(unit, filter, 40) end,
-					ids = function() return C_UnitAuras.GetUnitAuraInstanceIDs(unit, filter, 40) end,
-					slots = function() return C_UnitAuras.GetAuraSlots(unit, filter, 40) end }
-				local okR, err = pcall(raw[w[1]])
-				res = "blocked: " .. (okR and "no error (returned nothing usable)" or tostring(err):gsub("^.-:%d+: ", ""))
-			else
-				local parts = {}
-				for i, d in ipairs(list) do
-					if i > 6 then break end
-					local okD, desc = pcall(function()
-						local n = d.name
-						if issecretvalue and issecretvalue(n) then n = "<secret>" end
-						local mine = d.isFromPlayerOrPlayerPet
-						if issecretvalue and issecretvalue(mine) then mine = "<secret>" end
-						return tostring(n) .. " mine=" .. tostring(mine)
-					end)
-					parts[#parts + 1] = okD and desc or "<unreadable>"
-				end
-				res = #list .. " aura(s)" .. (#parts > 0 and (": " .. table.concat(parts, "; ")) or "")
-			end
-			out(("  %-15s %-6s %s"):format(filter, w[1], res))
-		end
-	end
-	if A.CombatLog then lines[#lines + 1] = "  combat log: " .. A.CombatLog.Status() end
-	-- the client-filled rows (A.AuraContainer)
-	lines[#lines + 1] = "  aura rows: template " .. tostring(A.HAS_AURA_CONTAINER)
-	for c, filter in pairs(A.auraRows or {}) do
-		local okK, kids = pcall(function() return select("#", c:GetChildren()) end)
-		local okW, w, h = pcall(function() return c:GetSize() end)
-		local vis = c:IsVisible()
-		local shownKids = 0
-		if okK then
-			for _, k in ipairs({ c:GetChildren() }) do if k:IsShown() then shownKids = shownKids + 1 end end
-		end
-		lines[#lines + 1] = ("    %s unit=%s visible=%s buttons=%s shown=%d size=%s"):format(filter,
-			tostring(c.oxUnit), tostring(vis), okK and tostring(kids) or "?", shownKids,
-			okW and (tostring(w) .. "x" .. tostring(h)) or "?")
-	end
-	A.Report("auratest", lines)
-	A.AuraWatch(unit)
-end
-
--- After /ox auratest: what the aura events themselves carry (the data in the
--- event may be open when the lookups are blocked). Any enemy counts: your
--- target and every nameplate, mob after mob, until 40 events or 3 minutes.
-local watch
-function A.AuraWatchStop() if watch and watch.finish then watch.finish() end end
-function A.AuraWatch(unit)
-	if not watch then
-		watch = CreateFrame("Frame")
-		watch:SetScript("OnEvent", function(self, _, u, info)
-			if not self.lines then return end
-			if type(u) ~= "string" or not (u == "target" or u:find("^nameplate")) then return end
-			if #self.lines >= 40 then self.finish() return end
-			local function sec(v) return issecretvalue and issecretvalue(v) end
-			local l = ("%s UNIT_AURA %s"):format(date("%H:%M:%S"), tostring(u))
-			if type(info) ~= "table" then
-				l = l .. " info=" .. type(info)
-			else
-				local function n(t)
-					local ok, c = pcall(function() return #(t or {}) end)
-					return ok and tostring(c) or "<secret>"
-				end
-				l = l .. (" full=%s added=%s updated=%s removed=%s"):format(tostring(info.isFullUpdate),
-					n(info.addedAuras), n(info.updatedAuraInstanceIDs), n(info.removedAuraInstanceIDs))
-				local okA, added = pcall(function() local t = {} for _, d in ipairs(info.addedAuras or {}) do t[#t + 1] = d end return t end)
-				for _, d in ipairs(okA and added or {}) do
-					local okD, desc = pcall(function()
-						local n = sec(d.name) and "<secret>" or tostring(d.name)
-						local ic = sec(d.icon) and "<secret>" or tostring(d.icon)
-						local id = sec(d.auraInstanceID) and "<secret>" or tostring(d.auraInstanceID)
-						local harm = sec(d.isHarmful) and "<secret>" or tostring(d.isHarmful)
-						local mine = sec(d.isFromPlayerOrPlayerPet) and "<secret>" or tostring(d.isFromPlayerOrPlayerPet)
-						return ("%s icon=%s id=%s harmful=%s mine=%s"):format(n, ic, id, harm, mine)
-					end)
-					l = l .. "\n    + " .. (okD and desc or ("<unreadable: " .. tostring(desc) .. ">"))
-					-- and whether the lookup by that id works
-					local okI, d2 = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, u, d.auraInstanceID)
-					l = l .. ("  byID=%s"):format(okI and (d2 and "ok" or "nil") or ("error: " .. tostring(d2):gsub("^.-:%d+: ", "")))
-				end
-			end
-			self.lines[#self.lines + 1] = l
-		end)
-	end
-	watch.lines = {}
-	local run = {}
-	watch.run = run
-	function watch.finish()
-		if watch.run ~= run then return end   -- an older watch's timer
-		watch.run = nil
-		watch:UnregisterAllEvents()
-		A.Report("aurawatch", watch.lines)
-		A.Print(("aura watch done (%d events); /reload to save it."):format(#watch.lines))
-		watch.lines = nil
-	end
-	watch:UnregisterAllEvents()
-	watch:RegisterEvent("UNIT_AURA")
-	A.Print("watching aura events on any enemy (up to 40, or 3 minutes); just play normally. /ox auratest stop ends it early.")
-	C_Timer.After(180, watch.finish)
 end
 
 function A.Hidden(key) return A.db and A.db.hide and A.db.hide[key] == true end
@@ -1055,80 +922,6 @@ do
 	end)
 end
 
--- /ox what: what is under the mouse, for reporting.
-function A.WhatUnderMouse()
-	local f = GetMouseFoci and GetMouseFoci()[1] or (GetMouseFocus and GetMouseFocus())
-	local function art(r)
-		if not (r and r.IsObjectType and r:IsObjectType("Texture")) then return end
-		local a = r.GetAtlas and r:GetAtlas()
-		local t = r.GetTextureFilePath and r:GetTextureFilePath() or r:GetTexture()
-		return (a and ("atlas " .. tostring(a)) or "") .. (t and (" file " .. tostring(t)) or "")
-	end
-	-- on the minimap: also list everything drawn there under the cursor, even what
-	-- doesn't catch the mouse (addon pins, art laid on the map)
-	if f == Minimap or f == MinimapCluster or not f or f == WorldFrame then
-		local found, seen = 0, {}
-		local function over(o)
-			local ok, hit = pcall(o.IsMouseOver, o)
-			return ok and hit and o:IsVisible()
-		end
-		local function scan(fr, depth)
-			if depth > 5 or seen[fr] or found >= 12 then return end
-			seen[fr] = true
-			if fr ~= Minimap and fr ~= MinimapCluster and over(fr) then
-				local w, h = fr:GetSize()
-				local line = "  " .. (pathOf(fr) or "(no name)") .. "  [" .. fr:GetObjectType() .. format(" %dx%d]", w or 0, h or 0)
-				local p = fr:GetParent()
-				line = line .. " in " .. (p and pathOf(p) or "?")
-				for _, r in ipairs({ fr:GetRegions() }) do
-					local s = art(r)
-					if s and s ~= "" then line = line .. "  " .. s break end
-				end
-				print(line); found = found + 1
-			end
-			if fr.GetRegions then
-				for _, r in ipairs({ fr:GetRegions() }) do
-					if found < 12 and r:IsObjectType("Texture") and over(r) and r:GetAlpha() > 0 then
-						local w, h = r:GetSize()
-						if (w or 0) < 120 then   -- skip the map's own big layers
-							print("  texture of " .. (pathOf(fr) or "(no name)") .. format(" %dx%d", w or 0, h or 0) .. "  " .. (art(r) or ""))
-							found = found + 1
-						end
-					end
-				end
-			end
-			for _, c in ipairs({ fr:GetChildren() }) do scan(c, depth + 1) end
-		end
-		A.Print("on the minimap under the mouse:")
-		scan(Minimap, 0)
-		if MinimapCluster then scan(MinimapCluster, 0) end
-		-- pins some addons park on UIParent over the map
-		for _, c in ipairs({ UIParent:GetChildren() }) do
-			if found < 12 and c ~= MinimapCluster and over(c) then
-				local w, h = c:GetSize()
-				if (w or 0) < 80 then scan(c, 4) end
-			end
-		end
-		if found == 0 then print("  nothing but the map itself: the game draws that icon (not an addon)") end
-		return
-	end
-	A.Print("under the mouse:")
-	local depth = 0
-	while f and depth < 6 do
-		local line = "  " .. (pathOf(f) or "(no name)") .. "  [" .. f:GetObjectType() .. "]"
-		if f.GetRegions then
-			for _, r in ipairs({ f:GetRegions() }) do
-				local s = art(r)
-				if s and s ~= "" then line = line .. "  " .. s break end
-			end
-		end
-		print(line)
-		if f == UIParent or f == Minimap then break end
-		f = f.GetParent and f:GetParent()
-		depth = depth + 1
-	end
-end
-
 ---------------------------------------------------------------------------
 -- Fine-tuning: the small numbers of every part (sizes, gaps, fonts, opacity)
 -- as settings. A part declares them at file load and reads them when it
@@ -1222,7 +1015,7 @@ function A.Module(name, enable)
 end
 
 ---------------------------------------------------------------------------
--- Move mode: every movable part in one place (/ox unlock, or Move frames in
+-- Move mode: every movable part in one place (Move frames in
 -- the settings). A grid over the screen, centered on its middle; handles snap
 -- to it (Shift: free), right-click a handle to put just that part back.
 --
@@ -1554,6 +1347,8 @@ local MIGRATIONS = {
 		if db.modules then db.modules.poisons = nil end
 		if db.tune then db.tune["poi.scale"] = nil end
 	end,
+	-- 10: what the removed aura test wrote down
+	function(db) db.reports = nil end,
 }
 
 -- Exports and stored profiles came with step 4: one without a number is from then.
@@ -1572,7 +1367,7 @@ end
 -- small format (never runs the text), so a pasted string can't run code.
 ---------------------------------------------------------------------------
 local applyTable
-local NOT_EXPORTED = { errors = true, reports = true, layoutBackup = true, gatherSaved = true, npNPCSaved = true, combatLogPrev = true, schema = true,
+local NOT_EXPORTED = { errors = true, layoutBackup = true, gatherSaved = true, npNPCSaved = true, combatLogPrev = true, schema = true,
 	whisperModeSet = true, dayNightPaths = true, profiles = true, activeProfile = true,
 	-- where this computer's bars are (they live in Edit Mode, not in a profile), and
 	-- what was learned or done once here
@@ -1819,7 +1614,7 @@ function A.ImportSettings(str)
 end
 
 ---------------------------------------------------------------------------
--- Error log: the last few errors with a stack, kept across /reload (/ox errors)
+-- Error log: the last few errors with a stack, kept across /reload (settings: Bug grabber)
 ---------------------------------------------------------------------------
 local MAX_ERRORS = 30
 -- where: the part or addon; stack: given by the bug grabber (ErrorChat.lua).
@@ -1846,22 +1641,16 @@ function A.LogError(where, err, stack)
 	return e, true
 end
 
-function A.ShowErrors(arg)
+function A.ShowErrors()
 	local list = A.db.errors
-	if arg == "clear" then
-		if A.ClearErrors then A.ClearErrors() else A.db.errors = nil end
-		A.Print("error log cleared.")
-		return
-	end
 	if not list or #list == 0 then A.Print("no errors logged.") return end
-	A.Print(#list .. " logged error(s), oldest first (/ox errors clear to empty):")
+	A.Print(#list .. " logged error(s), oldest first:")
 	for i, e in ipairs(list) do
 		print(("|cffc9a25a%d.|r %s  |cff888888%s%s|r"):format(i, e.where, e.time or "",
 			(e.count or 1) > 1 and (" x" .. e.count) or ""))
 		print("   " .. e.msg)
-		if arg == "full" and e.stack then print("|cff888888" .. e.stack .. "|r") end
+		if e.stack then print("|cff888888" .. e.stack .. "|r") end
 	end
-	if arg ~= "full" then print("   (/ox errors full adds the stacks)") end
 end
 
 local f = CreateFrame("Frame")
@@ -1883,7 +1672,7 @@ f:SetScript("OnEvent", function(self, event, name)
 			local ok, err = pcall(m.enable)
 			if not ok then
 				A.LogError("module " .. m.name, err)
-				A.Print("module " .. m.name .. " failed: " .. tostring(err) .. " (/ox errors)")
+				A.Print("module " .. m.name .. " failed: " .. tostring(err) .. " (/ox, Bug grabber)")
 			end
 		end
 	end
@@ -1894,121 +1683,18 @@ end)
 ---------------------------------------------------------------------------
 SLASH_OXUI1 = "/ox"
 SLASH_OXUI2 = "/oxui"
+-- /ox opens the settings. Only what they can't do has a command of its own:
+--   /ox chat toggle | hide | show   for macros and keybinds
+--   /ox meter FrameName             the damage meter's frame, if the wrong one was found
 SlashCmdList.OXUI = function(msg)
-	local cmd, arg = strsplit(" ", strtrim(msg or ""):lower(), 2)
-	if cmd == "clock" then
-		A.db.clock24 = not A.db.clock24
-		A.Print("clock: " .. (A.db.clock24 and "24h" or "12h"))
-	elseif cmd == "auratest" then
-		if arg == "stop" then
-			if A.AuraWatchStop then A.AuraWatchStop() end
-		else
-			A.AuraTest()
-		end
-	elseif cmd == "errors" then
-		A.ShowErrors(arg)
-	elseif cmd == "coords" then
-		A.db.coords = not A.db.coords
-		A.Print("coordinates: " .. (A.db.coords and "on" or "off"))
-	elseif cmd == "meter" and arg then
-		if A.SetMeterFrame then A.SetMeterFrame(strtrim(msg):match("%S+%s+(%S+)")) end
-		return
-	elseif cmd == "barsize" then
-		local n = tonumber(arg)
-		if not n or n < 50 or n > 200 then A.Print("action bar size is " .. math.floor((A.db.barScale or 0.7) * 100 + 0.5) .. "% (/ox barsize 50-200, steps of 10)") return end
-		n = math.floor(n / 10 + 0.5) * 10
-		if A.SetBarSize and A.SetBarSize(n) then
-			A.db.barScale = n / 100
-			A.Print("action bars at " .. n .. "% (saved in your Edit Mode layout)")
-		end
-		return
-	elseif cmd == "swingdebug" then
-		if A.SwingDebug then A.SwingDebug() else A.Print("the cooldown panel is off") end
-		return
-	elseif cmd == "trackerdebug" then
-		if A.TrackerDebug then A.TrackerDebug() else A.Print("the quest tracker part is off") end
-		return
-	elseif cmd == "levelup" then
-		if A.PreviewLevelUp then A.PreviewLevelUp() else A.Print("the level-up part is off") end
-		return
-	elseif cmd == "gather" then
-		if A.db.modules.gather then A.GatherDebug() else A.Print("the highlighter is off") end
-		return
-	elseif cmd == "loot" then
-		if not A.db.modules.loot then A.Print("the loot part is off") else A.LootCommand(arg) end
-		return
-	elseif cmd == "combattext" or cmd == "ct" then
-		if A.PreviewCombatText then A.PreviewCombatText() else A.Print("the combat text part is off") end
-		return
-	elseif cmd == "probe" then
-		-- what this client lets addons read about the target
-		local u = "target"
-		if not UnitExists(u) then A.Print("target something first") return end
-		local function show(label, fn, ...)
-			local ok, a, b = pcall(fn, ...)
-			local v = b ~= nil and b or a
-			local txt
-			if not ok then txt = "error"
-			elseif v == nil then txt = "nil"
-			elseif issecretvalue and issecretvalue(v) then txt = "hidden"
-			else txt = tostring(v) end
-			print("  " .. label .. ": " .. txt)
-		end
-		A.Print("probe of your target:")
-		show("name", UnitName, u)
-		show("class", UnitClass, u)
-		show("creature type", UnitCreatureType, u)
-		show("classification", UnitClassification, u)
-		show("power type", UnitPowerType, u)
-		show("power max", UnitPowerMax, u)
-		show("power", UnitPower, u)
-		show("health max", UnitHealthMax, u)
-		show("level", UnitLevel, u)
-		show("can attack", UnitCanAttack, "player", u)
-		show("in combat", InCombatLockdown)
-		return
-	elseif cmd == "what" then
-		A.WhatUnderMouse()
-		return
-	elseif cmd == "chat" and (arg == "toggle" or arg == "hide" or arg == "show") then
-		-- for macros: /ox chat toggle (the same as the button beside the chat)
+	msg = strtrim(msg or "")
+	local cmd, arg = strsplit(" ", msg:lower(), 2)
+	if cmd == "chat" and (arg == "toggle" or arg == "hide" or arg == "show") then
 		local hide = arg == "hide" or (arg == "toggle" and not A.char.chatHidden)
 		if A.SetChatHidden then A.SetChatHidden(hide) end
-		return
-	elseif cmd == "chat" and arg == "setup" then
-		if A.SetupChatTabs then A.SetupChatTabs() end
-		A.Print("chat tabs set up: General, Combat, Guild, Group, Whispers, Logs")
-	elseif cmd == "chat" then
-		if A.ApplyChat then A.ApplyChat(true) end
-		A.Print("chat windows recolored")
-	elseif cmd == "unlock" or cmd == "lock" or cmd == "reset" then
-		A.MoveMode(cmd)
-	elseif cmd == "toggle" and arg and A.db.modules[arg] ~= nil then
-		A.db.modules[arg] = not A.db.modules[arg]
-		A.Print(arg .. ": " .. (A.db.modules[arg] and "on" or "off") .. " (takes effect after /reload)")
-	elseif cmd == "" or cmd == "options" then
-		if A.ToggleOptions then A.ToggleOptions() end
-		return
-	else
-		A.Print("commands (or just /ox for the settings window):")
-		print("  /ox clock - 24h / 12h clock")
-		print("  /ox coords - show or hide coordinates")
-		print("  /ox what - name the thing under the mouse (for reporting)")
-		print("  /ox errors - the last errors OxUI hit (full: with stacks, clear: empty the list)")
-		print("  /ox meter FrameName - which frame is the damage meter (from /fstack)")
-		print("  /ox barsize 70 - action bar size in percent (50-200, sets Edit Mode's Icon Size)")
-		print("  /ox levelup - preview the level-up banner")
-		print("  /ox combattext - preview the combat text")
-		print("  /ox loot test - try the loot window, feed and roll cards (or one: test window | feed | rolls)")
-		print("  /ox gather - why the object in front of you is highlighted, or not (for reporting)")
-		print("  /ox loot log - the last group roll events (for reporting)")
-		print("  /ox bags - hide or show the bag buttons")
-		print("  /ox chat - apply the amber color to chat windows again")
-		print("  /ox chat toggle | hide | show - hide or show the chat (for a macro or keybind)")
-		print("  /ox chat setup - rebuild the Guild / Group / Whispers / Logs tabs")
-		print("  /ox unlock | lock - move things around (grid snap; Shift: free; right-click a handle: reset it)")
-		print("  /ox reset - put everything back where it started")
-		print("  /ox toggle minimap|tooltip|chat|unitframes|actionbars|tracker|meter|character|xpbar|buffs|levelup|castbar|cooldowns|raidframes|nameplates|gather|combattext|loot|upcoming|luaerrors|skins - turn a part off or on")
+	elseif cmd == "meter" and arg then
+		if A.SetMeterFrame then A.SetMeterFrame(msg:match("%S+%s+(%S+)")) end   -- frame names keep their case
+	elseif A.ToggleOptions then
+		A.ToggleOptions()
 	end
-	if A.RefreshMinimap then A.RefreshMinimap() end
 end

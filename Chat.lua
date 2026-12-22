@@ -16,7 +16,7 @@
 -- Windows get a dark leather-brown background that fits the gold border, and a
 -- button in the bottom-left corner of the screen hides and shows the whole chat.
 -- All of it is applied once per character;
--- /ox chat setup does it again.
+-- "Rebuild chat tabs" in the settings does it again.
 
 local _, A = ...
 
@@ -189,7 +189,7 @@ function A.SetupChatTabs()
 	for _, w in ipairs(WINDOWS) do
 		local f = openWindow(w.key, w.name, w.groups)
 		if not f then
-			A.Print("no free chat window for " .. w.name .. " (close a tab and run /ox chat setup)")
+			A.Print("no free chat window for " .. w.name .. " (close a tab, then use Rebuild chat tabs in the settings)")
 		else
 			clearGroups(f)
 			for _, g in ipairs(w.groups) do

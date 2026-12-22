@@ -13,7 +13,7 @@
 -- first: click to use, one glows while its buff (or anything on your weapon) is missing.
 -- The cooldown rows can hold items too: trinkets, healthstone, potions, any item.
 -- Which spells, in which row and order: per character, picked in the settings.
--- Faded out of combat. Moves with /ox unlock (the cast bar moves with it).
+-- Faded out of combat. Moves with Move frames (the cast bar moves with it).
 --
 -- Attack timer: whichever is running, in this order
 --   * Auto Shot / wand (Shoot): from your own UNIT_SPELLCAST_SUCCEEDED
@@ -1269,20 +1269,8 @@ local function rangedSpeed()
 	return 2.5, false
 end
 
-local debug = false
-function A.SwingDebug()
-	debug = not debug
-	A.Print("swing debug " .. (debug and "on: hits on your target print here" or "off"))
-end
-
 local function onTargetCombat(action, damageType)
 	local now = GetTime()
-	if debug then
-		local a = (issecretvalue and issecretvalue(action)) and "<secret>" or tostring(action)
-		local t = (issecretvalue and issecretvalue(damageType)) and "<secret>" or tostring(damageType)
-		A.Print(format("UNIT_COMBAT target %s school %s  +%.2fs  attacking=%s", a, t,
-			lastSwing and now - lastSwing or 0, tostring(attacking)))
-	end
 	if not attacking then return end
 	local okA, isMelee = pcall(function() return MELEE[action] end)
 	if not okA or not isMelee then return end

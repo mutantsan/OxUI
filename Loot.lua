@@ -10,9 +10,9 @@
 -- Roll data comes from two places: the client's loot history (choice and number
 -- of everyone) and, for drops that aren't in it, the roll lines in chat.
 --
--- Nothing here needs a group to try: /ox loot test. The tests push made-up
+-- Nothing here needs a group to try: the Preview buttons in the settings push made-up
 -- events through the same functions the real ones go through (T, at the end).
--- Real roll events are kept in OxUICharDB.lootLog (/ox loot log).
+-- Real roll events are kept in OxUICharDB.lootLog, for bug hunting.
 
 local _, A = ...
 
@@ -1254,7 +1254,7 @@ rollEvents = {
 			-- never cost anybody a roll: Blizzard's frame takes over
 			handedBack = true
 			A.LogError("loot roll", err)
-			A.Print("roll cards failed, Blizzard's are back (/ox errors)")
+			A.Print("roll cards failed, Blizzard's are back (/ox, Bug grabber)")
 			takeRolls(false)
 			if GroupLootFrame_OpenNewFrame then GroupLootFrame_OpenNewFrame(id, ms) end
 		end
@@ -1489,20 +1489,6 @@ function A.LootRefresh()
 	end
 	takeRolls(cfg().rolls and not handedBack)
 	for _, c in ipairs(cards) do drawCard(c) end
-end
-
-function A.LootCommand(arg)
-	local cmd, what = strsplit(" ", arg or "", 2)
-	if cmd == "test" then
-		if what and what ~= "" then A.LootTest(what)
-		else for _, w in ipairs({ "window", "feed", "rolls" }) do A.LootTest(w) end end
-	elseif cmd == "log" then
-		local l = A.char.lootLog or {}
-		A.Print(#l == 0 and "no rolls seen yet" or "the last roll events:")
-		for i = math.max(1, #l - 29), #l do print("  " .. l[i]) end
-	else
-		A.Print("/ox loot test [window | feed | rolls]  -  /ox loot log")
-	end
 end
 
 local P = "Loot"

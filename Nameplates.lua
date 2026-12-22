@@ -608,10 +608,10 @@ local function fail(plate, err)
 	plate.oxActive = false
 	if plate.ox then plate.ox:Hide() end
 	showBlizzard(plate)
-	A.LogError("nameplates", err)   -- kept for /ox errors
+	A.LogError("nameplates", err)   -- kept in the error log
 	if not reported then
 		reported = true
-		A.Print("nameplates hit an error; Blizzard's plates are shown instead: " .. tostring(err) .. " (/ox errors)")
+		A.Print("nameplates hit an error; Blizzard's plates are shown instead: " .. tostring(err) .. " (/ox, Bug grabber)")
 	end
 end
 

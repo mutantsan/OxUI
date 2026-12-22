@@ -825,7 +825,7 @@ local function buildMicro()
 	C_Timer.After(0, placeMicro)
 end
 
--- Bag buttons: gone (your bag addon or the B key opens bags). /ox bags brings them back.
+-- Bag buttons: gone (your bag addon or the B key opens bags). A switch in the settings brings them back.
 local BAG_BUTTONS = { "MainMenuBarBackpackButton", "CharacterBag0Slot", "CharacterBag1Slot",
                       "CharacterBag2Slot", "CharacterBag3Slot", "CharacterReagentBag0Slot", "BagBarExpandToggle" }
 local function hideBags()

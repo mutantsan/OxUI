@@ -12,7 +12,7 @@
 -- numbers over enemies stay Blizzard's (they are drawn by the game, not the
 -- UI); OxUI can give them its font and switch them on or off.
 -- Amounts can be secret on this client: they are shown, never compared.
--- /ox combattext shows a preview; the lanes move with /ox unlock.
+-- The settings have a Preview button; the lanes move with Move frames.
 
 local _, A = ...
 
@@ -837,7 +837,7 @@ function A.CTHideBlizzard(v)
 end
 
 ---------------------------------------------------------------------------
--- Preview (/ox combattext, and the Preview button)
+-- Preview (the settings' button)
 ---------------------------------------------------------------------------
 function A.PreviewCombatText()
 	if not next(lanes) then A.Print("combat text is off") return end
