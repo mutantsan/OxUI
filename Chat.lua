@@ -44,7 +44,7 @@ local ICONS = {
 	whisper = "Interface\\Icons\\INV_Letter_15",
 	meter   = "Interface\\Icons\\INV_Sword_04",
 	logs    = "Interface\\Icons\\INV_Misc_Book_09",
-	luaerrors = "Interface\\Icons\\INV_Misc_Bomb_04",   -- temporary Errors tab (ErrorChat.lua)
+	luaerrors = "Interface\\Icons\\INV_Misc_Bomb_04",   -- the bug grabber's tab (ErrorChat.lua)
 }
 
 -- Logs: everything the game reports, none of the people talking.
@@ -75,31 +75,76 @@ local function clearGroups(f)
 	elseif f.RemoveAllChannels then f:RemoveAllChannels() end
 end
 
-local function findWindow(name)
-	for i = 1, (NUM_CHAT_WINDOWS or 10) do
-		local n, _, _, _, _, _, shown, _, docked = GetChatWindowInfo(i)
-		if n and n:lower() == name:lower() and (shown or docked) then
-			return _G["ChatFrame" .. i]
+local function isOpen(f)
+	local n, _, _, _, _, _, shown, _, docked = GetChatWindowInfo(f:GetID())
+	return n and (shown or docked) and true or false
+end
+
+-- The window we made for this key, if it is still open.
+local function keyedWindow(key)
+	for fname, k in pairs(A.char.chatKeys) do
+		local f = k == key and _G[fname]
+		if f and isOpen(f) then return f end
+	end
+end
+
+-- A window with our name that nobody recorded (OxUI's saved settings were lost, the
+-- game's chat windows weren't). Only taken when it shows nothing but what ours
+-- would: a window of the player's own with that name is left alone.
+local function orphanWindow(name, groups)
+	local ours = {}
+	for _, g in ipairs(groups) do ours[g] = true end
+	for i = 3, (NUM_CHAT_WINDOWS or 10) do
+		local f = _G["ChatFrame" .. i]
+		local n = GetChatWindowInfo(i)
+		if f and n and n:lower() == name:lower() and isOpen(f) and not A.char.chatKeys[f:GetName()] then
+			local same = select("#", GetChatWindowChannels(i)) == 0
+			for _, g in ipairs({ GetChatWindowMessages(i) }) do same = same and ours[g] end
+			if same then return f end
 		end
 	end
 end
 
--- A docked window for something that is not chat (the damage meter): no
--- message groups, icon tab, remembered by key. Returns the chat frame.
-function A.EnsureChatWindow(key, name)
+-- Returns the frame, and whether it is newly ours (nothing set up in it yet).
+local function openWindow(key, name, groups)
+	local f = keyedWindow(key)
+	if f then return f, false end
+	f = orphanWindow(name, groups) or FCF_OpenNewWindow(name, true)
+	if not f then return end
+	for fname, k in pairs(A.char.chatKeys) do
+		if k == key then A.char.chatKeys[fname] = nil end   -- the one that's gone
+	end
+	A.char.chatKeys[f:GetName()] = key
+	return f, true
+end
+
+-- A tab of ours the player closes stays closed (until "Rebuild chat tabs"), and its
+-- window is no longer ours: the game may hand the same frame to a window of theirs.
+local watchClose = false   -- set once our windows are up, not while the game restores them
+if FCF_Close then
+	hooksecurefunc("FCF_Close", function(frame, fallback)
+		local f = fallback or frame
+		local fname = watchClose and type(f) == "table" and f.GetName and f:GetName()
+		local key = fname and A.char.chatKeys and A.char.chatKeys[fname]
+		if not key then return end
+		A.char.chatKeys[fname] = nil
+		A.char.chatClosed = A.char.chatClosed or {}
+		A.char.chatClosed[key] = true
+		A.UndressChatTab(f)
+	end)
+end
+
+-- A docked window for something that is not chat (the damage meter, errors) or that
+-- the caller fills (Logs, with these groups): icon tab, remembered by key. Returns
+-- the chat frame; nil when the player closed it.
+function A.EnsureChatWindow(key, name, groups)
 	if not FCF_OpenNewWindow then return end
 	A.char.chatKeys = A.char.chatKeys or {}
-	for fname, k in pairs(A.char.chatKeys) do
-		if k == key and _G[fname] then
-			local id = _G[fname]:GetID()
-			local n, _, _, _, _, _, shown, _, docked = GetChatWindowInfo(id)
-			if n and (shown or docked) then return _G[fname] end
-		end
-	end
-	local f = findWindow(name) or FCF_OpenNewWindow(name, true)
-	if not f then return end
+	watchClose = true
+	if A.char.chatClosed and A.char.chatClosed[key] then return end
+	local f, new = openWindow(key, name, groups or {})
+	if not f or not new then return f end
 	clearGroups(f)
-	A.char.chatKeys[f:GetName()] = key
 	if A.db.modules.chat ~= false then   -- the bug grabber's tab comes here with Chat off too
 		A.FrameChats()
 		A.StyleChatTabs()
@@ -127,13 +172,22 @@ end
 ---------------------------------------------------------------------------
 -- Tab layout
 ---------------------------------------------------------------------------
+local function openLogs()
+	local logs = A.EnsureChatWindow("logs", "Logs", LOGS)
+	if not logs then return end
+	for _, g in ipairs(LOGS) do addGroup(logs, g) end
+	removeGroup(logs, "TRADESKILLS")   -- crafting spam ("X creates Y"), dropped from Logs
+end
+
 function A.SetupChatTabs()
 	if not FCF_OpenNewWindow then return end
 	local general = ChatFrame1
 	A.char.chatKeys = A.char.chatKeys or {}
+	A.char.chatClosed = nil   -- closed ones come back
+	watchClose = true
 
 	for _, w in ipairs(WINDOWS) do
-		local f = findWindow(w.name) or FCF_OpenNewWindow(w.name, true)
+		local f = openWindow(w.key, w.name, w.groups)
 		if not f then
 			A.Print("no free chat window for " .. w.name .. " (close a tab and run /ox chat setup)")
 		else
@@ -142,7 +196,6 @@ function A.SetupChatTabs()
 				addGroup(f, g)
 				removeGroup(general, g)
 			end
-			A.char.chatKeys[f:GetName()] = w.key
 		end
 	end
 
@@ -152,6 +205,8 @@ function A.SetupChatTabs()
 		pcall(C_CVar.SetCVar, "whisperMode", "inline")
 		A.db.whisperModeSet = true
 	end
+
+	openLogs()
 
 	if general and FCF_SelectDockFrame then FCF_SelectDockFrame(general) end
 	A.char.chatTabsDone = true
@@ -214,7 +269,7 @@ local function styleTab(frame)
 	local tab = tabOf(frame)
 	if not key or not tab or not ICONS[key] then return end
 
-	if not tab.oxIcon then
+	if not tab.oxBox then
 		-- a small square button: charcoal fill, iron edge (amber when selected), icon
 		local box = CreateFrame("Frame", nil, tab)
 		tab.oxBox = box
@@ -228,7 +283,7 @@ local function styleTab(frame)
 		icon:SetPoint("TOPLEFT", 4, -4)
 		icon:SetPoint("BOTTOMRIGHT", -4, 4)
 		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-		tab.oxIcon = icon
+		tab.oxIconTex = icon
 		local hl = box:CreateTexture(nil, "OVERLAY")
 		hl:SetAllPoints(icon)
 		hl:SetColorTexture(1, 0.9, 0.7, 0.18)
@@ -244,6 +299,8 @@ local function styleTab(frame)
 		end)
 		tab:HookScript("OnLeave", function() hl:Hide(); GameTooltip_Hide() end)
 	end
+	tab.oxIcon = tab.oxIconTex   -- set while the tab is ours
+	tab.oxBox:Show()
 	tab.oxBox:SetSize(ICON_SZ + 8, ICON_SZ + 8)   -- here, so a new size applies to tabs already made
 	fadeTabArt(tab)
 	tab.oxIcon:SetTexture(ICONS[key])
@@ -260,6 +317,19 @@ local function styleTab(frame)
 	local selected = GENERAL_CHAT_DOCK and FCFDock_GetSelectedWindow
 		and FCFDock_GetSelectedWindow(GENERAL_CHAT_DOCK) == frame
 	paintSelected(tab, selected)
+end
+
+-- A tab that is no longer ours: Blizzard's look again, for whatever window comes next.
+function A.UndressChatTab(frame)
+	local tab = tabOf(frame)
+	if not tab or not tab.oxIcon then return end
+	tab.oxIcon = nil
+	tab.oxBox:Hide()
+	for _, r in ipairs({ tab:GetRegions() }) do
+		if r:IsObjectType("Texture") then r:SetAlpha(1) end
+	end
+	local text = tabText(tab)
+	if text then text:SetAlpha(1) end
 end
 
 function A.StyleChatTabs()
@@ -695,11 +765,7 @@ A.Module("chat", function()
 			else
 				A.ApplyChat(false)
 				A.StyleChatTabs()
-			end
-			local logs = A.EnsureChatWindow("logs", "Logs")
-			if logs then
-				for _, g in ipairs(LOGS) do addGroup(logs, g) end
-				removeGroup(logs, "TRADESKILLS")   -- crafting spam ("X creates Y"), dropped from Logs
+				openLogs()
 			end
 			buildToggle()
 			A.SkinChatButtons()

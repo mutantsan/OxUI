@@ -2,7 +2,7 @@
 -- { spell, price in copper, race = race id, side = faction, talent = talent it needs }
 --
 -- Generated from What's Training? 12.1.1 by Sveng, without pet abilities.
--- MIT License, Copyright (c) 2019; full text in Media/WHATSTRAINING-LICENSE.txt.
+-- MIT License, Copyright (c) 2019; full text in LICENSE.
 
 local _, A = ...
 

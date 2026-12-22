@@ -28,10 +28,16 @@ local SHORT = {
 	{ "Home", "Hm" }, { "End", "En" }, { "Backspace", "BS" }, { "Capslock", "Cp" },
 }
 
+local shortened = {}   -- keybind text -> its short form
 local function shorten(text)
 	if not text or text == "" or text == RANGE_INDICATOR then return text end
-	for _, p in ipairs(SHORT) do text = text:gsub(p[1], p[2]) end
-	return text
+	local s = shortened[text]
+	if not s then
+		s = text
+		for _, p in ipairs(SHORT) do s = s:gsub(p[1], p[2]) end
+		shortened[text] = s
+	end
+	return s
 end
 
 local function fade(region)
@@ -338,9 +344,20 @@ end
 
 -- Layout data helpers -------------------------------------------------------
 
+-- Backups are shared by the account; a character's own layout is filed under that
+-- character, since another one can have a layout with the same name.
+local function backupKey(layout)
+	local name = layout.layoutName or "?"
+	local types = Enum and Enum.EditModeLayoutType
+	if layout.layoutType == (types and types.Character or 2) then
+		return (UnitGUID("player") or "?") .. " " .. name
+	end
+	return name
+end
+
 -- A copy of each layout as it was before OxUI's first write to it.
 local function backupLayout(layout)
-	local key = layout.layoutName or "?"
+	local key = backupKey(layout)
 	A.db.layoutBackup = A.db.layoutBackup or {}
 	if not A.db.layoutBackup[key] then A.db.layoutBackup[key] = CopyTable(layout) end
 end
@@ -367,7 +384,7 @@ function A.RestoreEditLayout()
 	if InCombatLockdown() then A.Print("can't change Edit Mode in combat.") return end
 	local info, layout, why = activeLayout(true)
 	if not info then A.Print(why) return end
-	local saved = A.db.layoutBackup and A.db.layoutBackup[layout.layoutName or "?"]
+	local saved = A.db.layoutBackup and A.db.layoutBackup[backupKey(layout)]
 	if not saved then A.Print("no saved copy of this Edit Mode layout.") return end
 	local idx = info.activeLayout - numPresets()
 	info.layouts[idx] = CopyTable(saved)
@@ -375,7 +392,7 @@ function A.RestoreEditLayout()
 	if not ok then A.Print("Edit Mode refused: " .. tostring(err)) return end
 	local m = EditModeManagerFrame
 	if m and m.UpdateLayoutInfo then pcall(m.UpdateLayoutInfo, m, C_EditMode.GetLayouts()) end
-	A.db.layoutBackup[layout.layoutName or "?"] = nil
+	A.db.layoutBackup[backupKey(layout)] = nil
 	-- what Line up and move mode remembered belongs to the arrangement that's gone.
 	-- (barsAligned stays: without it the bars would be lined up again at once)
 	local placed = A.db.topBars and next(A.db.topBars) ~= nil
@@ -712,7 +729,6 @@ A.Module("actionbars", function()
 		sizer:RegisterEvent("PLAYER_ENTERING_WORLD")
 		sizer:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
 		sizer:SetScript("OnEvent", function(_, e)
-			-- the 75% asked for once: hand it to Edit Mode a single time
 			-- once: hand the size to Edit Mode and line the bars up
 			if e == "EDIT_MODE_LAYOUTS_UPDATED" and not A.db.barsAligned then
 				C_Timer.After(1, function()
@@ -732,8 +748,12 @@ A.Module("actionbars", function()
 		ev:RegisterEvent("ACTIONBAR_PAGE_CHANGED")
 		ev:RegisterEvent("UPDATE_BONUS_ACTIONBAR")
 		ev:RegisterEvent("PLAYER_ENTERING_WORLD")
-		ev:SetScript("OnEvent", function()
-			for btn in pairs(skinned) do shortHotkey(btn); paintEmpty(btn) end
+		ev:SetScript("OnEvent", function(_, e, slot)
+			-- one slot changed: only its buttons (0 means all of them)
+			local one = e == "ACTIONBAR_SLOT_CHANGED" and slot and slot ~= 0 and slot
+			for btn in pairs(skinned) do
+				if not one or btn.action == one then shortHotkey(btn); paintEmpty(btn) end
+			end
 		end)
 	end
 	if InCombatLockdown() then

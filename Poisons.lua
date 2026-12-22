@@ -355,6 +355,10 @@ local function BagConsumables(kind, listed)
 	return out
 end
 
+-- Shift held by someone who can make poisons: the list also shows those.
+local function WantCraft() return IsShiftKeyDown() and char.recipes ~= nil end
+local craftShown = false   -- the list was last built with them
+
 -- Redo the list from what is in the bags. In combat only the numbers change; the rest waits.
 local function Refresh()
 	if not db then return end
@@ -376,7 +380,8 @@ local function Refresh()
 
 	-- While Shift is held: also the best rank you can make of each poison, if you have none of it. At the end, so
 	-- the icons under the mouse stay put.
-	if IsShiftKeyDown() and char.recipes then
+	craftShown = WantCraft()
+	if craftShown then
 		for _, family in ipairs(FAMILIES) do
 			for i, id in ipairs(family) do
 				if char.recipes[id] then
@@ -466,6 +471,12 @@ local function Refresh()
 		list:SetPoint("TOPLEFT", main, "TOPRIGHT", -2, PAD)
 	end
 end
+
+-- Shift only matters while the list is open: redo it if Shift changed since it was built.
+local function CheckCraft()
+	if db and list:IsShown() and not InCombatLockdown() and WantCraft() ~= craftShown then Refresh() end
+end
+list:HookScript("OnShow", CheckCraft)
 
 -- Glow ------------------------------------------------------------------------------------------------------------
 -- Until every weapon you hold has a poison (or stone, or anything else temporary) on it, the button shouts: a hard
@@ -742,9 +753,7 @@ events:SetScript("OnEvent", function(self, event, arg)
 	elseif event == "UNIT_AURA" then
 		UpdateCounts()
 	elseif event == "MODIFIER_STATE_CHANGED" then
-		if (arg == "LSHIFT" or arg == "RSHIFT") and not InCombatLockdown() then
-			Refresh()
-		end
+		if arg == "LSHIFT" or arg == "RSHIFT" then CheckCraft() end
 	elseif event ~= "PLAYER_REGEN_ENABLED" or dirty then
 		Refresh()
 	end

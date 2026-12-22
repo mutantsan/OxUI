@@ -874,6 +874,7 @@ local defaults = {
 	iconsIn = true, iconsOut = true, others = true,
 	logFilter = true,   -- select OxUI's combat log filter at logout (CombatLog.lua)
 }
+A.CT_DEFAULTS = defaults   -- the import checks against these
 
 local function setup()
 	A.db.ct = A.db.ct or {}

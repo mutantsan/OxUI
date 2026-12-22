@@ -30,6 +30,8 @@ local function print1(e, when, withStack)
 end
 
 local function show(e, isNew)
+	-- its tab was closed: the frame may be someone else's window now
+	if win and A.char.chatKeys[win:GetName()] ~= "luaerrors" then win = nil end
 	if not win then return end
 	if isNew then print1(e, date("%H:%M:%S"), true) return end
 	-- the same error again: its text and count (up to 5 times, then every 10th, so a loop can't flood)

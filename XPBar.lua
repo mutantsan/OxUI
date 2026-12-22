@@ -28,7 +28,6 @@ local function maxLevel()
 	return UnitLevel("player") >= max or (IsXPUserDisabled and IsXPUserDisabled())
 end
 
-local mode = "xp"
 local info = {}   -- what the tooltip shows, filled by update()
 
 -- Watched faction: name, standing label, value and span within the standing, color.
@@ -55,7 +54,6 @@ end
 
 local function update()
 	if not maxLevel() then
-		mode = "xp"
 		local cur, max = UnitXP("player"), UnitXPMax("player")
 		local rest = GetXPExhaustion() or 0
 		if max <= 0 then max = 1 end
@@ -78,7 +76,6 @@ local function update()
 		return
 	end
 
-	mode = "rep"
 	local rname, standing, rv, rspan, c = watched()
 	if not rname then bar:Hide() return end
 	layout(bar, false)

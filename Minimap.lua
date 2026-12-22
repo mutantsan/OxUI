@@ -401,7 +401,7 @@ end
 
 ---------------------------------------------------------------------------
 -- Button drawer: addon minimap buttons are collected into a parchment drawer
--- that opens to the left of the map. The gem at the left of the banner
+-- that opens under the map. The gem at the left of the banner
 -- toggles it; the open/closed state is remembered.
 ---------------------------------------------------------------------------
 local collected, order = {}, {}

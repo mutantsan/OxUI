@@ -260,7 +260,7 @@ local defaults = {
 	            tracker = true, meter = true, character = true,
 	            xpbar = true, buffs = true, poisons = true, levelup = true, castbar = true, cooldowns = true,
 	            skins = true, raidframes = true, nameplates = true, gather = true, combattext = true,
-	            loot = true, upcoming = true },
+	            loot = true, upcoming = true, luaerrors = true },
 	hide = { othercoords = true },   -- Hide anything page (A.HIDEABLE keys)
 	np = { width = 124, height = 10, nameSize = 10, healthText = "percent", level = true,
 	       classColors = true, cast = true, auras = 5, fade = 70, targetScale = 110,
@@ -819,7 +819,7 @@ function A.UnitAuras(unit, filter, max)
 	return {}, nil
 end
 
--- Reports Claude can read: kept in the saved settings (OxUIDB.reports), which the
+-- Reports for bug hunting: kept in the saved settings (OxUIDB.reports), which the
 -- game writes to WTF/.../SavedVariables/OxUI.lua on /reload or logout.
 function A.Report(name, lines)
 	A.db.reports = A.db.reports or {}
@@ -941,7 +941,7 @@ function A.AuraWatch(unit)
 		watch.run = nil
 		watch:UnregisterAllEvents()
 		A.Report("aurawatch", watch.lines)
-		A.Print(("aura watch done (%d events); /reload to write it for Claude."):format(#watch.lines))
+		A.Print(("aura watch done (%d events); /reload to save it."):format(#watch.lines))
 		watch.lines = nil
 	end
 	watch:UnregisterAllEvents()
@@ -1046,7 +1046,7 @@ do
 	end)
 end
 
--- /ox what: what is under the mouse, for telling Claude exactly what to fix.
+-- /ox what: what is under the mouse, for reporting.
 function A.WhatUnderMouse()
 	local f = GetMouseFoci and GetMouseFoci()[1] or (GetMouseFocus and GetMouseFocus())
 	local function art(r)
@@ -1525,8 +1525,10 @@ local MIGRATIONS = {
 	function(db) if db.hide then db.hide.daynight = nil end end,
 }
 
-local function migrate(db)
-	local done = db.schema or 0
+-- Exports and stored profiles came with step 4: one without a number is from then.
+local FIRST_EXPORT = 4
+local function migrate(db, from)
+	local done = db.schema or from or 0
 	for i = done + 1, #MIGRATIONS do
 		local ok, err = pcall(MIGRATIONS[i], db)
 		if not ok then A.LogError("migration " .. i, err) break end
@@ -1540,7 +1542,11 @@ end
 ---------------------------------------------------------------------------
 local applyTable
 local NOT_EXPORTED = { errors = true, reports = true, layoutBackup = true, gatherSaved = true, npNPCSaved = true, combatLogPrev = true, schema = true,
-	whisperModeSet = true, dayNightPaths = true, profiles = true, activeProfile = true }
+	whisperModeSet = true, dayNightPaths = true, profiles = true, activeProfile = true,
+	-- where this computer's bars are (they live in Edit Mode, not in a profile), and
+	-- what was learned or done once here
+	barsAligned = true, barsHome = true, barBlock = true, topBars = true, barsOffsetX = true,
+	noPower = true, rxpThemeSet = true }
 local function ser(v, out)
 	local t = type(v)
 	if t == "table" then
@@ -1576,11 +1582,13 @@ local function deepCopy(v)
 	return c
 end
 
--- The settings that make up a profile (what export writes), copied.
+-- The settings that make up a profile (what export writes), copied, with the
+-- migration step they are at (applyTable leaves that one out).
 local function snapshot(db)
 	local copy = {}
 	for k, v in pairs(db) do if not NOT_EXPORTED[k] then copy[k] = deepCopy(v) end end
 	if copy.ct then copy.ct.saved = nil end   -- Blizzard values saved for this computer
+	copy.schema = db.schema
 	return copy
 end
 
@@ -1654,15 +1662,8 @@ function A.DeleteProfile(name)
 end
 
 function A.ExportSettings()
-	local copy = {}
-	for k, v in pairs(A.db) do if not NOT_EXPORTED[k] then copy[k] = v end end
-	if copy.ct then   -- Blizzard's own values saved by Combat text belong to this computer
-		local ct = {}
-		for k, v in pairs(copy.ct) do if k ~= "saved" then ct[k] = v end end
-		copy.ct = ct
-	end
 	local out = { "OX1:" }
-	ser(copy, out)
+	ser(snapshot(A.db), out)
 	return table.concat(out)
 end
 
@@ -1732,12 +1733,51 @@ local function parse(str)
 	return res
 end
 
+-- Drop what an import has of the wrong type, so it falls back to the default
+-- instead of breaking a part: anything unlike `like`, all the way down.
+local function dropBad(t, like)
+	for k, v in pairs(t) do
+		local want = like[k]
+		if want ~= nil and type(v) ~= type(want) then t[k] = nil
+		elseif type(v) == "table" and type(want) == "table" then dropBad(v, want) end
+	end
+end
+local function cleanImport(t)
+	for k in pairs(t) do if type(k) ~= "string" then t[k] = nil end end
+	-- tables without a default to compare with
+	for _, k in ipairs({ "poisons", "skinsOff" }) do
+		if t[k] ~= nil and type(t[k]) ~= "table" then t[k] = nil end
+	end
+	dropBad(t, defaults)
+	dropBad(t.ct or {}, A.CT_DEFAULTS or {})
+	for k, v in pairs(t.tune or {}) do
+		if type(v) ~= type(tuneDefault[k]) then t.tune[k] = nil end   -- also sliders that are gone
+	end
+	-- a spot: point, frame, point, x, y
+	local function spot(p, kinds)
+		if type(p) ~= "table" then return false end
+		for i, kind in ipairs(kinds) do if type(p[i]) ~= kind then return false end end
+		return true
+	end
+	for k, p in pairs(t.pos or {}) do
+		if not spot(p, { "string", "string", "string", "number", "number" }) then t.pos[k] = nil end
+	end
+	if t.poisons and not spot(t.poisons.pos, { "string", "string", "number", "number" }) then t.poisons.pos = nil end
+	if t.textScale ~= nil and type(t.textScale) ~= "number" then t.textScale = nil end
+	local style
+	for _, s in ipairs(A.STYLES) do style = style or (s.key == t.style and s.key) end
+	t.style = style or nil
+end
+
 -- Replaces the exported keys of the saved settings; takes effect after a reload.
 function A.ImportSettings(str)
 	str = (str or ""):gsub("^%s+", ""):gsub("%s+$", "")
 	if str:sub(1, 4) ~= "OX1:" then return false, "this isn't an OxUI settings string" end
 	local t, why = parse(str:sub(5))
 	if not t then return false, why end
+	if type(t.schema) ~= "number" then t.schema = nil end
+	migrate(t, FIRST_EXPORT)
+	cleanImport(t)
 	applyTable(A.db, t)
 	merge(A.db, defaults)
 	return true
@@ -1798,6 +1838,7 @@ f:SetScript("OnEvent", function(self, event, name)
 	OxUICharDB = OxUICharDB or {}
 	A.db, A.char = OxUIDB, OxUICharDB
 	migrate(OxUIDB)
+	for _, p in pairs(OxUIDB.profiles or {}) do migrate(p, FIRST_EXPORT) end   -- the ones not in use too
 	switchProfile(OxUIDB, OxUICharDB)
 	merge(OxUIDB, defaults)
 	A.ApplyStyle()
@@ -1867,7 +1908,7 @@ SlashCmdList.OXUI = function(msg)
 		if A.PreviewCombatText then A.PreviewCombatText() else A.Print("the combat text part is off") end
 		return
 	elseif cmd == "probe" then
-		-- what this client lets addons read about the target (for Claude)
+		-- what this client lets addons read about the target
 		local u = "target"
 		if not UnitExists(u) then A.Print("target something first") return end
 		local function show(label, fn, ...)
@@ -1903,7 +1944,7 @@ SlashCmdList.OXUI = function(msg)
 		return
 	elseif cmd == "chat" and arg == "setup" then
 		if A.SetupChatTabs then A.SetupChatTabs() end
-		A.Print("chat tabs set up: General, Combat, Guild, Group, Whispers")
+		A.Print("chat tabs set up: General, Combat, Guild, Group, Whispers, Logs")
 	elseif cmd == "chat" then
 		if A.ApplyChat then A.ApplyChat(true) end
 		A.Print("chat windows recolored")
@@ -1932,10 +1973,10 @@ SlashCmdList.OXUI = function(msg)
 		print("  /ox bags - hide or show the bag buttons")
 		print("  /ox chat - apply the amber color to chat windows again")
 		print("  /ox chat toggle | hide | show - hide or show the chat (for a macro or keybind)")
-		print("  /ox chat setup - rebuild the Guild / Group / Whispers tabs")
+		print("  /ox chat setup - rebuild the Guild / Group / Whispers / Logs tabs")
 		print("  /ox unlock | lock - move things around (grid snap; Shift: free; right-click a handle: reset it)")
 		print("  /ox reset - put everything back where it started")
-		print("  /ox toggle minimap|tooltip|chat|unitframes|actionbars|tracker|meter|character|xpbar|buffs|poisons|levelup|castbar|cooldowns|raidframes|nameplates|gather|combattext|loot|skins - turn a part off or on")
+		print("  /ox toggle minimap|tooltip|chat|unitframes|actionbars|tracker|meter|character|xpbar|buffs|poisons|levelup|castbar|cooldowns|raidframes|nameplates|gather|combattext|loot|upcoming|luaerrors|skins - turn a part off or on")
 	end
 	if A.RefreshMinimap then A.RefreshMinimap() end
 end

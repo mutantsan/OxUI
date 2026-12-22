@@ -220,9 +220,24 @@ local function plainBar(parent, h)
 	return f
 end
 
+-- The cast bar's slot is as tall as the bar, plus what the iron casing reaches past
+-- a taller one (the panel has room for it at 16). Off, or smaller: 16.
+local SLOT_H = 16
+local function slotHeight()
+	local h = A.db.modules.castbar ~= false and A.Tune("cb.h") or SLOT_H
+	if h <= SLOT_H then return SLOT_H end
+	return h + (A.Iron() and (h - SLOT_H) * 5 / 3 or 0)
+end
+local topH = 0   -- the top row's height with its gap, 0 when it's empty
+local function sizePanel()
+	panel:SetHeight(topH + ICON + 10 + ICON + 22 + slotHeight())
+end
+
 -- centered under the cooldown row (the cast bar's width is its own setting)
 function A.PlaceCastSlot()
 	if not castSlot then return end
+	castSlot:SetHeight(slotHeight())
+	sizePanel()   -- its bottom stays put: a taller cast bar pushes the rest up
 	castSlot:ClearAllPoints()
 	castSlot:SetPoint("TOPLEFT", lower, "TOPLEFT", (W - A.Tune("cb.w")) / 2 + 20, -(ICON + 10 + ICON + 22))
 end
@@ -324,10 +339,8 @@ local function build()
 
 	-- cast bar slot (no idle casing: it appears only while casting)
 	castSlot = CreateFrame("Frame", nil, panel)
-	castSlot:SetSize(260, 16)
+	castSlot:SetSize(260, SLOT_H)
 	A.PlaceCastSlot()
-
-	panel:SetHeight(ICON + 10 + ICON + 22 + 16)
 end
 
 ---------------------------------------------------------------------------
@@ -397,7 +410,10 @@ local function applyCooldown(b)
 	if start and dur then pcall(b.cd.SetCooldown, b.cd, start, dur) end
 end
 
+local cdDirty = false   -- something changed: updateCooldowns runs on the next frame
+local function cooldownsSoon() cdDirty = true end
 local function updateCooldowns()
+	cdDirty = false
 	for _, b in ipairs(buttons) do
 		if b:IsShown() and b.spell then
 			watchSweep(b)
@@ -428,10 +444,10 @@ local function layoutRow()
 	for _, l in ipairs({ blessIcons, groupIcons, totemIcons }) do
 		for _, b in ipairs(l) do if b:IsShown() then put(b) end end
 	end
-	local top = prev and (TOP_SZ + 6) or 0
+	topH = prev and (TOP_SZ + 6) or 0
 	lower:ClearAllPoints()
-	lower:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -top)
-	panel:SetHeight(top + ICON + 10 + ICON + 22 + 16)
+	lower:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -topH)
+	sizePanel()
 end
 
 -- Blessings on you, by the names in conf.blessings (Greater ones count).
@@ -809,9 +825,9 @@ end
 local function onCast(spellID)
 	-- a spell just went off: its cooldown may only be readable a moment after the
 	-- cooldown event (that one often carries just the global cooldown), so look now and twice more
-	updateCooldowns()
-	C_Timer.After(0.1, updateCooldowns)
-	C_Timer.After(0.5, updateCooldowns)
+	cooldownsSoon()
+	C_Timer.After(0.1, cooldownsSoon)
+	C_Timer.After(0.5, cooldownsSoon)
 	mainFromCast(spellID)
 	local auto = autoName(spellID)
 	local now = GetTime()
@@ -1016,6 +1032,7 @@ A.Module("cooldowns", function()
 
 	local acc, imb, idle = 0, 0, 0
 	panel:SetScript("OnUpdate", function(_, el)
+		if cdDirty then updateCooldowns() end   -- once a frame, however many events came
 		if timerIdle then
 			idle = idle + el
 			if idle > 0.25 then idle = 0; tickTimer() end
@@ -1033,7 +1050,7 @@ A.Module("cooldowns", function()
 
 	local ev = CreateFrame("Frame")
 	for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB",
-	                     "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_USABLE", "UNIT_POWER_FREQUENT",
+	                     "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_USABLE",
 	                     "PLAYER_TARGET_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
 	                     "PLAYER_ENTER_COMBAT", "PLAYER_LEAVE_COMBAT",
 	                     "START_AUTOREPEAT_SPELL", "STOP_AUTOREPEAT_SPELL", "PLAYER_TOTEM_UPDATE",
@@ -1063,8 +1080,8 @@ A.Module("cooldowns", function()
 		lastKind = false   -- weapon icons may have changed
 	end)
 
-	ev:SetScript("OnEvent", function(_, e, unit)
-		if e == "UNIT_POWER_FREQUENT" and unit ~= "player" then return end
+	-- (out of mana is SPELL_UPDATE_USABLE's to tell, so power ticks aren't listened to)
+	ev:SetScript("OnEvent", function(_, e)
 		if e == "SPELLS_CHANGED" or e == "LEARNED_SPELL_IN_TAB" or e == "PLAYER_ENTERING_WORLD" then
 			rebuild()
 			place()
@@ -1075,7 +1092,8 @@ A.Module("cooldowns", function()
 		if e == "PLAYER_REGEN_ENABLED" then attacking, lastSwing, shooting, lastShot = false, nil, false, nil end
 		if e == "PLAYER_TARGET_CHANGED" or e == "UNIT_HEALTH" then
 			local ok, gone = pcall(function() return (not UnitExists("target") or UnitIsDead("target")) and true or false end)
-			if ok and gone then attacking, lastSwing, shooting, lastShot = false, nil, false, nil end
+			if ok and gone then attacking, lastSwing, shooting, lastShot = false, nil, false, nil
+			elseif e == "UNIT_HEALTH" then return end   -- only its death matters here
 		end
 		if e == "START_AUTOREPEAT_SPELL" then shooting, lastShot, timerIdle = true, nil, false end
 		if e == "STOP_AUTOREPEAT_SPELL" then shooting, lastShot = false, nil end
@@ -1087,7 +1105,7 @@ A.Module("cooldowns", function()
 			or e == "UNIT_AURA" or e == "PLAYER_TOTEM_UPDATE" then
 			updateTop()
 		end
-		updateCooldowns()
+		cooldownsSoon()
 		fade()
 	end)
 

@@ -372,7 +372,8 @@ local function skinSideTab(t)
 	edge:SetPoint("BOTTOMRIGHT", 2, -2)
 end
 
--- Item slots: square icon on a dark slot, thin edge in the item's quality color.
+-- Item slots: square icon on a dark slot, thin edge in the item's quality color
+-- (green and better; poor and common items, and empty slots, get the plain edge).
 local function skinItem(b, tags)
 	if b.oxSkin then return end
 	b.oxSkin = true
@@ -389,23 +390,26 @@ local function skinItem(b, tags)
 		b.SlotBackground:SetAllPoints(icon or b)
 	end
 	local edge = A.Frame(b, 8, true)
-	edge:SetPoint("TOPLEFT", icon or b, "TOPLEFT", -1, 1)
-	edge:SetPoint("BOTTOMRIGHT", icon or b, "BOTTOMRIGHT", 1, -1)
+	-- slots can touch: the flat 1px lines stay inside, or they'd color the neighbours' edges
+	local out = A.Flat() and 0 or 1
+	edge:SetPoint("TOPLEFT", icon or b, "TOPLEFT", -out, out)
+	edge:SetPoint("BOTTOMRIGHT", icon or b, "BOTTOMRIGHT", out, -out)
 	edge:SetFrameLevel(b:GetFrameLevel() + 2)
 	local ib = b.IconBorder
 	if ib then
 		ib:SetAlpha(0)
 		local function tint()
-			if ib:IsShown() then
-				local r, g, bb = ib:GetVertexColor()
+			local r, g, bb = ib:GetVertexColor()
+			-- white and grey (common, poor) say nothing: plain edge
+			if ib:IsShown() and math.max(r, g, bb) - math.min(r, g, bb) > 0.05 then
 				edge:SetBackdropBorderColor(r, g, bb, 1)
 			else
 				edge:SetBackdropBorderColor(A.C.gold[1], A.C.gold[2], A.C.gold[3], 1)
 			end
 		end
-		hooksecurefunc(ib, "SetVertexColor", tint)
-		hooksecurefunc(ib, "Show", tint)
-		hooksecurefunc(ib, "Hide", tint)
+		-- SetShown doesn't go through Show / Hide: without it an emptied slot keeps its last color
+		for _, m in ipairs({ "SetVertexColor", "Show", "Hide", "SetShown" }) do hooksecurefunc(ib, m, tint) end
+		if b.SetItemButtonQuality then hooksecurefunc(b, "SetItemButtonQuality", tint) end
 		tint()
 	end
 end
@@ -499,7 +503,7 @@ A.RegisterSkin("Baganator", function()
 		local tags = {}
 		for _, t in ipairs(details.tags or {}) do tags[t] = true end
 		local ok, err = pcall(fn, details.region, tags)
-		if not ok and A.debugSkins then A.Print("Baganator " .. details.regionType .. ": " .. tostring(err)) end
+		if not ok then A.LogError("skin Baganator " .. details.regionType, err) end
 	end
 	api.RegisterListener(apply)
 	-- pieces Baganator made before we got here

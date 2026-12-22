@@ -61,7 +61,12 @@ local function collect()
 	local known, future = readBook()
 	local byID = {}
 	local function add(id, level, cost, talent)
-		if type(id) ~= "number" or type(level) ~= "number" or byID[id] then return end
+		if type(id) ~= "number" or type(level) ~= "number" then return end
+		local e = byID[id]
+		if e then   -- listed by a trainer: the bundled list still knows the talent it needs
+			e.cost, e.talent = e.cost or cost, e.talent or talent
+			return
+		end
 		byID[id] = { id = id, level = level, cost = cost, talent = talent }
 	end
 	for id, t in pairs(saved()) do add(id, t.level, t.cost) end

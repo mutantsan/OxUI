@@ -611,7 +611,7 @@ local function fail(plate, err)
 	A.LogError("nameplates", err)   -- kept for /ox errors
 	if not reported then
 		reported = true
-		A.Print("nameplates hit an error; Blizzard's plates are shown instead. Tell Claude: " .. tostring(err) .. " (/ox errors)")
+		A.Print("nameplates hit an error; Blizzard's plates are shown instead: " .. tostring(err) .. " (/ox errors)")
 	end
 end
 
