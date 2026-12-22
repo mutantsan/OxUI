@@ -345,8 +345,9 @@ local function backupLayout(layout)
 	if not A.db.layoutBackup[key] then A.db.layoutBackup[key] = CopyTable(layout) end
 end
 
--- The active custom layout, or nil plus a reason.
-local function activeLayout()
+-- The active custom layout, or nil plus a reason. Backed up first, as the callers
+-- are about to change it; asIs: only looking.
+local function activeLayout(asIs)
 	if not (C_EditMode and C_EditMode.GetLayouts and C_EditMode.SaveLayouts) then
 		return nil, nil, "this client has no Edit Mode API; set Icon Size in Edit Mode by hand"
 	end
@@ -357,14 +358,14 @@ local function activeLayout()
 	if idx <= numPresets() or not layout then
 		return nil, nil, "your Edit Mode layout is a Blizzard preset, which can't be changed. In Edit Mode, copy it to a new layout, then try again."
 	end
-	backupLayout(layout)
+	if not asIs then backupLayout(layout) end
 	return info, layout
 end
 
 -- Put the layout back the way it was before OxUI first wrote to it.
 function A.RestoreEditLayout()
 	if InCombatLockdown() then A.Print("can't change Edit Mode in combat.") return end
-	local info, layout, why = activeLayout()
+	local info, layout, why = activeLayout(true)
 	if not info then A.Print(why) return end
 	local saved = A.db.layoutBackup and A.db.layoutBackup[layout.layoutName or "?"]
 	if not saved then A.Print("no saved copy of this Edit Mode layout.") return end
@@ -375,7 +376,13 @@ function A.RestoreEditLayout()
 	local m = EditModeManagerFrame
 	if m and m.UpdateLayoutInfo then pcall(m.UpdateLayoutInfo, m, C_EditMode.GetLayouts()) end
 	A.db.layoutBackup[layout.layoutName or "?"] = nil
-	A.Print("Edit Mode layout \"" .. tostring(layout.layoutName) .. "\" restored.")
+	-- what Line up and move mode remembered belongs to the arrangement that's gone.
+	-- (barsAligned stays: without it the bars would be lined up again at once)
+	local placed = A.db.topBars and next(A.db.topBars) ~= nil
+	A.db.topBars, A.db.barsOffsetX, A.db.barBlock, A.db.barsHome = nil, nil, nil, nil
+	C_Timer.After(0.3, relayout)
+	A.Print("Edit Mode layout \"" .. tostring(layout.layoutName) .. "\" restored."
+		.. (placed and " Reload the UI to put the stance and pet bars back too." or ""))
 end
 
 local function saveAndApply(info)

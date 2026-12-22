@@ -505,13 +505,28 @@ local function ownHit(physical, icon)
 	return false
 end
 
+-- Damage shields, by school: they have no cast to take an icon from.
+-- spell (for the client's own icon), and the icon file should it not know it
+local SHIELDS = {
+	[2] = { 7294, "Interface\\Icons\\Spell_Holy_AuraOfLight" },   -- Retribution Aura
+	[4] = { 2947, "Interface\\Icons\\Spell_Fire_FireArmor" },     -- Fire Shield
+	[8] = { 467, "Interface\\Icons\\Spell_Nature_Thorns" },       -- Thorns
+}
+local function shieldIcon(school)
+	local s = school and SHIELDS[school]
+	if not s then return end
+	local ok, ic = pcall(function() return C_Spell.GetSpellTexture(s[1]) end)
+	return ok and plain(ic) or s[2]
+end
+
 -- The icon a log line points to: its spell link when readable, else by kind.
-local function lineIcon(line, physical)
+local function lineIcon(line, physical, school)
 	if line.spell and C_Spell and C_Spell.GetSpellTexture then
 		local ok, ic = pcall(C_Spell.GetSpellTexture, line.spell)
 		if ok and plain(ic) then return ic end
 	end
 	local k = line.kind
+	if k == "shield" then return shieldIcon(school) end
 	if k == "melee" then return SCHOOL_ICON[1] end              -- a white hit, never a cast
 	if k == "tick" then return dotTick(physical) or take(harmful, physical) end
 	if k == "direct" or k == "ranged" then return take(harmful, physical) end
@@ -553,7 +568,7 @@ local function outgoing(action, flag, amount, school, line, plate)
 			local physical = s == nil or s == 1
 			local icon
 			if own then
-				icon = lineIcon(line, physical)
+				icon = lineIcon(line, physical, s)
 			elseif logged then
 				if not ct.others then return end
 				opts.color, opts.scale, opts.pop = DIM, 0.7, nil   -- someone else's
@@ -857,6 +872,7 @@ local defaults = {
 	heals = true, power = true, pet = true, reactive = true,
 	size = 20, worldFont = true,
 	iconsIn = true, iconsOut = true, others = true,
+	logFilter = true,   -- select OxUI's combat log filter at logout (CombatLog.lua)
 }
 
 local function setup()
@@ -954,7 +970,10 @@ A.Module("combattext", function()
 				local line
 				if logged then
 					local class = (plain(r[1]) == "WOUND" and plain(r[3]) ~= 0) and "damage" or "miss"
-					line = A.CombatLog.Claim(r.at, class)
+					local s = plain(r[4])
+					local physical
+					if s ~= nil then physical = s == 1 end
+					line = A.CombatLog.Claim(r.at, class, physical)
 					-- a hidden amount may be a hidden zero
 					if not line and class == "damage" and plain(r[3]) == nil then line = A.CombatLog.Claim(r.at, "miss") end
 				end

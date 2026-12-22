@@ -12,6 +12,11 @@
 - Tooltips, the quest tracker, the minimap, the XP bar and buffs have a Preview button.
 - The consumables button always shows the same icon, not the first item in its list.
 - Roll cards are smaller: one line sums up the roll, and the table of who rolled what opens beside the card on hover, and for 5 seconds when a roll of yours is decided. To keep the full list in the card: Loot, "Table of rolls", "Inside the card".
+- Combat starting while frames are unlocked ends their previews: no more empty frames left up or a cast bar stuck on its sample.
+- Party debuffs show in combat (without the dispel colors, which the client hides then).
+- Restore Edit Mode says so when there is no saved copy, and forgets the bar positions OxUI had kept.
+- OxUI's combat log filter no longer causes an error in the chat settings. It's an option now (Combat text), and your own filter comes back when it's off.
+- Combat text: Retribution Aura, Thorns and Fire Shield damage has its own icon.
 
 ## 0.2.0
 

@@ -116,6 +116,14 @@ local function state()
 		for flag, on in pairs(src) do
 			if on and flag ~= mine and flag ~= pet then return "others' lines included" end
 		end
+		-- further parts must be idle, or lines about you would pass as yours
+		for i, p in ipairs(rec.filters) do
+			if i > 1 then
+				for _, flags in ipairs({ p.sourceFlags or {}, p.destFlags or {} }) do
+					for _, on in pairs(flags) do if on then return "others' lines included" end end
+				end
+			end
+		end
 		for event in pairs(FILTER_EVENTS) do
 			if list[event] ~= true then return "event left out: " .. event end
 		end
@@ -173,10 +181,72 @@ function L.WriteFilter()
 	end
 	for event in pairs(FILTER_EVENTS) do list[event] = true end
 	f.colors.eventColoring, f.colors.highlightedEvents = tints, {}
-	f.filters = { { sourceFlags = { [mine] = true, [pet] = true }, eventList = list } }
+	-- two parts, like Blizzard's own "My actions": its settings window expects the
+	-- second one (what was done to whom), here with nothing ticked
+	f.filters = {
+		{ sourceFlags = { [mine] = true, [pet] = true }, eventList = list },
+		{ destFlags = { [mine] = false, [pet] = false }, eventList = copy(list, 2, {}) },
+	}
+	-- the one you had, to give back when this is switched off
+	local cur = s.filters[s.currentFilter]
+	if type(cur) == "table" and not NAMES[cur.name] then A.db.combatLogPrev = cur.name end
 	s.filters[slot] = f
 	s.currentFilter = slot
 	return true
+end
+
+-- An option (Combat text page), and only while the outgoing numbers need it.
+local function wanted()
+	local ct = A.db.ct
+	return A.db.modules.combattext ~= false and ct ~= nil and ct.outgoing ~= false and ct.logFilter ~= false
+end
+
+-- Written by an earlier version: one part, which Blizzard's settings window trips over.
+local function repair()
+	local s = saved()
+	if InCombatLockdown() or not s or type(s.filters) ~= "table" then return end
+	for _, rec in pairs(s.filters) do
+		local part = type(rec) == "table" and rec.name == FILTER_NAME and type(rec.filters) == "table" and rec.filters[1]
+		if part and not rec.filters[2] then
+			local dest = {}
+			for flag in pairs(part.sourceFlags or {}) do dest[flag] = false end
+			rec.filters[2] = { destFlags = dest, eventList = copy(part.eventList, 2, {}) }
+		end
+	end
+end
+
+-- Switched off: your own filter is selected again, once. combatLogPrev is its
+-- name, or false when it was replaced before OxUI kept the name.
+local function giveBack()
+	local s = saved()
+	local prev = A.db.combatLogPrev
+	if prev == nil or InCombatLockdown() or not s or type(s.filters) ~= "table" then return end
+	A.db.combatLogPrev = nil
+	local cur = s.filters[s.currentFilter]
+	if type(cur) ~= "table" or cur.name ~= FILTER_NAME then return end   -- you picked another already
+	local first
+	for i, rec in ipairs(s.filters) do
+		if type(rec) == "table" and rec.name ~= FILTER_NAME then
+			if rec.name == prev then s.currentFilter = i return end
+			first = first or i
+		end
+	end
+	if first then s.currentFilter = first end
+end
+
+-- At logout only: the game saves it, and the next login starts with it.
+local function atLogout()
+	if not wanted() then giveBack() elseif L.State() ~= "ready" then L.WriteFilter() end
+	repair()
+end
+
+-- Selected by a version that didn't keep your filter's name.
+local function markPrev()
+	local s = saved()
+	local cur = s and type(s.filters) == "table" and s.filters[s.currentFilter]
+	if type(cur) == "table" and cur.name == FILTER_NAME and A.db.combatLogPrev == nil and wanted() then
+		A.db.combatLogPrev = false
+	end
 end
 
 ---------------------------------------------------------------------------
@@ -213,13 +283,18 @@ local function linkedSpell(text)
 end
 
 -- The unclaimed line of this class nearest to `at`, within `window` seconds.
-function L.Claim(at, class, window)
+-- physical: true / false when the hit's school is known. A swing is physical and a
+-- damage shield (Retribution Aura, Thorns) isn't, so with both at once each gets its own.
+function L.Claim(at, class, physical, window)
 	window = window or 0.1
 	local best, gap
 	for _, l in ipairs(lines) do
 		if not l.claimed and l.class == class then
 			local d = math.abs(l.at - at)
-			if d <= window and (not gap or d < gap) then best, gap = l, d end
+			if d <= window then
+				if (physical == false and l.kind == "melee") or (physical and l.kind == "shield") then d = d + 1 end
+				if not gap or d < gap then best, gap = l, d end
+			end
 		end
 	end
 	if best then best.claimed = true end
@@ -233,13 +308,12 @@ function L.Status()
 end
 
 local ev = CreateFrame("Frame")
-local logOnByUs, ticker = false, nil
 
 local function keepLogOn()
 	local api = C_CombatLog
 	if not (api and api.AreFilteredEventsEnabled and api.SetFilteredEventsEnabled) then return end
 	local ok, on = pcall(api.AreFilteredEventsEnabled)
-	if ok and on == false and pcall(api.SetFilteredEventsEnabled, true) then logOnByUs = true end
+	if ok and on == false then pcall(api.SetFilteredEventsEnabled, true) end
 end
 
 -- CombatText switches this on when it starts.
@@ -247,12 +321,12 @@ function L.Start()
 	if L.started then return end
 	L.started = true
 	pcall(ev.RegisterEvent, ev, "COMBAT_LOG_MESSAGE")
-	ev:RegisterEvent("PLAYER_LOGOUT")
 	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 	keepLogOn()
-	ticker = C_Timer.NewTicker(2, function() if L.State() == "ready" then keepLogOn() end end)
+	C_Timer.NewTicker(2, function() if L.State() == "ready" then keepLogOn() end end)
 end
 
+ev:RegisterEvent("PLAYER_LOGOUT")   -- also with the part off: your filter comes back
 ev:SetScript("OnEvent", function(_, event, text, r, g, b, order)
 	if event == "COMBAT_LOG_MESSAGE" then
 		local oldest = Enum.CombatLogMessageOrder and Enum.CombatLogMessageOrder.Oldest
@@ -268,7 +342,8 @@ ev:SetScript("OnEvent", function(_, event, text, r, g, b, order)
 		if L.onMiss and (kind == "meleeMiss" or kind == "rangedMiss" or kind == "directMiss") then pcall(L.onMiss, line) end
 	elseif event == "PLAYER_ENTERING_WORLD" then
 		wipe(lines)
+		pcall(markPrev)
 	elseif event == "PLAYER_LOGOUT" then
-		if L.State() ~= "ready" then pcall(L.WriteFilter) end
+		if A.db then pcall(atLogout) end
 	end
 end)

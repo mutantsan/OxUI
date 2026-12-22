@@ -802,8 +802,10 @@ local function byIDs(unit, filter, max)
 	local list = {}
 	for _, id in ipairs(ids) do
 		local okD, d = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, unit, id)
-		if okD and d then list[#list + 1] = d end
+		if not okD then return nil end
+		if d then list[#list + 1] = d end
 	end
+	if #ids > 0 and #list == 0 then return nil end   -- there are auras, but not for us
 	return list
 end
 A.AURA_WAYS = {
@@ -824,7 +826,8 @@ function A.UnitAuras(unit, filter, max)
 	for _, t in ipairs(tries) do
 		local list = t[1][2](unit, t[2], max)
 		if list then
-			auraWay[key] = t
+			-- "only yours" is a stopgap: not remembered, or it would stick out of combat
+			if t[2] == filter then auraWay[key] = t end
 			return list, t[1][1] .. (t[2] ~= filter and "+player" or "")
 		end
 	end
@@ -1528,9 +1531,16 @@ do
 		if not A.moving then return end
 		A.moving = false
 		for _, spec in ipairs(A.movers) do
-			if spec.handle then
-				if spec.handle.dragging then spec.handle.dragging = false; spec.target:StopMovingOrSizing(); snapSave(spec) end
-				spec.handle:Hide()
+			local h = spec.handle
+			if h then
+				if h.dragging then pcall(h:GetScript("OnDragStop")) end
+				h:Hide()
+				-- previews off and secure visibility back on, as when locking by hand:
+				-- this event comes just before the frames lock
+				if spec.onLock then
+					local ok, err = pcall(spec.onLock)
+					if not ok then A.LogError("lock " .. tostring(spec.key), err) end
+				end
 			end
 		end
 		if grid then grid:Hide(); toolbar:Hide() end
@@ -1589,7 +1599,7 @@ end
 -- small format (never runs the text), so a pasted string can't run code.
 ---------------------------------------------------------------------------
 local applyTable
-local NOT_EXPORTED = { errors = true, reports = true, layoutBackup = true, gatherSaved = true, npNPCSaved = true, schema = true,
+local NOT_EXPORTED = { errors = true, reports = true, layoutBackup = true, gatherSaved = true, npNPCSaved = true, combatLogPrev = true, schema = true,
 	whisperModeSet = true, hidden = true, hiddenMiss = true, dayNightPaths = true, profiles = true, activeProfile = true }
 local function ser(v, out)
 	local t = type(v)

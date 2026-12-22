@@ -1156,6 +1156,7 @@ local function layoutDebuffs(row)
 		b:ClearAllPoints()
 		b:SetPoint("LEFT", (i - 1) * (DEBUFF_SZ + 3), 0)
 	end
+	if row.filled then row.filled.oxResize(DEBUFF_SZ, DEBUFF_SZ, DEBUFFS) end
 end
 
 local function partyDebuffs(f)
@@ -1192,12 +1193,28 @@ local function partyDebuffs(f)
 		b:Hide()
 		row.buttons[i] = b
 	end
+	-- In combat addon code can't read auras: the client fills this row instead (no
+	-- dispel colors there). Out of combat ours shows, with the colors.
+	local c = A.AuraContainer(row, { filter = "HARMFUL", w = DEBUFF_SZ, h = DEBUFF_SZ, max = DEBUFFS,
+		anchor = "TOPLEFT", down = true, tooltip = true, numbers = false, countSize = 10 })
+	if c then c:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0) end
+	row.filled = c
 	layoutDebuffs(row)
 
-	local function update()
+	local filling = false
+	local function update(_, event)
+		local exists = UnitExists(f.unit)
+		-- (the event comes just before the lockdown it announces)
+		local fight = event == "PLAYER_REGEN_DISABLED" or InCombatLockdown()
+		if c and fight and filling and event == "UNIT_AURA" then return end   -- it keeps itself up to date
+		local list, how = {}, nil
+		if exists and not (c and fight) then list, how = A.UnitAuras(f.unit, "HARMFUL", 40) end
+		-- refused, or only yours: not the whole list
+		filling = c ~= nil and exists and (fight or how == nil or how:find("+player", 1, true) ~= nil)
+		if c then c.oxSetUnit(filling and f.unit or nil) end
 		local shown = 0
-		if UnitExists(f.unit) and C_UnitAuras then
-			for _, d in ipairs((A.UnitAuras(f.unit, "HARMFUL", 40))) do
+		if exists and not filling then
+			for _, d in ipairs(list) do
 				if shown >= DEBUFFS then break end
 				shown = shown + 1
 				local b = row.buttons[shown]
@@ -1223,6 +1240,8 @@ local function partyDebuffs(f)
 	pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", f.unit)
 	ev:RegisterEvent("GROUP_ROSTER_UPDATE")
 	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+	ev:RegisterEvent("PLAYER_REGEN_DISABLED")
+	ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 	ev:SetScript("OnEvent", update)
 	f:HookScript("OnShow", update)
 end
