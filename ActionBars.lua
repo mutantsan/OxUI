@@ -107,6 +107,7 @@ local function buildFlash(btn, icon)
 	ag:SetScript("OnFinished", function() f:SetAlpha(0) end)
 	return ag
 end
+A.ReadyFlash = buildFlash   -- the class panel's icons flash the same way
 
 local function hookFlash(btn, icon, cd)
 	if not cd then return end

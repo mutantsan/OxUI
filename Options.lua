@@ -426,6 +426,255 @@ local function choice(parent, text, getOptions, get, set)
 	return holder
 end
 
+---------------------------------------------------------------------------
+-- Spell picker for the class panel: four boxes (short row, long row,
+-- consumables, hidden).
+-- Click hides or shows a spell, right-click sets a consumable's reminder (amber
+-- corner: on), dragging moves it, dragging it out of the window
+-- removes it; spells from the spell book and items from the bags can be dropped in.
+-- Per character.
+---------------------------------------------------------------------------
+local function spellPicker(parent)
+	local WIDTH, HEIGHT, PAD, SPACE = 352, 70, 5, 4
+	local holder = CreateFrame("Frame", nil, parent)
+	holder:SetSize(WIDTH, 4 * (HEIGHT + 26))
+	local zones = {}
+	local dragged   -- { name, row } while an icon is on the cursor
+
+	local ghost = CreateFrame("Frame", nil, holder)
+	ghost:SetSize(28, 28)
+	ghost:SetFrameStrata("TOOLTIP")
+	ghost:Hide()
+	local gtex = ghost:CreateTexture(nil, "ARTWORK")
+	gtex:SetAllPoints()
+	gtex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	local marker = CreateFrame("Frame", nil, holder)
+	marker:SetWidth(2)
+	marker:SetFrameLevel(holder:GetFrameLevel() + 20)
+	local mt = marker:CreateTexture(nil, "OVERLAY")
+	mt:SetAllPoints()
+	mt:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 1)
+	marker:Hide()
+
+	local function cursorIn(f)
+		local x, y = GetCursorPosition()
+		local sc = f:GetEffectiveScale()
+		return x / sc - f:GetLeft(), f:GetTop() - y / sc
+	end
+	-- the box under the cursor; boxes scrolled out of the page don't count
+	local function zoneUnder()
+		if not parent:GetParent():IsMouseOver() then return end
+		for _, z in ipairs(zones) do if z:IsMouseOver() then return z end end
+	end
+	-- the gap nearest the cursor: the spell after it (nil: last), and where it is
+	local function gapIn(z)
+		local x, y = cursorIn(z)
+		local step, n = z.size + SPACE, #z.items
+		local col = math.max(0, math.min(z.per, math.floor((x - PAD) / step + 0.5)))
+		local line = math.max(0, math.floor((y - PAD) / step))
+		local i = line * z.per + col
+		if i > n then
+			i = n
+			line = n > 0 and math.floor((n - 1) / z.per) or 0
+			col = n - line * z.per
+		end
+		local after = z.items[i + 1]
+		return after and after.name, PAD + col * step - SPACE / 2 - 1, PAD + line * step
+	end
+	local function showMarker(z)
+		marker:SetShown(z ~= nil)
+		if not z then return end
+		local _, x, y = gapIn(z)
+		marker:SetHeight(z.size)
+		marker:ClearAllPoints()
+		marker:SetPoint("TOPLEFT", z, "TOPLEFT", x, -y)
+	end
+
+	local function stopDrag()
+		dragged = nil
+		ghost:Hide()
+		marker:Hide()
+	end
+	ghost:SetScript("OnUpdate", function()
+		local x, y = cursorIn(holder)
+		ghost:ClearAllPoints()
+		ghost:SetPoint("CENTER", holder, "TOPLEFT", x, -y)
+		local z = zoneUnder()
+		showMarker(z and dragged and A.CooldownFits(dragged.name, z.row) and z or nil)
+		-- outside the window: letting go removes it
+		local out = not win:IsMouseOver()
+		gtex:SetDesaturated(out)
+		if out then gtex:SetVertexColor(1, 0.35, 0.3) else gtex:SetVertexColor(1, 1, 1) end
+	end)
+
+	-- a spell or item carried over from the spell book or the bags
+	local function takeCursor(z)
+		local kind, item, _, id = GetCursorInfo()
+		local before = gapIn(z)
+		if kind == "item" and item then
+			if A.AddCooldownItem(item, z.row, before) then ClearCursor() end
+		elseif kind == "spell" and id then
+			if A.AddCooldownSpell(id, z.row, before) then ClearCursor() end
+		else return false end
+		holder.refresh()
+		return true
+	end
+
+	local function newIcon(z)
+		local b = CreateFrame("Button", nil, z)
+		b.icon = b:CreateTexture(nil, "ARTWORK")
+		b.icon:SetPoint("TOPLEFT", 2, -2)
+		b.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+		b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		A.Frame(b, 7, true):SetAllPoints()
+		local hl = b:CreateTexture(nil, "HIGHLIGHT")
+		hl:SetAllPoints(b.icon)
+		hl:SetColorTexture(1, 0.95, 0.8, 0.22)
+		-- amber corner: glows on the panel while missing
+		local over = CreateFrame("Frame", nil, b)
+		over:SetAllPoints()
+		over:SetFrameLevel(b:GetFrameLevel() + 5)
+		b.mark = over:CreateTexture(nil, "OVERLAY")
+		b.mark:SetSize(8, 8)
+		b.mark:SetPoint("TOPRIGHT", -1, -1)
+		b.mark:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 1)
+		b:RegisterForDrag("LeftButton")
+		b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+		b:SetScript("OnClick", function(self, btn)
+			if btn == "RightButton" then
+				if z.row ~= "consume" then return end
+				A.ToggleConsumableReminder(self.spell.name)
+				holder.refresh()
+				self:GetScript("OnEnter")(self)   -- the tooltip says which it is now
+				return
+			end
+			if takeCursor(z) then return end
+			GameTooltip:Hide()
+			A.ToggleCooldownSpell(self.spell.name, z.row)
+			holder.refresh()
+		end)
+		b:SetScript("OnReceiveDrag", function() takeCursor(z) end)
+		b:SetScript("OnDragStart", function(self)
+			dragged = { name = self.spell.name }
+			GameTooltip:Hide()
+			gtex:SetTexture(self.spell.icon)
+			self:SetAlpha(0.3)
+			ghost:Show()
+		end)
+		b:SetScript("OnDragStop", function()
+			if not dragged then return end
+			local name, to = dragged.name, zoneUnder()
+			local before
+			if to then before = gapIn(to) end
+			local out = not win:IsMouseOver()
+			stopDrag()
+			if to then A.MoveCooldownSpell(name, to.row, before)
+			elseif out then A.RemoveCooldownSpell(name) end
+			holder.refresh()
+		end)
+		b:SetScript("OnEnter", function(self)
+			if dragged then return end
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			A.CooldownTip(self.spell)
+			GameTooltip:AddLine((z.row == "hidden" and "Click to show it" or "Click to hide it") .. ", drag to move it.",
+				A.C.amber[1], A.C.amber[2], A.C.amber[3])
+			local on
+			if z.row == "consume" then on = A.ConsumableReminds(self.spell.name) end
+			if on ~= nil then
+				GameTooltip:AddLine(on and "Glows when missing. Right-click: only when needed."
+					or "Only when needed. Right-click: glow when missing.", A.C.amber[1], A.C.amber[2], A.C.amber[3])
+			end
+			GameTooltip:AddLine("Drag it out of the window to remove it.", A.C.amber[1], A.C.amber[2], A.C.amber[3])
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", GameTooltip_Hide)
+		return b
+	end
+
+	local DROP = "Spells from your spell book and items from your bags can be dropped here."
+	for i, def in ipairs({ { "short", "Short cooldowns", DROP }, { "long", "Long cooldowns", DROP },
+		{ "consume", "Consumables", "Drop elixirs, food, poisons, oils and stones here. Click them on their own bar to use them; they glow while missing on you or your weapon. Right-click one here to turn its glow on or off." },
+		{ "hidden", "Hidden", DROP } }) do
+		local z = CreateFrame("Frame", nil, holder)
+		z:SetSize(WIDTH, HEIGHT)
+		z:SetPoint("TOPLEFT", 0, -(i - 1) * (HEIGHT + 26) - 18)
+		local bg = z:CreateTexture(nil, "BACKGROUND")
+		bg:SetAllPoints()
+		bg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
+		A.Frame(z, 8, true):SetAllPoints()
+		local fs = z:CreateFontString(nil, "OVERLAY")
+		fs:SetFont(A.FONT_BODY, 12, "")
+		fs:SetPoint("BOTTOMLEFT", z, "TOPLEFT", 0, 4)
+		fs:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])
+		fs:SetText(def[2])
+		z.row, z.items, z.icons, z.size, z.per = def[1], {}, {}, 28, 10
+		z:EnableMouse(true)
+		z:SetScript("OnReceiveDrag", function(self) takeCursor(self) end)
+		z:SetScript("OnMouseUp", function(self) takeCursor(self) end)
+		z:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetText(def[3], 1, 1, 1, 1, true)
+			GameTooltip:Show()
+		end)
+		z:SetScript("OnLeave", GameTooltip_Hide)
+		zones[i] = z
+	end
+
+	holder.refresh = function()
+		if dragged then return end
+		local rows = A.CooldownSpells and A.CooldownSpells() or {}
+		for _, z in ipairs(zones) do
+			z.items = rows[z.row] or {}
+			-- smaller icons when they would not fit the box
+			local n = #z.items
+			z.size = 30
+			repeat
+				z.size = z.size - 2
+				z.per = math.floor((WIDTH - 2 * PAD + SPACE) / (z.size + SPACE))
+			until math.ceil(n / z.per) * (z.size + SPACE) - SPACE <= HEIGHT - 2 * PAD or z.size <= 10
+			for i = 1, math.max(n, #z.icons) do
+				local s = z.items[i]
+				local b = z.icons[i]
+				if s and not b then b = newIcon(z); z.icons[i] = b end
+				b:SetShown(s ~= nil)
+				if s then
+					b.spell = s
+					b:SetSize(z.size, z.size)
+					b:SetAlpha(1)
+					b:ClearAllPoints()
+					b:SetPoint("TOPLEFT", PAD + (i - 1) % z.per * (z.size + SPACE),
+						-(PAD + math.floor((i - 1) / z.per) * (z.size + SPACE)))
+					b.icon:SetTexture(s.icon)
+					b.icon:SetDesaturated(z.row == "hidden")
+					b.mark:SetShown(z.row == "consume" and A.ConsumableReminds(s.name) == true)
+				end
+			end
+		end
+	end
+	holder:SetScript("OnHide", function() if dragged then stopDrag() end end)
+	holder:SetScript("OnShow", function() holder.refresh() end)
+	-- learned a spell with the window open
+	A.RefreshSpellPicker = function() if holder:IsVisible() then holder.refresh() end end
+	sliders[#sliders + 1] = holder   -- refreshed with the other controls
+	return holder
+end
+
+-- The class panel's sample fight. The window goes see-through while it covers it.
+local function previewCooldowns()
+	if not A.PreviewCooldowns then return end
+	local started = A.PreviewCooldowns(function() win:SetAlpha(1) end)
+	local p = _G.OxUICooldowns
+	if not started or not p then return end
+	local function rect(f)
+		local l, b, w, h = f:GetRect()
+		local k = f:GetEffectiveScale()
+		return l * k, b * k, (l + w) * k, (b + h) * k
+	end
+	local l1, b1, r1, t1 = rect(win)
+	local l2, b2, r2, t2 = rect(p)
+	if l1 < r2 and l2 < r1 and b1 < t2 and b2 < t1 then win:SetAlpha(0.15) end
+end
+
 local moveButtons = {}
 local function toggleMove()
 	if InCombatLockdown() then A.Print("not in combat") return end
@@ -593,11 +842,23 @@ GROUPS = {
 		{ "button", "Reset positions", resetPositions },
 	} },
 	{ name = "Cooldowns", part = "cooldowns", label = "Class panel", items = {
-		{ "check", "Faded out of combat", function() return A.db.cdFadeOOC ~= false end,
-			function(v) A.db.cdFadeOOC = v; if A.CooldownsRefresh then A.CooldownsRefresh() end end },
+		{ "slider", "Opacity out of combat", 0, 100, 5, function() return A.db.cdOOC or 55 end,
+			function(v) A.db.cdOOC = v; if A.CooldownsRefresh then A.CooldownsRefresh() end end,
+			function(v) return v == 0 and "hidden" or v .. "%" end, false, 55 },
 		{ "check", "Pulse on missing buffs", function() return A.db.cdPulse ~= false end,
 			function(v) A.db.cdPulse = v; if A.CooldownsRefresh then A.CooldownsRefresh() end end,
 			"Stance or aura, blessings and self-buffs (armor, Fortitude, aspects...) glow when they're missing; seal, Battle Shout and weapon imbue pulse red in combat." },
+		{ "check", "Flash when a cooldown is ready", function() return A.db.cdFlash ~= false end,
+			function(v) A.db.cdFlash = v end },
+		{ "button", "Preview", previewCooldowns },
+		{ "heading", "Spells and items" },
+		{ "spells", "Short cooldowns, long cooldowns, consumables, trinkets, potions, hidden spells" },
+		{ "button", "Reset spells", function() A.ResetCooldownSpells(); refreshAll() end, nil,
+			"This character's rows, back to how they were at first." },
+		{ "check", "Swap hands", function() return A.db.consSwap end,
+			function(v) A.db.consSwap = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
+			"Weapon consumables: left-click coats the off hand, right-click the main hand." },
+		{ "heading", "Position" },
 		{ "button", "Move frames", toggleMove, true },
 		{ "button", "Reset positions", resetPositions },
 	} },
@@ -856,14 +1117,6 @@ GROUPS = {
 		{ "check", "Chat message on level-up", function() return A.db.upcoming.chat end,
 			function(v) A.db.upcoming.chat = v end, "How many spells you can train at the new level, and what they cost." },
 	} },
-	{ name = "Weapons & consumables", part = "poisons", label = "Weapon and consumables button", items = {
-		{ "check", "Swap hands", function() return A.db.poisons and A.db.poisons.swap end,
-			function() if A.PoisonCommand then A.PoisonCommand("swap") end end,
-			"Left-click coats the off hand, right-click the main hand." },
-		{ "check", "Glow when a weapon has nothing on it", function() return A.PoisonGlow and A.PoisonGlow() end,
-			function(v) if A.PoisonGlow then A.PoisonGlow(v) end end,
-			"Per character. On by default for rogues." },
-	} },
 }
 
 -- the sidebar in alphabetical order, with General (the landing page) and
@@ -969,6 +1222,9 @@ local function buildPage(parent, g)
 			put(b, 32, text)
 		elseif kind == "choice" then
 			put(choice(page, it[2], it[3], it[4], it[5]), 60, text)
+		elseif kind == "spells" then
+			local w = spellPicker(page)
+			put(w, w:GetHeight() + 4, text)
 		elseif kind == "note" then
 			local n = note(page, it[2])
 			put(n, n:GetStringHeight() + 10)

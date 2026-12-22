@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.0
+
+- Unit frames: the raid mark on your target also shows when the game hides its number from addons. It is a little larger and sits above the frame's border.
+- Class panel: pick your spells per character. In the Cooldowns settings, click a spell to hide or show it, drag it to change the order or the row, drag it out of the window to remove it, or drop one in from the spell book. This replaces the slider for the number of icons.
+- Class panel: a bar of consumables. Drop elixirs, food, poisons, oils or stones from your bags into the Consumables box; click them to use them, in combat too. The bar starts under the player frame, or where the weapon button was, and moves with Move frames. One glows while its buff, or anything on your weapon, is missing. Right-click an item in the box to choose: glow when missing (amber corner), or only when needed.
+- Removed the Weapons & consumables button, `/ox poisons` and `/envenom`: the consumables bar replaces them. Its "Swap hands" setting carries over. Crafting poisons by Shift-click is gone.
+- Class panel: trinkets you can use, your racial, healthstone and best healing and mana potion show in the long row when you have them. Any other item can be dropped in from the bags.
+- Class panel: Preview button, a ten-second made-up fight.
+- Class panel: "Opacity out of combat" goes from always visible to hidden, in place of the "Faded out of combat" switch.
+- Class panel: long cooldowns (defensives, burst) have their own smaller row, so they are no longer cut off after the tenth spell. Their size is a slider.
+- Class panel: an icon flashes once when its cooldown is over. Switch: Cooldowns, "Flash when a cooldown is ready".
+- Class panel: Overpower, Revenge, Riposte, Counterattack, Mongoose Bite and Hammer of Wrath get an amber edge while they can be used.
+- Class panel: icons turn red when your target is out of range. Spells you can't use right now are dark but keep their color, spells on cooldown are grey.
+- Class panel: cooldown icons have tooltips, and the attack timer under the main bar shows its seconds.
+- Class panel: rows wrap when they are wider than the panel, the gap above the cast bar is smaller, and no room is kept for a cast bar that is off.
+
 ## 0.3.0
 
 - New flat theme: Neon.

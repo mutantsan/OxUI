@@ -280,8 +280,12 @@ local function create(key, unit, opts)
 		div:SetPoint(opts.portrait == "LEFT" and "LEFT" or "RIGHT", p,
 			opts.portrait == "LEFT" and "RIGHT" or "LEFT", 0, 0)
 
-		f.raid = f:CreateTexture(nil, "OVERLAY")
-		f.raid:SetSize(18, 18)
+		-- raid mark, above the frame's border (level + 8)
+		local over = CreateFrame("Frame", nil, f)
+		over:SetAllPoints()
+		over:SetFrameLevel(f:GetFrameLevel() + 10)
+		f.raid = over:CreateTexture(nil, "OVERLAY")
+		f.raid:SetSize(22, 22)
 		f.raid:SetPoint("CENTER", p, "TOP", 0, 0)
 		f.raid:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
 		f.raid:Hide()
@@ -502,13 +506,18 @@ end
 
 local function updateRaidIcon(f)
 	if not f.raid then return end
-	local i = GetRaidTargetIndex(f.unit)
-	if readable(i) and i then
-		SetRaidTargetIconTexture(f.raid, i)
-		f.raid:Show()
-	else
-		f.raid:Hide()
+	local ok, i = pcall(GetRaidTargetIndex, f.unit)
+	-- the number can be hidden from us (secret): the client then picks the icon
+	-- out of the sheet (4 x 4) itself
+	local shown = false
+	if ok and (secret(i) or i) then
+		shown = f.raid.SetSpriteSheetCell ~= nil and pcall(f.raid.SetSpriteSheetCell, f.raid, i, 4, 4)
+		if not shown and readable(i) then
+			SetRaidTargetIconTexture(f.raid, i)
+			shown = true
+		end
 	end
+	f.raid:SetShown(shown)
 end
 
 local function updateAll(f)

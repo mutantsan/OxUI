@@ -5,9 +5,14 @@
 --   * main row: an icon and a bar for the class's key timer (seal, Slice and
 --     Dice, Battle Shout, weapon imbue), with the attack timer tucked under it.
 --     Classes without one get the attack timer as the main bar.
---   * important cooldowns: only the ones you know; sweep + seconds left, dimmed
---     when unusable (no mana, wrong target), bright when ready
+--   * cooldowns you know, in two rows: short ones, then the long ones smaller.
+--     Grey + sweep: on cooldown. Blue: no mana. Red: out of range. Dark: can't be
+--     used now. Amber edge: a reactive spell (Overpower...) is up. Flash: just ready
 --   * the cast bar, built in
+-- Consumables you picked have a movable bar of their own, under the player frame at
+-- first: click to use, one glows while its buff (or anything on your weapon) is missing.
+-- The cooldown rows can hold items too: trinkets, healthstone, potions, any item.
+-- Which spells, in which row and order: per character, picked in the settings.
 -- Faded out of combat. Moves with /ox unlock (the cast bar moves with it).
 --
 -- Attack timer: whichever is running, in this order
@@ -26,18 +31,21 @@ local I = "Interface\\Icons\\"
 -- Per-class lists (stance, buffs, main timer, cooldowns): ClassData.lua
 local CLASS = A.CLASS
 
-local MAX_CDS = 10
-local CD_CAP = 10   -- buttons made up front: the "icons shown" slider's top
 local MANA_ICON = I .. "Spell_Nature_ManaRegenTotem"
 local AUTO_SPELL = { [75] = "Auto Shot", [5019] = "Shoot" }   -- by ID; names as fallback below
 
 local ICON, GAP, W = 30, 4, 350
 local SWING_H = 6
 local TOP_SZ = 24   -- top row icons
+local LONG_SZ = 24  -- long cooldowns row
+local CONS_SZ = 28  -- consumables row
+local CONS_ROW = 6  -- its icons per line
 
 local panel, lower, auraIcon, mainIcon, mainBar, mainName, mainTime, mainEdge, swing, swingText, castSlot
-local blessIcons, groupIcons, totemIcons, buttons = {}, {}, {}, {}
+local blessIcons, groupIcons, totemIcons = {}, {}, {}
+local buttons, longButtons, allButtons = {}, {}, {}   -- short row, long row, both
 local conf, class
+local demo, demoIcons   -- Preview: when it started; draws its icons
 
 ---------------------------------------------------------------------------
 -- Spells
@@ -113,8 +121,8 @@ end
 ---------------------------------------------------------------------------
 -- Pieces
 ---------------------------------------------------------------------------
-local function iconButton(parent)
-	local b = CreateFrame("Frame", nil, parent)
+local function iconButton(parent, kind, template)
+	local b = CreateFrame(kind or "Frame", nil, parent, template)
 	b:SetSize(ICON, ICON)
 	local bg = b:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints()
@@ -134,11 +142,14 @@ local function iconButton(parent)
 	return b
 end
 
--- Small top-row icon with a pulsing amber "missing" glow and a tooltip.
-local function topIcon(onEnter)
-	local b = iconButton(panel)
-	b:SetSize(TOP_SZ, TOP_SZ)
-	b:Hide()
+-- tooltips, but clicks go to the world
+local function hoverOnly(b)
+	b:EnableMouse(true)
+	if b.SetMouseClickEnabled then pcall(b.SetMouseClickEnabled, b, false) end
+end
+
+-- a pulsing amber "missing" glow, and countdown numbers near the end only
+local function addGlow(b)
 	b.glow = b:CreateTexture(nil, "OVERLAY", nil, 7)
 	b.glow:SetPoint("TOPLEFT", -4, 4)
 	b.glow:SetPoint("BOTTOMRIGHT", 4, -4)
@@ -160,8 +171,17 @@ local function topIcon(onEnter)
 		local ok, near = pcall(function() return b.expires and b.expires - GetTime() < 600 end)
 		pcall(b.cd.SetHideCountdownNumbers, b.cd, not (ok and near))
 	end
-	b:EnableMouse(true)
+end
+
+-- Small top-row icon with a glow and a tooltip.
+local function topIcon(onEnter)
+	local b = iconButton(panel)
+	b:SetSize(TOP_SZ, TOP_SZ)
+	b:Hide()
+	addGlow(b)
+	hoverOnly(b)
 	b:SetScript("OnEnter", function(self)
+		if panel:GetAlpha() == 0 then return end
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		onEnter(self)
 		GameTooltip:Show()
@@ -206,6 +226,56 @@ local function buffTooltip(self)
 	end
 end
 
+-- how many you carry, in the corner of an item's icon
+local function addCount(b)
+	local over = CreateFrame("Frame", nil, b)
+	over:SetAllPoints()
+	over:SetFrameLevel(b.edge:GetFrameLevel() + 2)
+	b.count = over:CreateFontString(nil, "OVERLAY")
+	b.count:SetFont(A.FONT_BODY, A.FS(10), "OUTLINE")
+	b.count:SetPoint("BOTTOMRIGHT", -2, 2)
+end
+
+local function entryTip(e)
+	if e.kind == "slot" then pcall(GameTooltip.SetInventoryItem, GameTooltip, "player", e.slot)
+	elseif e.kind == "item" then pcall(GameTooltip.SetItemByID, GameTooltip, e.id)
+	else pcall(GameTooltip.SetSpellByID, GameTooltip, e.id) end
+end
+A.CooldownTip = entryTip
+
+-- A cooldown icon: spell or item tooltip, and an amber edge for reactive spells.
+local function cdButton(size)
+	local b = iconButton(panel)
+	b:SetSize(size, size)
+	b:Hide()
+	local p = CreateFrame("Frame", nil, b)
+	p:SetAllPoints()
+	p:SetFrameLevel(b.edge:GetFrameLevel() + 1)
+	p:Hide()
+	local function line(p1, p2, side)
+		local t = p:CreateTexture(nil, "OVERLAY")
+		t:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 1)
+		t:SetPoint(p1); t:SetPoint(p2)
+		t[side](t, 2)
+	end
+	line("TOPLEFT", "TOPRIGHT", "SetHeight")
+	line("BOTTOMLEFT", "BOTTOMRIGHT", "SetHeight")
+	line("TOPLEFT", "BOTTOMLEFT", "SetWidth")
+	line("TOPRIGHT", "BOTTOMRIGHT", "SetWidth")
+	b.proc = p
+	addCount(b)
+	hoverOnly(b)
+	b:SetScript("OnEnter", function(self)
+		if not self.entry or panel:GetAlpha() == 0 then return end
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		entryTip(self.entry)
+		GameTooltip:Show()
+	end)
+	b:SetScript("OnLeave", GameTooltip_Hide)
+	allButtons[#allButtons + 1] = b
+	return b
+end
+
 local function plainBar(parent, h)
 	local f = CreateFrame("StatusBar", nil, parent)
 	f:SetHeight(h)
@@ -221,25 +291,30 @@ local function plainBar(parent, h)
 end
 
 -- The cast bar's slot is as tall as the bar, plus what the iron casing reaches past
--- a taller one (the panel has room for it at 16). Off, or smaller: 16.
+-- a taller one (the gap above has room for it at 16). Smaller: 16. Off: no slot.
 local SLOT_H = 16
 local function slotHeight()
-	local h = A.db.modules.castbar ~= false and A.Tune("cb.h") or SLOT_H
+	if A.db.modules.castbar == false then return 0 end
+	local h = A.Tune("cb.h")
 	if h <= SLOT_H then return SLOT_H end
 	return h + (A.Iron() and (h - SLOT_H) * 5 / 3 or 0)
 end
 local topH = 0   -- the top row's height with its gap, 0 when it's empty
+local bodyH = ICON   -- main row and cooldown rows (set by rebuild)
+-- between the icons and the cast bar; the iron casing reaches 13 above the bar
+local function castGap() return A.Iron() and 18 or 12 end
 local function sizePanel()
-	panel:SetHeight(topH + ICON + 10 + ICON + 22 + slotHeight())
+	local slot = slotHeight()
+	panel:SetHeight(topH + bodyH + (slot > 0 and castGap() + slot or 0))
 end
 
 -- centered under the cooldown row (the cast bar's width is its own setting)
 function A.PlaceCastSlot()
 	if not castSlot then return end
-	castSlot:SetHeight(slotHeight())
+	castSlot:SetHeight(math.max(1, slotHeight()))
 	sizePanel()   -- its bottom stays put: a taller cast bar pushes the rest up
 	castSlot:ClearAllPoints()
-	castSlot:SetPoint("TOPLEFT", lower, "TOPLEFT", (W - A.Tune("cb.w")) / 2 + 20, -(ICON + 10 + ICON + 22))
+	castSlot:SetPoint("TOPLEFT", lower, "TOPLEFT", (W - A.Tune("cb.w")) / 2 + 20, -(bodyH + castGap()))
 end
 
 local function build()
@@ -322,20 +397,17 @@ local function build()
 	swing:SetPoint("RIGHT", mainBar, "RIGHT", 0, 0)
 	swing:SetStatusBarColor(A.C.steel[1], A.C.steel[2], A.C.steel[3])
 	swing:SetValue(0)
-	swingText = swing:CreateFontString(nil, "OVERLAY")
-	swingText:SetFont(A.FONT_BODY, A.FS(10), "OUTLINE")
-	swingText:SetPoint("LEFT", swing, "RIGHT", 6, 0)
-	swingText:Hide()
+	-- seconds left, in line with the main bar's
+	local st = CreateFrame("Frame", nil, swing)
+	st:SetAllPoints()
+	st:SetFrameLevel(swing.edge:GetFrameLevel() + 1)
+	swingText = st:CreateFontString(nil, "OVERLAY")
+	swingText:SetFont(A.FONT_BODY, A.FS(9), "OUTLINE")
+	swingText:SetPoint("RIGHT", -6, 0)
+	swingText:SetTextColor(1, 0.95, 0.85)
 	swing:SetAlpha(0.35)
 	-- no key buff for this class: the attack timer is the main bar
 	swing:SetShown(conf.bar ~= nil)
-
-	-- cooldown row, centered (laid out in rebuild); as many as the slider allows
-	for i = 1, CD_CAP do
-		local b = iconButton(panel)
-		b:Hide()
-		buttons[i] = b
-	end
 
 	-- cast bar slot (no idle casing: it appears only while casting)
 	castSlot = CreateFrame("Frame", nil, panel)
@@ -346,55 +418,212 @@ end
 ---------------------------------------------------------------------------
 -- Cooldowns
 ---------------------------------------------------------------------------
-local list = {}   -- { id, icon } of known cooldowns
+local ROWS = { "short", "long", "consume", "hidden" }
 
-local function rebuild()
-	wipe(list)
-	for _, name in ipairs(conf.cds) do
-		local id, icon = spellInfo(name)
-		if known(id) and #list < MAX_CDS then list[#list + 1] = { id = id, icon = icon } end
-	end
-	local n = #list
-	local x0 = (W - (n * ICON + (n - 1) * GAP)) / 2
-	for i, b in ipairs(buttons) do
-		local s = list[i]
-		b:SetShown(s ~= nil)
-		if s then
-			b.icon:SetTexture(s.icon); b.spell = s.id
-			b:ClearAllPoints()
-			b:SetPoint("TOPLEFT", lower, "TOPLEFT", x0 + (i - 1) * (ICON + GAP), -(ICON + 10))
+-- The rows hold names. A spell goes by its own; the rest:
+--   "item:ID"           an item you dropped in, shown even at none left
+--   "slot:13" / "14"    the trinket worn there, if it can be used
+--   "auto:heal" ...     the best one in your bags (A.AUTO_ITEMS)
+
+-- the class's own list, and what every class gets after it
+local function defaults()
+	local _, cls = UnitClass("player")
+	local c = CLASS[cls] or {}
+	local long = {}
+	for _, l in ipairs({ c.long or {}, A.RACIALS, A.LONG_ITEMS }) do
+		for _, n in ipairs(l) do
+			if not (n == "auto:mana" and (cls == "WARRIOR" or cls == "ROGUE")) then long[#long + 1] = n end
 		end
 	end
+	return c.cds or {}, long
+end
+
+-- This character's spell names by row: as picked in the settings, then the class's
+-- own ones not placed yet. Spells you don't know (yet) keep their place too.
+local function spellRows()
+	local short, long = defaults()
+	local saved = A.char.cdSpells or {}
+	local rows, seen = {}, {}
+	local function add(row, names)
+		for _, n in ipairs(names or {}) do
+			if not seen[n] then seen[n] = true; table.insert(rows[row], n) end
+		end
+	end
+	for _, r in ipairs(ROWS) do rows[r] = {}; add(r, saved[r]) end
+	add("short", short)
+	add("long", long)
+	return rows
+end
+
+-- How many you carry; nil when the game won't say.
+local function itemCount(id)
+	local ok, n = pcall(C_Item.GetItemCount, id)
+	if not ok or (issecretvalue and issecretvalue(n)) then return nil end
+	return n or 0
+end
+
+local itemAsked = {}         -- item IDs whose data was requested (once each)
+local itemsLoading = false   -- an item's data is still on its way: look again when it comes
+-- the spell an item casts; nil: none (or not loaded yet)
+local function itemSpell(id)
+	local ok, _, spellID = pcall(C_Item.GetItemSpell, id)
+	if ok and spellID and not (issecretvalue and issecretvalue(spellID)) then return spellID end
+	if not itemAsked[id] and C_Item.IsItemDataCachedByID and not C_Item.IsItemDataCachedByID(id) then
+		itemsLoading, itemAsked[id] = true, true
+		if C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+	end
+end
+
+-- What a name stands for right now: { name, kind, id, icon }, or nil when you don't have it.
+local function resolve(name)
+	local how, what = name:match("^(%l+):(%w+)$")
+	if how == "item" then
+		local id = tonumber(what)
+		return id and { name = name, kind = "item", id = id, icon = C_Item.GetItemIconByID(id) }
+	elseif how == "slot" then
+		local slot = tonumber(what)
+		local id = slot and GetInventoryItemID("player", slot)
+		if id and not (issecretvalue and issecretvalue(id)) and itemSpell(id) then
+			return { name = name, kind = "slot", slot = slot, id = id, icon = GetInventoryItemTexture("player", slot) }
+		end
+	elseif how == "auto" then
+		for _, id in ipairs(A.AUTO_ITEMS[what] or {}) do
+			if (itemCount(id) or 0) > 0 then
+				return { name = name, kind = "item", id = id, icon = C_Item.GetItemIconByID(id) }
+			end
+		end
+	else
+		local id, icon = spellInfo(name)
+		if known(id) then return { name = name, kind = "spell", id = id, icon = icon } end
+	end
+end
+
+local function knownOf(names)
+	local list = {}
+	for _, name in ipairs(names) do list[#list + 1] = resolve(name) end
+	return list
+end
+
+-- One group of icons from `y` down: the spells you know, as many per line as the
+-- panel is wide, every line centered. Returns where the next group starts.
+local function fillRow(pool, names, size, y)
+	local list = knownOf(names)
+	local n = #list
+	for i = #pool + 1, n do pool[i] = cdButton(size) end
+	local per = math.max(1, math.floor((W + GAP) / (size + GAP)))
+	for i, b in ipairs(pool) do
+		local s = i <= n and list[i] or nil
+		b:SetShown(s ~= nil)
+		if s then
+			if not b.entry or b.entry.id ~= s.id or b.entry.kind ~= s.kind then
+				-- another one in this place: nothing of the old one's sweep stays
+				b.far, b.since = false, nil
+				b.cd:Clear()
+			end
+			b.entry = s
+			b.count:SetText("")
+			b.reactive = A.REACTIVE[s.name]
+			b.icon:SetTexture(s.icon)
+			local line, col = math.floor((i - 1) / per), (i - 1) % per
+			local count = math.min(per, n - line * per)
+			local x0 = (W - (count * size + (count - 1) * GAP)) / 2
+			b:ClearAllPoints()
+			b:SetPoint("TOPLEFT", lower, "TOPLEFT", x0 + col * (size + GAP), -(y + line * (size + GAP)))
+		end
+	end
+	if n == 0 then return y end
+	return y + math.ceil(n / per) * (size + GAP) - GAP + 6
+end
+
+local layoutCons   -- the consumables row, below
+local function rebuild()
+	local start = ICON + 10
+	local rows = spellRows()
+	local y = fillRow(buttons, rows.short, ICON, start)
+	y = fillRow(longButtons, rows.long, LONG_SZ, y)
+	bodyH = y > start and y - 6 or ICON
+	layoutCons(rows.consume)
+	A.PlaceCastSlot()   -- under the last row; sizes the panel too
+	if demo then demoIcons() end
+	if A.RefreshSpellPicker then A.RefreshSpellPicker() end
 end
 
 local function plainVal(v) return v ~= nil and not (issecretvalue and issecretvalue(v)) end
 
--- Greyed while the sweep runs: driven by the cooldown frame itself, which knows
--- even when the numbers are hidden from us (in combat on this client).
+local WHITE, DARK = CreateColor(1, 1, 1), CreateColor(0.42, 0.42, 0.42)
+
+-- How an icon looks: driven by the cooldown frame itself, which knows whether a
+-- sweep runs even when the numbers are hidden from us (in combat on this client).
+local function paint(b)
+	local on = b.cd:IsShown()
+	local tex = b.icon
+	tex:SetDesaturated(on)
+	if on then tex:SetVertexColor(0.7, 0.7, 0.7)
+	elseif b.noMana then tex:SetVertexColor(0.45, 0.55, 1)
+	elseif b.far then tex:SetVertexColor(1, 0.35, 0.3)
+	elseif b.canUse == false then tex:SetVertexColor(DARK:GetRGB())
+	else
+		tex:SetVertexColor(1, 1, 1)
+		-- hidden answer: the client picks the color
+		if b.hiddenUse and tex.SetVertexColorFromBoolean then
+			pcall(tex.SetVertexColorFromBoolean, tex, b.useValue, WHITE, DARK)
+		end
+	end
+	-- reactive spell up: amber edge
+	local p = b.proc
+	if not b.reactive or on then p:Hide()
+	elseif b.hiddenUse then
+		p:SetShown(p.SetAlphaFromBoolean ~= nil and pcall(p.SetAlphaFromBoolean, p, b.useValue, 1, 0))
+	else
+		p:SetAlpha(1)
+		p:SetShown(b.canUse == true)
+	end
+end
+
 local function watchSweep(b)
 	if b.oxWatch then return end
 	b.oxWatch = true
-	local function paint()
-		local on = b.cd:IsShown()
-		b.onCD = on
-		b.icon:SetDesaturated(on)
-		if b.noMana then b.icon:SetVertexColor(0.45, 0.55, 1)
-		elseif on or b.unusable then b.icon:SetVertexColor(0.55, 0.55, 0.55)
-		else b.icon:SetVertexColor(1, 1, 1) end
-	end
-	b.paint = paint
-	b.cd:HookScript("OnShow", paint)
-	b.cd:HookScript("OnHide", paint)
-	b.cd:HookScript("OnCooldownDone", function() b.cd:Hide(); paint() end)
+	b.cd:HookScript("OnShow", function() b.since = GetTime(); paint(b) end)
+	b.cd:HookScript("OnHide", function() paint(b) end)
+	b.cd:HookScript("OnCooldownDone", function()
+		local since = b.since
+		b.since = nil
+		b.cd:Hide()
+		paint(b)
+		-- just ready: one flash (not after the global cooldown)
+		if not since or GetTime() - since < 2.2 then return end
+		if A.db.cdFlash == false or not b:IsVisible() then return end
+		b.flash = b.flash or A.ReadyFlash(b, b.icon)
+		b.flash:Stop()
+		b.flash:Play()
+	end)
 end
 
 -- One button's cooldown. Readable numbers: as before (the global cooldown is
 -- ignored). Hidden numbers (combat): the client's duration object goes straight
 -- into the sweep, which runs it without us reading anything.
+local function applyItemCooldown(b)
+	local e, ok, start, dur = b.entry, nil, nil, nil
+	if e.kind == "slot" then ok, start, dur = pcall(GetInventoryItemCooldown, "player", e.slot)
+	else
+		local fn = C_Item.GetItemCooldown or (C_Container and C_Container.GetItemCooldown) or GetItemCooldown
+		if not fn then return end
+		ok, start, dur = pcall(fn, e.id)
+	end
+	if not ok then return end
+	if plainVal(dur) and plainVal(start) then
+		if dur > 1.5 then b.cd:SetCooldown(start, dur) else b.cd:Clear() end
+	elseif start ~= nil and dur ~= nil then
+		pcall(b.cd.SetCooldown, b.cd, start, dur)
+	end
+end
+
 local function applyCooldown(b)
-	local info = C_Spell and C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(b.spell)
+	if b.entry.kind ~= "spell" then return applyItemCooldown(b) end
+	local spell = b.entry.id
+	local info = C_Spell and C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(spell)
 	local start, dur
-	if info then start, dur = info.startTime, info.duration else start, dur = cooldownOf(b.spell) end
+	if info then start, dur = info.startTime, info.duration else start, dur = cooldownOf(spell) end
 	if plainVal(dur) and plainVal(start) then
 		if dur > 1.5 then b.cd:SetCooldown(start, dur) else b.cd:Clear() end
 		return
@@ -403,7 +632,7 @@ local function applyCooldown(b)
 	if info and plainVal(info.isOnGCD) and info.isOnGCD then return end   -- keep what is shown
 	local getDur = C_Spell and C_Spell.GetSpellCooldownDuration
 	if getDur and b.cd.SetCooldownFromDurationObject then
-		local ok, d = pcall(getDur, b.spell)
+		local ok, d = pcall(getDur, spell)
 		if ok and d and pcall(b.cd.SetCooldownFromDurationObject, b.cd, d, true) then return end
 	end
 	-- last try: hand the hidden numbers over as they are
@@ -414,15 +643,298 @@ local cdDirty = false   -- something changed: updateCooldowns runs on the next f
 local function cooldownsSoon() cdDirty = true end
 local function updateCooldowns()
 	cdDirty = false
-	for _, b in ipairs(buttons) do
-		if b:IsShown() and b.spell then
+	if demo then return end
+	for _, b in ipairs(allButtons) do
+		if b:IsShown() and b.entry and b.entry.kind ~= "spell" then
 			watchSweep(b)
 			applyCooldown(b)
-			-- usable / out of mana: only when the answer is readable
-			local okU, u, noMana = pcall(usable, b.spell)
-			b.unusable = okU and plainVal(u) and not u or false
+			b.canUse, b.hiddenUse, b.useValue, b.noMana = true, false, nil, false
+			local n = b.entry.kind == "item" and itemCount(b.entry.id)
+			if n then
+				b.canUse = n > 0
+				b.count:SetText(n)
+			end
+			paint(b)
+		elseif b:IsShown() and b.entry then
+			watchSweep(b)
+			applyCooldown(b)
+			-- canUse: true / false, nil when unknown; a hidden answer is kept in
+			-- useValue, only ever handed back to the client (see paint)
+			local okU, u, noMana = pcall(usable, b.entry.id)
+			b.canUse, b.hiddenUse, b.useValue = nil, false, nil
+			if okU and plainVal(u) then b.canUse = u and true or false
+			elseif okU and issecretvalue and issecretvalue(u) then b.hiddenUse, b.useValue = true, u end
 			b.noMana = okU and plainVal(noMana) and noMana or false
-			b.paint()
+			paint(b)
+		end
+	end
+end
+
+-- Out of range of your target. No event tells when you walk: looked at 5 times a
+-- second. Spells without a range, or that don't fit the target, answer nil.
+local function updateRange()
+	if demo then return end
+	local fn = C_Spell and C_Spell.IsSpellInRange
+	if not fn then return end
+	local okT, alive = pcall(function() return UnitExists("target") and not UnitIsDead("target") and true or false end)
+	local check = okT and alive
+	for _, b in ipairs(allButtons) do
+		if b:IsShown() and b.entry and b.entry.kind == "spell" then
+			local far = false
+			if check then
+				local ok, r = pcall(fn, b.entry.id, "target")
+				far = ok and plainVal(r) and (r == false or r == 0) or false
+			end
+			if far ~= (b.far or false) then b.far = far; paint(b) end
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- Consumables: clicking uses the item, so these are secure buttons on a bar of their
+-- own. That bar can't be moved or resized in combat, and hangs on the screen only
+-- (whatever a secure frame hangs on is locked too).
+---------------------------------------------------------------------------
+local consBar
+local consBtns, consCount = {}, 0
+local consSoon = false    -- look at the buffs again next frame
+local consLater = false   -- to be laid out once combat ends
+local fighting = InCombatLockdown() and true or false
+local MAIN, OFF = 16, 17
+
+local weaponItem, listedBuff   -- by item ID, made on first use
+local FOOD_BUFFS = { "^Well Fed$", "^Increased %a+$", "^Mana Regeneration$", "^Blessed Sunfruit" }
+
+-- "weapon": goes on a weapon; "food"; "buff": an elixir and such; nil: anything else,
+-- which is only there to click
+local kindOf = {}
+local function consKind(id)
+	if not weaponItem then
+		weaponItem, listedBuff = {}, {}
+		for _, fam in ipairs(A.WEAPON_FAMILIES or {}) do for _, i in ipairs(fam) do weaponItem[i] = true end end
+		for _, i in ipairs(A.ELIXIRS or {}) do listedBuff[i] = "buff" end
+		for _, i in ipairs(A.FOOD or {}) do listedBuff[i] = "food" end
+	end
+	if weaponItem[id] then return "weapon" end
+	if listedBuff[id] then return listedBuff[id] end
+	if A.char.cdBuffItems and A.char.cdBuffItems[id] then return "buff" end   -- seen giving a long buff
+	if kindOf[id] ~= nil then return kindOf[id] or nil end
+	if C_Item.IsItemDataCachedByID and not C_Item.IsItemDataCachedByID(id) then itemSpell(id) return nil end
+	local kind = false
+	local _, _, _, _, _, class, subclass = C_Item.GetItemInfoInstant(id)
+	if class == 0 and (subclass == 2 or subclass == 3) then kind = "buff"   -- elixir, flask
+	elseif class == 0 and C_TooltipInfo and C_TooltipInfo.GetItemByID then
+		local ok, data = pcall(C_TooltipInfo.GetItemByID, id)
+		for _, line in ipairs(ok and data and data.lines or {}) do
+			local okT, hit = pcall(function() return line.leftText:lower():find("well fed", 1, true) end)
+			if okT and hit then kind = "food" break end
+		end
+	end
+	kindOf[id] = kind
+	return kind or nil
+end
+
+-- Glow while it's missing? Your own choice (right-click in the settings), else any
+-- item of a known kind does.
+local function reminds(id)
+	local own = A.char.cdRemind and A.char.cdRemind[id]
+	if own ~= nil then return own end
+	return consKind(id) ~= nil
+end
+
+-- Is something on every weapon you hold? nil: can't tell.
+local function weaponsCoated()
+	local ok, main, _, _, _, off = pcall(GetWeaponEnchantInfo)
+	if not ok then return nil end
+	for _, w in ipairs({ { MAIN, main }, { OFF, off } }) do
+		local item = GetInventoryItemID("player", w[1])
+		if issecretvalue and (issecretvalue(item) or issecretvalue(w[2])) then return nil end
+		if item then
+			local _, _, _, _, _, class, subclass = C_Item.GetItemInfoInstant(item)
+			if class == 2 and subclass == 20 then return true end   -- fishing
+			if class == 2 and not w[2] then return false end
+		end
+	end
+	return true
+end
+
+-- When each buff runs out ("food", or the item's ID): read out of combat, where auras
+-- can be read, and gone by in combat.
+local buffEnds, buffLasts = {}, {}
+local function readBuff(b)
+	local key = b.kind == "food" and "food" or b.id
+	if fighting or InCombatLockdown() then return end
+	local d, unsure
+	if b.kind == "food" then d, unsure = findBuff(FOOD_BUFFS)
+	else
+		local spell = itemSpell(b.id)
+		local get = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+		if not spell or not get then buffEnds[key] = nil return end
+		local ok, aura = pcall(get, spell)
+		d, unsure = ok and aura or nil, not ok
+	end
+	if d then
+		local ends, lasts = d.expirationTime, d.duration
+		if plainVal(ends) and plainVal(lasts) then
+			buffEnds[key] = lasts > 0 and ends or math.huge
+			buffLasts[key] = lasts > 0 and lasts or nil
+			-- a long buff from an item of no known kind: worth reminding from now on
+			if not b.kind and lasts > 120 then
+				A.char.cdBuffItems = A.char.cdBuffItems or {}
+				A.char.cdBuffItems[b.id] = true
+				b.kind = "buff"
+			end
+		end
+	elseif unsure ~= true then
+		buffEnds[key] = 0
+	end
+end
+
+-- up: true, false, or nil when unknown or not a buff
+local function consUp(b)
+	if b.kind == "weapon" then return weaponsCoated() end
+	readBuff(b)
+	if not b.kind then return nil end
+	local ends = buffEnds[b.kind == "food" and "food" or b.id]
+	if not ends then return nil end
+	return ends > GetTime(), ends
+end
+
+local function updateCons()
+	local dim = panel:GetAlpha()
+	local dead = (function() local ok, d = pcall(function() return UnitIsDeadOrGhost("player") and true or false end) return ok and d end)()
+	for _, b in ipairs(consBtns) do
+		if b.id then
+			local n = itemCount(b.id)
+			if n then b.count:SetText(n); b.has = n > 0 end
+			b.count:SetTextColor(1, b.has and 1 or 0.35, b.has and 1 or 0.3)
+			local up, ends = consUp(b)
+			-- out of them, dead, or food in a fight: nothing you could do about it
+			local missing = up == false and reminds(b.id) and b.has and not dead and not (b.kind == "food" and fighting) or false
+			b.icon:SetDesaturated(not b.has)
+			b.setGlow(missing)
+			-- a sweep for the buff's time; numbers in its last ten minutes
+			local lasts = up and b.kind ~= "weapon" and buffLasts[b.kind == "food" and "food" or b.id]
+			b.expires = lasts and ends or nil
+			if b.expires ~= b.swept then
+				b.swept = b.expires
+				if b.expires then b.cd:SetCooldown(ends - lasts, lasts) else b.cd:Clear() end
+			end
+			if b.kind then b.showTime()
+			else
+				-- a potion and such: its own cooldown instead
+				pcall(b.cd.SetHideCountdownNumbers, b.cd, false)
+				applyItemCooldown(b)
+			end
+			-- a missing one is never faded with the panel
+			b:SetAlpha(missing and A.db.cdPulse ~= false and 1 or dim)
+			-- invisible: clicks go through (settled before a fight locks it)
+			if not InCombatLockdown() then b:EnableMouse(fighting or b:GetAlpha() > 0) end
+		end
+	end
+end
+
+local function consButton(i)
+	local b = iconButton(consBar, "Button", "SecureActionButtonTemplate")
+	addGlow(b)
+	addCount(b)
+	local hl = b:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetAllPoints(b.icon)
+	hl:SetColorTexture(1, 0.95, 0.8, 0.22)
+	-- both: the game's "act on key down" setting picks one
+	b:RegisterForClicks("AnyUp", "AnyDown")
+	b:SetAttribute("*type1", "macro")
+	b:SetAttribute("*type2", "macro")
+	b:SetScript("OnEnter", function(self)
+		if not self.id then return end
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		pcall(GameTooltip.SetItemByID, GameTooltip, self.id)
+		if self.kind == "weapon" then
+			local swap = A.db.consSwap
+			GameTooltip:AddLine("|cffffd100Left-click|r " .. (swap and "off hand" or "main hand"), 0.65, 0.85, 1)
+			GameTooltip:AddLine("|cffffd100Right-click|r " .. (swap and "main hand" or "off hand"), 0.65, 0.85, 1)
+		end
+		GameTooltip:Show()
+	end)
+	b:SetScript("OnLeave", GameTooltip_Hide)
+	consBtns[i] = b
+	return b
+end
+
+function layoutCons(names)
+	if InCombatLockdown() then consLater = true return end
+	consLater = false
+	local list = knownOf(names)
+	local n = #list
+	local per = CONS_ROW
+	local swap = A.db.consSwap
+	for i = 1, math.max(n, #consBtns) do
+		local s = list[i]
+		local b = consBtns[i] or consButton(i)
+		if s then
+			b.entry, b.id, b.kind, b.swept = s, s.id, consKind(s.id) or (reminds(s.id) and "buff") or nil, nil
+			b.cd:Clear()
+			b.icon:SetTexture(s.icon)
+			b:SetSize(CONS_SZ, CONS_SZ)
+			local use = "/use item:" .. s.id
+			local weapon = b.kind == "weapon"
+			b:SetAttribute("*macrotext1", weapon and use .. "\n/use " .. (swap and OFF or MAIN) or use)
+			b:SetAttribute("*macrotext2", weapon and use .. "\n/use " .. (swap and MAIN or OFF) or use)
+			local line, col = math.floor((i - 1) / per), (i - 1) % per
+			b:ClearAllPoints()
+			b:SetPoint("TOPLEFT", col * (CONS_SZ + GAP), -line * (CONS_SZ + GAP))
+			b:Show()
+		else
+			b.id, b.kind = nil, nil
+			b.setGlow(false)
+			b:Hide()
+		end
+	end
+	consCount = n
+	consBar:SetSize(math.max(1, math.min(n, per) * (CONS_SZ + GAP) - GAP),
+		math.max(1, math.ceil(n / per) * (CONS_SZ + GAP) - GAP))
+	consBar:SetShown(n > 0 or A.moving)
+end
+
+-- Where you dragged it, else under the player frame's left edge (below the combo
+-- points or the pet, for those who have them).
+local function placeCons()
+	if InCombatLockdown() then return end
+	consBar:ClearAllPoints()
+	local p = A.db.pos.consumables
+	if p then
+		consBar:SetPoint(p[1], _G[p[2]] or UIParent, p[3], p[4], p[5])
+		return
+	end
+	local pf = _G.OxUI_player
+	local l, b = pf and pf:GetLeft(), pf and pf:GetBottom()
+	if l and b then
+		local k = pf:GetEffectiveScale() / UIParent:GetEffectiveScale()
+		local down = (class == "HUNTER" or class == "WARLOCK") and 64 or (class == "ROGUE" or class == "DRUID") and 40 or 8
+		consBar:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l * k, b * k - down)
+	else
+		consBar:SetPoint("TOPLEFT", UIParent, "CENTER", -374, -236)
+	end
+end
+
+local function buildCons()
+	consBar = CreateFrame("Frame", "OxUIConsumables", UIParent)
+	consBar:SetFrameStrata("LOW")
+	consBar:SetSize(1, 1)
+	A.RegisterMover({
+		key = "consumables", label = "Consumables", target = consBar, place = placeCons,
+		onUnlock = function() consBar:Show() end,
+		onLock = function() if not InCombatLockdown() then consBar:SetShown(consCount > 0) end end,
+	})
+	placeCons()
+end
+
+-- Used one in a fight: its buff can't be read there, so it counts from the click.
+local function consFromCast(spellID)
+	for _, b in ipairs(consBtns) do
+		if b.id and b.kind == "buff" then
+			local ok, same = pcall(function() return itemSpell(b.id) == spellID end)
+			if ok and same then buffEnds[b.id] = GetTime() + (buffLasts[b.id] or 1800) end
 		end
 	end
 end
@@ -655,7 +1167,7 @@ end
 
 local function updateMain()
 	local bar = conf.bar
-	if not bar then return end
+	if not bar or demo then return end
 	if bar.kind == "imbue" then updateImbue() else updateBuff() end
 	renderMain()
 end
@@ -669,7 +1181,7 @@ end
 -- restart the bar now with the duration last read from the aura.
 local function mainFromCast(spellID)
 	local bar = conf.bar
-	if not bar or bar.kind == "imbue" then return end
+	if not bar or demo or bar.kind == "imbue" then return end
 	local ok, name = pcall(function()
 		local n = spellName(spellID)
 		return n and matches(n, bar.match) and (n .. "") or nil
@@ -829,6 +1341,7 @@ local function onCast(spellID)
 	C_Timer.After(0.1, cooldownsSoon)
 	C_Timer.After(0.5, cooldownsSoon)
 	mainFromCast(spellID)
+	consFromCast(spellID)
 	local auto = autoName(spellID)
 	local now = GetTime()
 	if auto then
@@ -870,6 +1383,13 @@ end
 -- What the attack timer shows right now: kind, fill 0..1, seconds left
 local function currentTimer()
 	local now = GetTime()
+	if demo then
+		local kind = class == "HUNTER" and "shot"
+			or (class == "MAGE" or class == "PRIEST" or class == "WARLOCK") and "fsr" or "swing"
+		local len = kind == "fsr" and 5 or 2.5
+		local t = (now - demo) % len
+		return kind, t / len, len - t
+	end
 	if attacking and attackOn() == false then attacking, lastSwing = false, nil end
 	if shooting and shootOn() == false then shooting, lastShot = false, nil end
 	if shooting then
@@ -919,7 +1439,7 @@ local function tickTimer()
 		if not kind then
 			swing:SetValue(0); swingText:SetText(""); swing:SetAlpha(0.35)
 		elseif not frac then
-			swing:SetValue(0); swing:SetAlpha(0.7)
+			swing:SetValue(0); swingText:SetText(""); swing:SetAlpha(0.7)
 		else
 			swing:SetAlpha(1)
 			swing:SetStatusBarColor(timerColor(kind))
@@ -974,12 +1494,168 @@ A.PlaceCooldowns = place
 
 local function fade()
 	if not panel then return end
-	local fight = InCombatLockdown() or attacking or shooting or A.moving
+	local fight = fighting or InCombatLockdown() or attacking or shooting or A.moving or demo
 	panel:Show()
-	panel:SetAlpha(fight and 1 or (A.db.cdFadeOOC == false and 1 or 0.55))
+	local a = fight and 1 or (A.db.cdOOC or 55) / 100
+	if math.abs(panel:GetAlpha() - a) > 0.001 then panel:SetAlpha(a); consSoon = true end
 end
 
--- settings window: pulse on missing buffs or the fade toggled
+-- a hand swap, items in the bags or trinkets changed: lay the rows out again, next frame
+local rowsDirty = false
+function A.CooldownsRelayout() rowsDirty = true end
+
+---------------------------------------------------------------------------
+-- Preview: ten seconds of a made-up fight, where the panel sits
+---------------------------------------------------------------------------
+local DEMO_TIME = 10
+function demoIcons()
+	-- by turns: ready, on cooldown, no mana, on cooldown, out of range, can't be used
+	for i, b in ipairs(allButtons) do
+		if b:IsShown() and b.entry then
+			watchSweep(b)
+			local k = (i - 1) % 6
+			b.hiddenUse, b.useValue = false, nil
+			b.canUse = b.reactive or k ~= 5
+			b.noMana, b.far = not b.reactive and k == 2, not b.reactive and k == 4
+			b.cd:Clear()
+			if not b.reactive and (k == 1 or k == 3) then b.cd:SetCooldown(GetTime(), k == 1 and 4 or 7) end
+			paint(b)
+		end
+	end
+end
+
+local demoTimer, demoDone
+local function stopDemo()
+	if not demo then return end
+	demo = nil
+	if demoTimer then demoTimer:Cancel(); demoTimer = nil end
+	for _, b in ipairs(allButtons) do b.far, b.since = false, nil; b.cd:Clear() end
+	wipe(main)
+	updateCooldowns(); updateRange(); updateMain(); fade()
+	local done = demoDone
+	demoDone = nil
+	if done then done() end
+end
+
+-- onDone runs when it ends: by itself, by a second call, or because a fight starts.
+-- Returns true when it started.
+function A.PreviewCooldowns(onDone)
+	if demo then stopDemo() return end
+	if not panel then A.Print("the class panel is off") return end
+	if InCombatLockdown() then A.Print("not in combat") return end
+	demo, demoDone, timerIdle = GetTime(), onDone, false
+	if conf.bar then
+		wipe(main)
+		main.name, main.icon = conf.bar.sample, conf.bar.icon
+		main.exp, main.dur = demo + DEMO_TIME, 15
+		renderMain()
+	end
+	demoIcons()
+	fade()
+	if A.db.modules.castbar ~= false and A.PreviewCastBar then A.PreviewCastBar() end
+	demoTimer = C_Timer.NewTimer(DEMO_TIME, stopDemo)
+	return true
+end
+
+---------------------------------------------------------------------------
+-- The spell picker in the settings (its window side is in Options.lua)
+---------------------------------------------------------------------------
+-- { short = { { name, kind, id, icon }, ... }, long, consume, hidden }: only what you have
+function A.CooldownSpells()
+	local rows = spellRows()
+	for _, r in ipairs(ROWS) do rows[r] = knownOf(rows[r]) end
+	return rows
+end
+
+local function spellsChanged()
+	if not panel then return end   -- the part is off: kept for when it's on
+	rebuild()
+	updateCooldowns()
+	updateCons()
+	if A.PlaceCastBar then A.PlaceCastBar() end
+end
+
+-- The consumables row is for items only: its buttons are clicked to use them.
+function A.CooldownFits(name, row)
+	return row ~= "consume" or name:find("^item:") ~= nil or name:find("^auto:") ~= nil
+end
+
+local function without(name)
+	local rows = spellRows()
+	for _, r in ipairs(ROWS) do
+		for i = #rows[r], 1, -1 do if rows[r][i] == name then table.remove(rows[r], i) end end
+	end
+	return rows
+end
+
+-- Put a spell or item in a row, before another one (or last).
+function A.MoveCooldownSpell(name, row, before)
+	if name == before or not A.CooldownFits(name, row) then return end
+	local rows = without(name)
+	local at = #rows[row] + 1
+	for i, n in ipairs(rows[row]) do if n == before then at = i break end end
+	table.insert(rows[row], at, name)
+	A.char.cdSpells = rows
+	spellsChanged()
+end
+
+-- the row it belongs in by itself; nil: it was added by hand
+local function homeRow(name)
+	local short, long = defaults()
+	for _, n in ipairs(short) do if n == name then return "short" end end
+	for _, n in ipairs(long) do if n == name then return "long" end end
+end
+
+-- Shown -> hidden; hidden -> its own row, else by what it is.
+function A.ToggleCooldownSpell(name, row)
+	if row ~= "hidden" then return A.MoveCooldownSpell(name, "hidden") end
+	local id = tonumber(name:match("^item:(%d+)$"))
+	A.MoveCooldownSpell(name, homeRow(name) or (id and (consKind(id) and "consume" or "long")) or "short")
+end
+
+-- Dragged out of the window: no longer tracked. What the panel has by itself goes
+-- to the hidden row, what was added by hand is dropped from the lists.
+function A.RemoveCooldownSpell(name)
+	if homeRow(name) then return A.MoveCooldownSpell(name, "hidden") end
+	A.char.cdSpells = without(name)
+	spellsChanged()
+end
+
+-- A spell dropped from the spell book. False when it isn't one you know.
+function A.AddCooldownSpell(id, row, before)
+	local ok, name = pcall(spellName, id)
+	if not (ok and name) or not known((spellInfo(name))) or not A.CooldownFits(name, row) then return false end
+	A.MoveCooldownSpell(name, row, before)
+	return true
+end
+
+-- An item dropped from the bags.
+function A.AddCooldownItem(id, row, before)
+	A.MoveCooldownSpell("item:" .. id, row, before)
+	return true
+end
+
+-- For the picker's consumables: true (glows when missing), false (only there to click),
+-- or nil where there is no choice (the best potion you carry, healthstone).
+function A.ConsumableReminds(name)
+	local id = tonumber(name:match("^item:(%d+)$"))
+	if id then return reminds(id) end
+end
+
+function A.ToggleConsumableReminder(name)
+	local on = A.ConsumableReminds(name)
+	if on == nil then return end
+	A.char.cdRemind = A.char.cdRemind or {}
+	A.char.cdRemind[tonumber(name:match("%d+"))] = not on
+	spellsChanged()
+end
+
+function A.ResetCooldownSpells()
+	A.char.cdSpells, A.char.cdRemind = nil, nil
+	spellsChanged()
+end
+
+-- settings window: pulse on missing buffs or the opacity changed
 function A.CooldownsRefresh()
 	if not panel then return end
 	updateTop(); updateMain(); fade()
@@ -989,7 +1665,8 @@ end
 local P = "Cooldowns"
 local function readTune()
 	W, ICON, GAP = A.Tune("cd.w"), A.Tune("cd.icon"), A.Tune("cd.gap")
-	MAX_CDS, TOP_SZ, SWING_H = A.Tune("cd.max"), A.Tune("cd.top"), A.Tune("cd.swing")
+	CONS_SZ, CONS_ROW = A.Tune("cd.cons"), A.Tune("cd.consRow")
+	LONG_SZ, TOP_SZ, SWING_H = A.Tune("cd.long"), A.Tune("cd.top"), A.Tune("cd.swing")
 end
 -- new sizes on the built panel (plain frames: fine in combat too)
 local function liveTune()
@@ -999,21 +1676,25 @@ local function liveTune()
 	lower:SetWidth(W)
 	mainIcon:SetSize(ICON, ICON)
 	for _, b in ipairs(buttons) do b:SetSize(ICON, ICON) end
+	for _, b in ipairs(longButtons) do b:SetSize(LONG_SZ, LONG_SZ) end
+	for _, b in ipairs(allButtons) do b.flash = nil end   -- made again at the new size
 	auraIcon:SetSize(TOP_SZ, TOP_SZ)
 	for _, l in ipairs({ blessIcons, groupIcons, totemIcons }) do
 		for _, b in ipairs(l) do b:SetSize(TOP_SZ, TOP_SZ) end
 	end
 	swing:SetHeight(SWING_H)
-	A.PlaceCastSlot()
 	rebuild()
 	layoutRow()
 	updateCooldowns()
+	updateCons()
 	if A.PlaceCastBar then A.PlaceCastBar() end
 end
 A.Tunable(P, "cd.w",     "Panel width", 350, 240, 600, 10, { fmt = A.PX, live = liveTune })
 A.Tunable(P, "cd.icon",  "Cooldown icon size", 30, 18, 48, 1, { fmt = A.PX, live = liveTune })
+A.Tunable(P, "cd.long",  "Long cooldown icon size", 24, 14, 48, 1, { fmt = A.PX, live = liveTune })
+A.Tunable(P, "cd.cons",  "Consumable icon size", 28, 18, 48, 1, { fmt = A.PX, live = liveTune })
+A.Tunable(P, "cd.consRow", "Consumables per line", 6, 1, 12, 1, { live = liveTune })
 A.Tunable(P, "cd.gap",   "Cooldown icon spacing", 4, 0, 16, 1, { fmt = A.PX, live = liveTune })
-A.Tunable(P, "cd.max",   "Cooldown icons shown", 10, 1, CD_CAP, 1, { live = liveTune })
 A.Tunable(P, "cd.top",   "Stance and buff icon size", 24, 14, 40, 1, { fmt = A.PX, live = liveTune })
 A.Tunable(P, "cd.swing", "Attack timer height", 6, 3, 16, 1, { fmt = A.PX, live = liveTune })
 
@@ -1024,14 +1705,23 @@ A.Module("cooldowns", function()
 	if not conf then return end
 
 	build()
+	buildCons()
 	rebuild()
 	place()
 	-- the cast bar moves into the panel
 	A.castSlot = castSlot
 	if A.PlaceCastBar then A.PlaceCastBar() end
 
-	local acc, imb, idle = 0, 0, 0
+	local acc, imb, idle, rng, con = 0, 0, 0, 0, 0
 	panel:SetScript("OnUpdate", function(_, el)
+		if rowsDirty then
+			rowsDirty = false
+			rebuild()
+			cooldownsSoon()
+			updateCons()
+		end
+		con = con + el
+		if con > 1 or consSoon then con, consSoon = 0, false; updateCons() end   -- weapon coatings run out without an event
 		if cdDirty then updateCooldowns() end   -- once a frame, however many events came
 		if timerIdle then
 			idle = idle + el
@@ -1039,6 +1729,8 @@ A.Module("cooldowns", function()
 		else
 			tickTimer()
 		end
+		rng = rng + el
+		if rng > 0.2 then rng = 0; updateRange() end
 		acc = acc + el
 		if acc > 0.1 then acc = 0; tickMain() end
 		-- weapon imbues have no aura event; look every second
@@ -1050,7 +1742,8 @@ A.Module("cooldowns", function()
 
 	local ev = CreateFrame("Frame")
 	for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB",
-	                     "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_USABLE",
+	                     "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_USABLE", "BAG_UPDATE_COOLDOWN",
+	                     "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "ITEM_DATA_LOAD_RESULT",
 	                     "PLAYER_TARGET_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
 	                     "PLAYER_ENTER_COMBAT", "PLAYER_LEAVE_COMBAT",
 	                     "START_AUTOREPEAT_SPELL", "STOP_AUTOREPEAT_SPELL", "PLAYER_TOTEM_UPDATE",
@@ -1082,6 +1775,21 @@ A.Module("cooldowns", function()
 
 	-- (out of mana is SPELL_UPDATE_USABLE's to tell, so power ticks aren't listened to)
 	ev:SetScript("OnEvent", function(_, e)
+		if e == "PLAYER_REGEN_DISABLED" then
+			fighting = true
+			stopDemo(); fade()
+			updateCons()   -- the last moment to make its buttons clickable
+		end
+		if (e == "UNIT_AURA" and not fighting) or e == "BAG_UPDATE_COOLDOWN" then consSoon = true end
+		if e == "PLAYER_REGEN_ENABLED" then
+			fighting = false
+			if consLater then A.CooldownsRelayout() end
+		end
+		if e == "BAG_UPDATE_DELAYED" or e == "PLAYER_EQUIPMENT_CHANGED" then return A.CooldownsRelayout() end
+		if e == "ITEM_DATA_LOAD_RESULT" then
+			if itemsLoading then itemsLoading = false; A.CooldownsRelayout() end
+			return
+		end
 		if e == "SPELLS_CHANGED" or e == "LEARNED_SPELL_IN_TAB" or e == "PLAYER_ENTERING_WORLD" then
 			rebuild()
 			place()

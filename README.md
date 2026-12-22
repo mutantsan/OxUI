@@ -27,7 +27,9 @@ one thing back. Move mode locks itself when combat starts.
   show just their name.
 - **Class panel**: above the action bars, for every class. Your self-buffs and their reminders (stance, aspect,
   armor, blessings, totems), one main bar (Slice and Dice, seal, Battle Shout, Auto Shot, swing timer, the
-  five-second rule or a weapon imbue) and the cooldowns you've learned. The cast bar sits inside it.
+  five-second rule or a weapon imbue) and the cooldowns you've learned: short ones in one row, long ones in a
+  smaller row below. Trinkets, potions and your racial are there too, and a movable
+  bar of clickable consumables that glow when missing. Pick and order everything in the settings. The cast bar sits inside it.
 - **Action bars**: one look for every bar, bars lined up under each other, size in percent.
 - **Minimap**: square, with the zone on a banner, clock and coordinates underneath, a drawer for addon
   buttons and a micro menu strip.
@@ -38,9 +40,6 @@ one thing back. Move mode locks itself when combat starts.
 - **Character sheet**: the enchant on each item, written next to its slot.
 - **Upcoming**: one more tab in the spell book (P) with the new spells and higher ranks ahead of you, by level,
   with prices.
-- **Weapons & consumables button**: click it for a list of the poisons, oils, stones, elixirs and food you carry.
-  Left-click a poison, oil or stone for your main hand, right-click for your off hand; elixirs and food are used
-  with a click. Rogues always see the button, other classes while they carry something for it.
 - **Bug grabber**: Lua errors from any addon, kept in a chat tab of their own.
 - **Other addons**: Pointy and Baganator (on Baganator's "Blizzard" skin) are restyled to match, and RestedXP
   guides get an OxUI theme.

@@ -256,9 +256,11 @@ local defaults = {
 	showEmpty = true,   -- empty action slots drawn faded (false: invisible)
 	showKeybinds = true, -- hotkey text on action buttons
 	readyFlash = true,  -- flash a button once when its cooldown ends
+	consSwap = false,   -- consumables row: left-click coats the off hand
+	cdOOC = 55,         -- class panel opacity out of combat, percent (0: hidden)
 	modules = { minimap = true, tooltip = true, chat = true, unitframes = true, actionbars = true,
 	            tracker = true, meter = true, character = true,
-	            xpbar = true, buffs = true, poisons = true, levelup = true, castbar = true, cooldowns = true,
+	            xpbar = true, buffs = true, levelup = true, castbar = true, cooldowns = true,
 	            skins = true, raidframes = true, nameplates = true, gather = true, combattext = true,
 	            loot = true, upcoming = true, luaerrors = true },
 	hide = { othercoords = true },   -- Hide anything page (A.HIDEABLE keys)
@@ -1530,6 +1532,28 @@ local MIGRATIONS = {
 	function(db) db.hidden = nil; db.hiddenMiss = nil end,
 	-- 7: the day/night disc is always hidden, no longer a choice
 	function(db) if db.hide then db.hide.daynight = nil end end,
+	-- 8: "Faded out of combat" became an opacity; the spell picker replaced "icons shown"
+	function(db)
+		if db.cdFadeOOC == false then db.cdOOC = 100 end
+		db.cdFadeOOC = nil
+		if db.tune then db.tune["cd.max"] = nil end
+	end,
+	-- 9: the weapon button is gone (the consumables bar does its job)
+	function(db)
+		local old = type(db.poisons) == "table" and db.poisons or {}
+		if old.swap then db.consSwap = true end
+		-- its place goes to the consumables: the 36 px button's top left corner
+		local p = old.pos
+		if type(p) == "table" and p[1] == "CENTER" and type(p[2]) == "string"
+			and type(p[3]) == "number" and type(p[4]) == "number" then
+			local k = db.tune and tonumber(db.tune["poi.scale"]) or 100
+			db.pos = db.pos or {}
+			db.pos.consumables = { "TOPLEFT", "UIParent", p[2], (p[3] - 18) * k / 100, (p[4] + 18) * k / 100 }
+		end
+		db.poisons = nil
+		if db.modules then db.modules.poisons = nil end
+		if db.tune then db.tune["poi.scale"] = nil end
+	end,
 }
 
 -- Exports and stored profiles came with step 4: one without a number is from then.
@@ -1757,7 +1781,7 @@ end
 local function cleanImport(t)
 	for k in pairs(t) do if type(k) ~= "string" then t[k] = nil end end
 	-- tables without a default to compare with
-	for _, k in ipairs({ "poisons", "skinsOff" }) do
+	for _, k in ipairs({ "skinsOff" }) do
 		if t[k] ~= nil and type(t[k]) ~= "table" then t[k] = nil end
 	end
 	dropBad(t, defaults)
@@ -1774,7 +1798,6 @@ local function cleanImport(t)
 	for k, p in pairs(t.pos or {}) do
 		if not spot(p, { "string", "string", "string", "number", "number" }) then t.pos[k] = nil end
 	end
-	if t.poisons and not spot(t.poisons.pos, { "string", "string", "number", "number" }) then t.poisons.pos = nil end
 	if t.textScale ~= nil and type(t.textScale) ~= "number" then t.textScale = nil end
 	local style
 	for _, s in ipairs(A.STYLES) do style = style or (s.key == t.style and s.key) end
@@ -1849,6 +1872,7 @@ f:SetScript("OnEvent", function(self, event, name)
 	OxUIDB = OxUIDB or {}
 	OxUICharDB = OxUICharDB or {}
 	A.db, A.char = OxUIDB, OxUICharDB
+	OxUICharDB.poisons = nil   -- the old weapon button's
 	migrate(OxUIDB)
 	for _, p in pairs(OxUIDB.profiles or {}) do migrate(p, FIRST_EXPORT) end   -- the ones not in use too
 	switchProfile(OxUIDB, OxUICharDB)
@@ -1888,9 +1912,6 @@ SlashCmdList.OXUI = function(msg)
 		A.Print("coordinates: " .. (A.db.coords and "on" or "off"))
 	elseif cmd == "meter" and arg then
 		if A.SetMeterFrame then A.SetMeterFrame(strtrim(msg):match("%S+%s+(%S+)")) end
-		return
-	elseif cmd == "poisons" then
-		if A.PoisonCommand then A.PoisonCommand(arg or "") else A.Print("the weapon button part is off") end
 		return
 	elseif cmd == "barsize" then
 		local n = tonumber(arg)
@@ -1975,7 +1996,6 @@ SlashCmdList.OXUI = function(msg)
 		print("  /ox what - name the thing under the mouse (for reporting)")
 		print("  /ox errors - the last errors OxUI hit (full: with stacks, clear: empty the list)")
 		print("  /ox meter FrameName - which frame is the damage meter (from /fstack)")
-		print("  /ox poisons swap | reset - weapon button (poisons, oils, stones): switch hands, or put it back")
 		print("  /ox barsize 70 - action bar size in percent (50-200, sets Edit Mode's Icon Size)")
 		print("  /ox levelup - preview the level-up banner")
 		print("  /ox combattext - preview the combat text")
@@ -1988,7 +2008,7 @@ SlashCmdList.OXUI = function(msg)
 		print("  /ox chat setup - rebuild the Guild / Group / Whispers / Logs tabs")
 		print("  /ox unlock | lock - move things around (grid snap; Shift: free; right-click a handle: reset it)")
 		print("  /ox reset - put everything back where it started")
-		print("  /ox toggle minimap|tooltip|chat|unitframes|actionbars|tracker|meter|character|xpbar|buffs|poisons|levelup|castbar|cooldowns|raidframes|nameplates|gather|combattext|loot|upcoming|luaerrors|skins - turn a part off or on")
+		print("  /ox toggle minimap|tooltip|chat|unitframes|actionbars|tracker|meter|character|xpbar|buffs|levelup|castbar|cooldowns|raidframes|nameplates|gather|combattext|loot|upcoming|luaerrors|skins - turn a part off or on")
 	end
 	if A.RefreshMinimap then A.RefreshMinimap() end
 end
