@@ -19,7 +19,7 @@ end
 local function font(fs, size, flags)
 	if not fs or not fs.GetFont then return end
 	local _, s = fs:GetFont()
-	fs:SetFont(A.FONT_BODY, A.FS(size or s or 10), flags or "OUTLINE")
+	A.SetNameFont(fs, A.FONT_BODY, A.FS(size or s or 10), flags or "OUTLINE")
 end
 
 -- Health bar style (db.raidBar): "auto" follows the unit frames' blood setting,

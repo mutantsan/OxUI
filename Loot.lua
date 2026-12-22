@@ -41,7 +41,7 @@ end
 
 local function text(parent, size, font, justify)
 	local fs = parent:CreateFontString(nil, "OVERLAY")
-	fs:SetFont(font or A.FONT_BODY, A.FS(size), "")
+	A.SetNameFont(fs, font or A.FONT_BODY, A.FS(size), "")
 	fs:SetJustifyH(justify or "LEFT")
 	fs:SetWordWrap(false)
 	fs:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])

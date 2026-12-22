@@ -418,7 +418,8 @@ end
 ---------------------------------------------------------------------------
 -- Cooldowns
 ---------------------------------------------------------------------------
-local ROWS = { "short", "long", "consume", "hidden" }
+-- gone: the panel's own entries you removed; kept so they aren't added again
+local ROWS = { "short", "long", "consume", "hidden", "gone" }
 
 -- The rows hold names. A spell goes by its own; the rest:
 --   "item:ID"           an item you dropped in, shown even at none left
@@ -1548,7 +1549,7 @@ end
 ---------------------------------------------------------------------------
 -- The spell picker in the settings (its window side is in Options.lua)
 ---------------------------------------------------------------------------
--- { short = { { name, kind, id, icon }, ... }, long, consume, hidden }: only what you have
+-- { short = { { name, kind, id, icon }, ... }, long, consume, hidden, gone }: only what you have
 function A.CooldownSpells()
 	local rows = spellRows()
 	for _, r in ipairs(ROWS) do rows[r] = knownOf(rows[r]) end
@@ -1601,10 +1602,9 @@ function A.ToggleCooldownSpell(name, row)
 	A.MoveCooldownSpell(name, homeRow(name) or (id and (consKind(id) and "consume" or "long")) or "short")
 end
 
--- Dragged out of the window: no longer tracked. What the panel has by itself goes
--- to the hidden row, what was added by hand is dropped from the lists.
+-- Dragged out of the window: removed. Back by dropping it in again, or Reset spells.
 function A.RemoveCooldownSpell(name)
-	if homeRow(name) then return A.MoveCooldownSpell(name, "hidden") end
+	if homeRow(name) then return A.MoveCooldownSpell(name, "gone") end
 	A.char.cdSpells = without(name)
 	spellsChanged()
 end

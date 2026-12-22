@@ -2,8 +2,9 @@
 
 ## 0.4.0
 
+- Names in Cyrillic, Korean and Chinese letters show properly on unit, party and raid frames, nameplates and loot rolls, instead of boxes.
 - Unit frames: the raid mark on your target also shows when the game hides its number from addons. It is a little larger and sits above the frame's border.
-- Class panel: pick your spells per character. In the Cooldowns settings, click a spell to hide or show it, drag it to change the order or the row, drag it out of the window to remove it, or drop one in from the spell book. This replaces the slider for the number of icons.
+- Class panel: pick your spells per character. In the Cooldowns settings, click a spell to hide or show it, drag it to change the order or the row, drag it out of the window to remove it, or drop one in from the spell book. "Reset spells" brings everything back. This replaces the slider for the number of icons.
 - Class panel: a bar of consumables. Drop elixirs, food, poisons, oils or stones from your bags into the Consumables box; click them to use them, in combat too. The bar starts under the player frame, or where the weapon button was, and moves with Move frames. One glows while its buff, or anything on your weapon, is missing. Right-click an item in the box to choose: glow when missing (amber corner), or only when needed.
 - Removed the Weapons & consumables button, `/ox poisons` and `/envenom`: the consumables bar replaces them. Its "Swap hands" setting carries over. Crafting poisons by Shift-click is gone.
 - `/ox` opens the settings, and the commands they already cover are gone, with the test and debug ones. Left: `/ox chat toggle | hide | show` for macros and `/ox meter FrameName`.

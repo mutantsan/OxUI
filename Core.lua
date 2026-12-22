@@ -194,6 +194,53 @@ function A.FS(n)
 end
 A.FONT_TITLE = "Fonts\\MORPHEUS.TTF"
 A.FONT_BODY  = "Fonts\\FRIZQT__.TTF"
+
+-- For text that can hold a player's name: the fonts above have no Cyrillic or Asian
+-- letters outside those clients (they show as boxes). A font family switches to the
+-- game's file for each alphabet, as Blizzard's own fonts do.
+local ALPHABETS = {
+	{ "korean", "Fonts\\2002.TTF" },
+	{ "simplifiedchinese", "Fonts\\ARKai_T.ttf" },
+	{ "traditionalchinese", "Fonts\\BLEI00D.TTF" },
+}
+local families, familyCount = {}, 0
+local function fontFamily(file, size, flags)
+	if not CreateFontFamily then return nil end
+	local key = file .. "|" .. size .. "|" .. flags
+	if families[key] == nil then
+		-- the flat themes' font has Cyrillic of its own
+		local cyr = A.Flat() and file or "Fonts\\FRIZQT___CYR.TTF"
+		local members = {
+			{ alphabet = "roman", file = file, height = size, flags = flags },
+			{ alphabet = "russian", file = cyr, height = size, flags = flags },
+		}
+		for _, a in ipairs(ALPHABETS) do
+			members[#members + 1] = { alphabet = a[1], file = a[2], height = size, flags = flags }
+		end
+		familyCount = familyCount + 1
+		local ok, font = pcall(CreateFontFamily, "OxUINameFont" .. familyCount, members)
+		families[key] = ok and font or false
+	end
+	return families[key] or nil
+end
+
+-- SetFont for such a text. Color, shadow and alignment stay as they are.
+function A.SetNameFont(fs, file, size, flags)
+	flags = flags or ""
+	local family = fontFamily(file, size, flags)
+	if not family then fs:SetFont(file, size, flags) return end
+	local r, g, b, a = fs:GetTextColor()
+	local sr, sg, sb, sa = fs:GetShadowColor()
+	local sx, sy = fs:GetShadowOffset()
+	local h, v = fs:GetJustifyH(), fs:GetJustifyV()
+	fs:SetFontObject(family)
+	if r then fs:SetTextColor(r, g, b, a) end
+	if sr then fs:SetShadowColor(sr, sg, sb, sa) end
+	if sx then fs:SetShadowOffset(sx, sy) end
+	if h then fs:SetJustifyH(h) end
+	if v then fs:SetJustifyV(v) end
+end
+
 A.EDGE_GOLD  = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border"
 A.WHITE      = "Interface\\Buttons\\WHITE8X8"
 A.MEDIA      = "Interface\\AddOns\\OxUI\\Media\\"

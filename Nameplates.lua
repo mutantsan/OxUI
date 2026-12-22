@@ -85,7 +85,7 @@ local function build(plate)
 	f.pct:SetParent(f.edge)   -- above the frame line
 
 	f.name = f:CreateFontString(nil, "OVERLAY")
-	f.name:SetFont(A.FONT_BODY, A.FS(10), "OUTLINE")
+	A.SetNameFont(f.name, A.FONT_BODY, A.FS(10), "OUTLINE")
 	f.name:SetPoint("BOTTOMLEFT", hp, "TOPLEFT", 0, 3)
 	f.name:SetPoint("BOTTOMRIGHT", hp, "TOPRIGHT", -24, 3)
 	f.name:SetJustifyH("LEFT")
@@ -93,7 +93,7 @@ local function build(plate)
 
 	-- "Paladin Trainer" under a friendly NPC's name (name-only plates)
 	f.title = f:CreateFontString(nil, "OVERLAY")
-	f.title:SetFont(A.FONT_BODY, A.FS(10), "OUTLINE")
+	A.SetNameFont(f.title, A.FONT_BODY, A.FS(10), "OUTLINE")
 	f.title:SetPoint("TOP", f.name, "BOTTOM", 0, -1)
 	f.title:SetWordWrap(false)
 	f.title:Hide()
@@ -465,8 +465,8 @@ end
 local function layout(f)
 	local s = S()
 	f:SetSize(s.width, s.height)
-	f.name:SetFont(A.FONT_BODY, A.FS(f.nameOnly and (s.friendNameSize or 12) or s.nameSize), "OUTLINE")
-	f.title:SetFont(A.FONT_BODY, A.FS(math.max(7, (s.friendNameSize or 12) - 2)), "OUTLINE")
+	A.SetNameFont(f.name, A.FONT_BODY, A.FS(f.nameOnly and (s.friendNameSize or 12) or s.nameSize), "OUTLINE")
+	A.SetNameFont(f.title, A.FONT_BODY, A.FS(math.max(7, (s.friendNameSize or 12) - 2)), "OUTLINE")
 	f.level:SetFont(A.FONT_BODY, A.FS(s.nameSize), "OUTLINE")
 	f.pct:SetFont(A.FONT_BODY, A.FS(math.max(7, s.height - 2)), "OUTLINE")
 	local up = A.FS(s.nameSize) + 7   -- clear of the name, whatever its size
