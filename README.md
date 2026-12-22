@@ -29,6 +29,7 @@ one thing back. Move mode locks itself when combat starts.
 - **Action bars**: one look for every bar, bars lined up under each other, size in percent.
 - **Minimap**: square, with the zone on a banner, clock and coordinates underneath, a drawer for addon
   buttons and a micro menu strip.
+- **Loot**: a loot window at the cursor, a feed of what you looted that fades away, and roll cards showing who needed, who greeded and what they rolled. Try it alone with `/ox loot test`.
 - **Chat, tooltips, quest tracker, XP bar, buffs, level-up banner**: all in the same look.
 - **Character sheet**: the enchant on each item, written next to its slot.
 - **Poison button** for rogues: left-click poisons your main hand, right-click your off hand.

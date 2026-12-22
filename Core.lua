@@ -46,6 +46,8 @@ A.C = {
 --   nord    Nord: arctic slate and frost
 --   onedark One Dark Pro: grey-blue with soft blue
 --   bw      Black'n'White: black panels, white borders, greys for the rest
+--   neon    Neon: near-black panels, signal-yellow frames, hot magenta rules,
+--           cyan fills (an original cyberpunk-style palette)
 ---------------------------------------------------------------------------
 A.STYLES = {
 	{ key = "iron",    name = "Forged iron" },
@@ -54,6 +56,7 @@ A.STYLES = {
 	{ key = "nord",    name = "Nord" },
 	{ key = "onedark", name = "One Dark Pro" },
 	{ key = "bw",      name = "Black'n'White" },
+	{ key = "neon",    name = "Neon" },
 }
 
 local function hex(h)
@@ -61,6 +64,29 @@ local function hex(h)
 end
 
 local PALETTES = {
+	neon = {
+		amber     = hex("f5e50f"),   -- accent: signal yellow
+		bronze    = hex("d61f69"),   -- rules: hot magenta
+		ink       = hex("eaf6ff"),   -- text on title strips
+		umber     = hex("0b0e16"),   -- panels: near-black, a little blue
+		slot      = hex("05070c"),
+		edge2     = hex("2a3446"),   -- inactive border
+		edge2iron = hex("2a3446"),
+		steel     = hex("0b8796"),   -- fills: deep cyan (white text on top)
+		text      = hex("dff4ff"),
+		trough    = hex("05070c"),
+		blood     = hex("c8174f"),
+		active    = hex("f5e50f"),   -- main frames: yellow
+		health    = hex("16875c"),   -- neon green, darkened for white text
+		friendly  = hex("16875c"),
+		hostile   = hex("c8174f"),
+		neutral   = hex("a8890a"),
+		tapped    = hex("3a4252"),
+		mana      = hex("1c64b4"),
+		rage      = hex("c8174f"),
+		energy    = hex("a8890a"),
+		focus     = hex("c2541a"),
+	},
 	tokyo = {
 		amber     = hex("7aa2f7"),   -- accent: blue
 		bronze    = hex("565f89"),   -- rules: comment grey
@@ -161,6 +187,11 @@ function A.Iron() return A.Style() == "iron" end
 -- Flat: 1px borders, no art, no shadows.
 function A.Flat() return PALETTES[A.Style()] ~= nil end
 
+-- text sizes go through A.FS so the "Text size" setting scales them all
+function A.FS(n)
+	local sc = (A.db and A.db.textScale or 100) / 100
+	return math.max(6, math.floor((n or 12) * sc + 0.5))
+end
 A.FONT_TITLE = "Fonts\\MORPHEUS.TTF"
 A.FONT_BODY  = "Fonts\\FRIZQT__.TTF"
 A.EDGE_GOLD  = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border"
@@ -172,6 +203,30 @@ A.PARCHMENT  = A.MEDIA .. "parchment"
 A.FELT       = A.MEDIA .. "felt"
 
 -- Point the palette, fonts and textures at the chosen style.
+-- Four colors that show a style at a glance (panel, accent, fill, rule), for
+-- the swatches in the settings' style list.
+local BASE = {}
+for k, v in pairs(A.C) do BASE[k] = { v[1], v[2], v[3] } end
+function A.StyleSwatch(key)
+	local pal = PALETTES[key] or {}
+	local function c(name)
+		if key == "gold" and name == "bronze" then return BASE.gold end
+		return pal[name] or BASE[name]
+	end
+	return { c("umber"), c("amber"), c("steel"), c("bronze") }
+end
+
+-- A class's color, following the style (Black'n'White: its brightness in grey)
+function A.ClassColor(class)
+	local c = (C_ClassColor and C_ClassColor.GetClassColor(class)) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class])
+	if not c then return end
+	if A.Style() == "bw" then
+		local l = 0.3 * c.r + 0.59 * c.g + 0.11 * c.b
+		return l, l, l
+	end
+	return c.r, c.g, c.b
+end
+
 function A.ApplyStyle()
 	local pal = PALETTES[A.Style()]
 	if pal then
@@ -203,13 +258,20 @@ local defaults = {
 	modules = { minimap = true, tooltip = true, chat = true, unitframes = true, actionbars = true,
 	            tracker = true, meter = true, character = true,
 	            xpbar = true, buffs = true, poisons = true, levelup = true, castbar = true, cooldowns = true,
-	            skins = true, raidframes = true, nameplates = true, gather = true, combattext = true },
+	            skins = true, raidframes = true, nameplates = true, gather = true, combattext = true,
+	            loot = true },
 	hidden = {},        -- frames hidden with /ox hide, by name,
 	hide = { daynight = true },   -- Hide anything page (A.HIDEABLE keys)
 	np = { width = 124, height = 10, nameSize = 10, healthText = "percent", level = true,
-	       classColors = true, cast = true, auras = 5, fade = 70, targetScale = 110 },
+	       classColors = true, cast = true, auras = 5, fade = 70, targetScale = 110,
+	       friendlyMode = "name", friendNameSize = 12 },   -- friendly plates: "name" only, "full" plate, or "blizzard"
 	tune = {},          -- fine-tuning values that differ from the defaults (A.Tune)
+	loot = { window = true, cursor = true, quietAuto = true,             -- loot window
+	         feed = true, feedTime = 8, feedMoney = true, feedQuality = 0, -- loot feed (feedQuality: lowest shown)
+	         feedPrice = "auction",   -- or "vendor", "none"
+	         rolls = true, rollTime = 10 },                                -- roll cards (rollTime: result stays, s)
 	ct = {},            -- combat text (CombatText.lua fills its defaults)
+	gatherQuest = true, -- highlight quest objects too
 	gatherSize = 100,   -- herb and ore highlight icon size, percent
 	gatherRange = 15,   -- herb and ore highlight reach, yards   -- nameplates
 	dayNightPaths = {}, -- the day/night disc, wherever this client keeps it
@@ -230,14 +292,34 @@ function A.Retire(obj)
 	if not obj then return end
 	local protected = obj.IsProtected and obj:IsProtected()
 	if protected and InCombatLockdown() then return end
+	-- remember where it lived, so A.Unretire can put it back
+	if obj.GetParent and obj:GetParent() ~= A.hider then
+		obj.oxHome = obj:GetParent()
+		obj.oxWasShown = obj.IsShown and obj:IsShown()
+	end
 	if obj.SetParent then obj:SetParent(A.hider) end
 	if obj.Hide then obj:Hide() end
-	if not obj.oxRetired and obj.SetParent then
+	if obj.SetParent then
 		obj.oxRetired = true
-		hooksecurefunc(obj, "SetParent", function(o, p)
-			if p ~= A.hider and not (protected and InCombatLockdown()) then o:SetParent(A.hider) end
-		end)
+		if not obj.oxHooked then
+			obj.oxHooked = true
+			hooksecurefunc(obj, "SetParent", function(o, p)
+				if o.oxRetired and p ~= A.hider and not (protected and InCombatLockdown()) then o:SetParent(A.hider) end
+			end)
+		end
 	end
+end
+
+-- Bring a retired frame back to where it lived. false: it can't be done now
+-- (protected, in combat) or it was never retired by us.
+function A.Unretire(obj)
+	if not (obj and obj.oxRetired) then return true end
+	if obj.IsProtected and obj:IsProtected() and InCombatLockdown() then return false end
+	obj.oxRetired = false
+	local home = obj.oxHome or UIParent
+	obj:SetParent(home)
+	if obj.oxWasShown and obj.Show then obj:Show() end
+	return true
 end
 
 -- Strip: aged paper (Media\\parchment) with a bronze rule along one edge.
@@ -398,7 +480,6 @@ end
 function A.BarCase(bar, parent, h)
 	h = h or bar:GetHeight()
 	if not h or h <= 0 then h = 12 end
-	local k = h / 12
 	local f = CreateFrame("Frame", nil, parent or bar)
 	f:EnableMouse(false)
 	f:SetFrameLevel(bar:GetFrameLevel() + 3)
@@ -407,15 +488,21 @@ function A.BarCase(bar, parent, h)
 		t:SetTexture(A.MEDIA .. name)
 		return t
 	end
-	local cap = 32 * k
 	local l, r, m = piece("barcap-left"), piece("barcap-right"), piece("bar-mid")
-	l:SetSize(cap, cap); r:SetSize(cap, cap)
-	l:SetPoint("TOPLEFT", bar, "TOPLEFT", -23 * k, 10 * k)
-	r:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 23 * k, 10 * k)
 	m:SetPoint("TOPLEFT", l, "TOPRIGHT")
 	m:SetPoint("BOTTOMRIGHT", r, "BOTTOMLEFT")
 	m:SetTexCoord(0.25, 0.75, 0, 1)
 	f.pieces = { l, r, m }
+	-- the casing is drawn for one bar height; this redraws it for another
+	function f.SetBarHeight(hh)
+		local kk = (hh and hh > 0 and hh or 12) / 12
+		local cap = 32 * kk
+		l:SetSize(cap, cap); r:SetSize(cap, cap)
+		l:ClearAllPoints(); r:ClearAllPoints()
+		l:SetPoint("TOPLEFT", bar, "TOPLEFT", -23 * kk, 10 * kk)
+		r:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 23 * kk, 10 * kk)
+	end
+	f.SetBarHeight(h)
 	return f
 end
 
@@ -551,7 +638,377 @@ function A.MyDebuff(d)
 	return not ok or mine   -- unreadable: show it
 end
 
+-- One aura, or nil, true when the client won't let addon code read auras right
+-- now (secret in combat: a direct call would throw "Auras cannot be accessed").
+-- Aura rows the game fills itself (the way Plater does it). Addon code can't
+-- read auras in combat on this client, but an AuraContainer made from
+-- CustomAuraContainerTemplate is filled by the client, so nothing is read here.
+-- o: filter, w, h, max, gap, left (grow leftward), down (grow downward),
+--    anchor, tooltip. Returns the container, or nil where the client lacks it.
+A.HAS_AURA_CONTAINER = C_XMLUtil and C_XMLUtil.GetTemplateInfo
+	and C_XMLUtil.GetTemplateInfo("CustomAuraContainerTemplate") and true or false
+
+local function skinAuraButton(b, o)
+	local function try(fn, ...) if fn then pcall(fn, ...) end end
+	try(b.SetMouseMotionEnabled, b, o.tooltip and true or false)
+	b:SetSize(o.w, o.h)   -- the client doesn't size them; unsized they are 0x0
+	b.Icon = b:CreateTexture(nil, "ARTWORK")
+	b.Icon:SetAllPoints()
+	local crop = (1 - (o.h / o.w)) / 2 * 0.84
+	b.Icon:SetTexCoord(0.08, 0.92, 0.08 + crop, 0.92 - crop)
+	try(b.SetIcon, b, b.Icon)
+	local cd = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
+	cd:SetAllPoints()
+	cd:EnableMouse(false)
+	if cd.EnableMouseMotion then cd:EnableMouseMotion(false) end
+	try(cd.SetDrawEdge, cd, false)
+	try(cd.SetDrawBling, cd, false)
+	try(cd.SetReverse, cd, true)
+	try(cd.SetHideCountdownNumbers, cd, o.numbers == false)
+	b.Cooldown = cd
+	try(b.SetDurationCooldown, b, cd)
+	local e = A.Frame(b, 8, true)
+	e:SetPoint("TOPLEFT", -1, 1)
+	e:SetPoint("BOTTOMRIGHT", 1, -1)
+	e:SetFrameLevel(cd:GetFrameLevel() + 1)
+	b.Count = e:CreateFontString(nil, "OVERLAY")
+	b.Count:SetFont(A.FONT_BODY, A.FS(o.countSize or 8), "OUTLINE")
+	b.Count:SetPoint("BOTTOMRIGHT", 1, -1)
+	try(b.SetApplicationCount, b, b.Count)
+end
+
+function A.AuraContainer(parent, o)
+	if not A.HAS_AURA_CONTAINER then return end
+	local ok, c = pcall(CreateFrame, "AuraContainer", nil, parent, "CustomAuraContainerTemplate")
+	if not ok or not c then
+		if not ok then A.LogError("aura row", c) end
+		return
+	end
+	c:SetSize(1, 1)
+	c.oxButtons, c.oxOpts = {}, o
+	local layout = {
+		elementSpacing = o.gap or 3, lineSpacing = 3, groupLineSpacing = 3,
+		elementWidth = o.w, elementHeight = o.h, maximumLineSize = math.huge,
+	}
+	local okG, err = pcall(function()
+		c:AddAuraGroup("ox", o.filter, {
+			maxFrameCount = o.max or 8,
+			sortMethod = AuraContainerSortMethod and AuraContainerSortMethod.Expiration,
+			sortDirection = AuraContainerSortDirection and AuraContainerSortDirection.Normal,
+			initializeFrame = function(b)
+				skinAuraButton(b, o)
+				c.oxButtons[#c.oxButtons + 1] = b
+			end,
+			layout = layout,
+		})
+		c:SetAuraGroupLayout("ox", layout)
+		if c.SetAuraGroupFilterString then c:SetAuraGroupFilterString("ox", o.filter) end
+		if c.SetAuraGroupMaxFrameCount then c:SetAuraGroupMaxFrameCount("ox", o.max or 8) end
+		c:SetAuraGroupEnabled("ox", true)   -- groups start switched off
+		local FD = AnchorUtil.FlowDirection
+		c:SetFlowLayoutAnchorPoint(o.anchor or "BOTTOMLEFT")
+		c:SetFlowLayoutGrowthDirection(o.left and FD.Left or FD.Right, o.down and FD.Down or FD.Up)
+		c:SetFlowLayoutMaximumLineSize(o.lineSize or math.huge)
+	end)
+	if not okG then
+		A.LogError("aura row", err)
+		return
+	end
+	c:SetEnabled(false)
+	c:Hide()
+	A.auraRows = A.auraRows or setmetatable({}, { __mode = "k" })
+	A.auraRows[c] = o.filter
+	-- new icon size and count, applied to the buttons already made too
+	function c.oxResize(w, h, max)
+		o.w, o.h, o.max = w, h, max or o.max
+		layout.elementWidth, layout.elementHeight = w, h
+		pcall(c.SetAuraGroupLayout, c, "ox", layout)
+		if c.SetAuraGroupMaxFrameCount then pcall(c.SetAuraGroupMaxFrameCount, c, "ox", o.max or 8) end
+		local crop = (1 - (h / w)) / 2 * 0.84
+		for _, b in ipairs(c.oxButtons) do
+			b:SetSize(w, h)
+			if b.Icon then b.Icon:SetTexCoord(0.08, 0.92, 0.08 + crop, 0.92 - crop) end
+		end
+		if c.oxUnit then pcall(c.UpdateAllAuras, c) end
+	end
+	-- point it at a unit (nil switches it off)
+	function c.oxSetUnit(unit)
+		if not unit then
+			pcall(c.SetEnabled, c, false)
+			c:Hide()
+			c.oxUnit = nil
+		elseif c.oxUnit == unit then
+			pcall(c.UpdateAllAuras, c)
+			c:Show()
+		else
+			pcall(c.SetEnabled, c, true)
+			pcall(c.SetUnit, c, unit)
+			c.oxUnit = unit
+			c:Show()
+		end
+	end
+	return c
+end
+
+function A.AuraByIndex(unit, i, filter)
+	if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
+	local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filter)
+	if not ok then return nil, true end
+	return d
+end
+
+-- All auras of a unit matching filter, as a list (up to max), trying in turn the
+-- ways this client may allow addon code to read them; in combat some are
+-- blocked. Returns list, how (the way that worked, for /ox auratest).
+local auraWay = {}   -- unit kind -> the way that worked last
+local function byIndex(unit, filter, max)
+	local list = {}
+	for i = 1, max do
+		local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filter)
+		if not ok then return nil end
+		if not d then break end
+		list[#list + 1] = d
+	end
+	return list
+end
+local function bySlots(unit, filter, max)
+	if not (C_UnitAuras.GetAuraSlots and C_UnitAuras.GetAuraDataBySlot) then return nil end
+	local ok, res = pcall(function() return { select(2, C_UnitAuras.GetAuraSlots(unit, filter, max)) } end)
+	if not ok then return nil end
+	local list = {}
+	for _, slot in ipairs(res) do
+		local okD, d = pcall(C_UnitAuras.GetAuraDataBySlot, unit, slot)
+		if not okD then return nil end
+		if d then list[#list + 1] = d end
+	end
+	return list
+end
+local function byList(unit, filter, max)
+	local fn = C_UnitAuras.GetUnitAuras
+	if not fn then return nil end
+	local ok, res = pcall(fn, unit, filter, max)
+	if not ok or type(res) ~= "table" then return nil end
+	return res
+end
+local function byIDs(unit, filter, max)
+	local fn = C_UnitAuras.GetUnitAuraInstanceIDs
+	if not (fn and C_UnitAuras.GetAuraDataByAuraInstanceID) then return nil end
+	local ok, ids = pcall(fn, unit, filter, max)
+	if not ok or type(ids) ~= "table" then return nil end
+	local list = {}
+	for _, id in ipairs(ids) do
+		local okD, d = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, unit, id)
+		if okD and d then list[#list + 1] = d end
+	end
+	return list
+end
+A.AURA_WAYS = {
+	{ "index", byIndex }, { "list", byList }, { "ids", byIDs }, { "slots", bySlots },
+}
+function A.UnitAuras(unit, filter, max)
+	if not C_UnitAuras then return {}, nil end
+	max = max or 40
+	local key = (unit:match("^%a+") or unit) .. filter
+	local tries = {}
+	local last = auraWay[key]
+	if last then tries[1] = last end
+	for _, w in ipairs(A.AURA_WAYS) do
+		tries[#tries + 1] = { w, filter }
+		-- only your own debuffs may be open in combat: that filter too
+		if filter == "HARMFUL" then tries[#tries + 1] = { w, "HARMFUL|PLAYER" } end
+	end
+	for _, t in ipairs(tries) do
+		local list = t[1][2](unit, t[2], max)
+		if list then
+			auraWay[key] = t
+			return list, t[1][1] .. (t[2] ~= filter and "+player" or "")
+		end
+	end
+	return {}, nil
+end
+
+-- Reports Claude can read: kept in the saved settings (OxUIDB.reports), which the
+-- game writes to WTF/.../SavedVariables/OxUI.lua on /reload or logout.
+function A.Report(name, lines)
+	A.db.reports = A.db.reports or {}
+	local list = A.db.reports[name] or {}
+	A.db.reports[name] = list
+	list[#list + 1] = { time = date("%Y-%m-%d %H:%M:%S"), lines = lines }
+	while #list > 10 do table.remove(list, 1) end
+end
+
+-- /ox auratest: what each way gives on your target right now
+function A.AuraTest()
+	local unit = UnitExists("target") and "target" or "player"
+	local lines = {}
+	local function out(l) lines[#lines + 1] = l; print(l) end
+	local okN, tname = pcall(UnitName, unit)
+	if not okN or (issecretvalue and issecretvalue(tname)) then tname = "?" end
+	out(("aura test on %s %s (%s combat)"):format(unit, tostring(tname), InCombatLockdown() and "in" or "out of"))
+	local names = {}
+	for k, v in pairs(C_UnitAuras or {}) do if type(v) == "function" then names[#names + 1] = k end end
+	table.sort(names)
+	out("  C_UnitAuras: " .. table.concat(names, ", "))
+	for _, filter in ipairs({ "HARMFUL", "HARMFUL|PLAYER", "HELPFUL" }) do
+		for _, w in ipairs(A.AURA_WAYS) do
+			local ok, list = pcall(w[2], unit, filter, 40)
+			local res
+			if not ok then res = "error: " .. tostring(list)
+			elseif list == nil then
+				-- the raw call, to see the client's own words
+				local raw = { index = function() return C_UnitAuras.GetAuraDataByIndex(unit, 1, filter) end,
+					list = function() return C_UnitAuras.GetUnitAuras(unit, filter, 40) end,
+					ids = function() return C_UnitAuras.GetUnitAuraInstanceIDs(unit, filter, 40) end,
+					slots = function() return C_UnitAuras.GetAuraSlots(unit, filter, 40) end }
+				local okR, err = pcall(raw[w[1]])
+				res = "blocked: " .. (okR and "no error (returned nothing usable)" or tostring(err):gsub("^.-:%d+: ", ""))
+			else
+				local parts = {}
+				for i, d in ipairs(list) do
+					if i > 6 then break end
+					local okD, desc = pcall(function()
+						local n = d.name
+						if issecretvalue and issecretvalue(n) then n = "<secret>" end
+						local mine = d.isFromPlayerOrPlayerPet
+						if issecretvalue and issecretvalue(mine) then mine = "<secret>" end
+						return tostring(n) .. " mine=" .. tostring(mine)
+					end)
+					parts[#parts + 1] = okD and desc or "<unreadable>"
+				end
+				res = #list .. " aura(s)" .. (#parts > 0 and (": " .. table.concat(parts, "; ")) or "")
+			end
+			out(("  %-15s %-6s %s"):format(filter, w[1], res))
+		end
+	end
+	if A.CombatLog then lines[#lines + 1] = "  combat log: " .. A.CombatLog.Status() end
+	-- the client-filled rows (A.AuraContainer)
+	lines[#lines + 1] = "  aura rows: template " .. tostring(A.HAS_AURA_CONTAINER)
+	for c, filter in pairs(A.auraRows or {}) do
+		local okK, kids = pcall(function() return select("#", c:GetChildren()) end)
+		local okW, w, h = pcall(function() return c:GetSize() end)
+		local vis = c:IsVisible()
+		local shownKids = 0
+		if okK then
+			for _, k in ipairs({ c:GetChildren() }) do if k:IsShown() then shownKids = shownKids + 1 end end
+		end
+		lines[#lines + 1] = ("    %s unit=%s visible=%s buttons=%s shown=%d size=%s"):format(filter,
+			tostring(c.oxUnit), tostring(vis), okK and tostring(kids) or "?", shownKids,
+			okW and (tostring(w) .. "x" .. tostring(h)) or "?")
+	end
+	A.Report("auratest", lines)
+	A.AuraWatch(unit)
+end
+
+-- After /ox auratest: what the aura events themselves carry (the data in the
+-- event may be open when the lookups are blocked). Any enemy counts: your
+-- target and every nameplate, mob after mob, until 40 events or 3 minutes.
+local watch
+function A.AuraWatchStop() if watch and watch.finish then watch.finish() end end
+function A.AuraWatch(unit)
+	if not watch then
+		watch = CreateFrame("Frame")
+		watch:SetScript("OnEvent", function(self, _, u, info)
+			if not self.lines then return end
+			if type(u) ~= "string" or not (u == "target" or u:find("^nameplate")) then return end
+			if #self.lines >= 40 then self.finish() return end
+			local function sec(v) return issecretvalue and issecretvalue(v) end
+			local l = ("%s UNIT_AURA %s"):format(date("%H:%M:%S"), tostring(u))
+			if type(info) ~= "table" then
+				l = l .. " info=" .. type(info)
+			else
+				local function n(t)
+					local ok, c = pcall(function() return #(t or {}) end)
+					return ok and tostring(c) or "<secret>"
+				end
+				l = l .. (" full=%s added=%s updated=%s removed=%s"):format(tostring(info.isFullUpdate),
+					n(info.addedAuras), n(info.updatedAuraInstanceIDs), n(info.removedAuraInstanceIDs))
+				local okA, added = pcall(function() local t = {} for _, d in ipairs(info.addedAuras or {}) do t[#t + 1] = d end return t end)
+				for _, d in ipairs(okA and added or {}) do
+					local okD, desc = pcall(function()
+						local n = sec(d.name) and "<secret>" or tostring(d.name)
+						local ic = sec(d.icon) and "<secret>" or tostring(d.icon)
+						local id = sec(d.auraInstanceID) and "<secret>" or tostring(d.auraInstanceID)
+						local harm = sec(d.isHarmful) and "<secret>" or tostring(d.isHarmful)
+						local mine = sec(d.isFromPlayerOrPlayerPet) and "<secret>" or tostring(d.isFromPlayerOrPlayerPet)
+						return ("%s icon=%s id=%s harmful=%s mine=%s"):format(n, ic, id, harm, mine)
+					end)
+					l = l .. "\n    + " .. (okD and desc or ("<unreadable: " .. tostring(desc) .. ">"))
+					-- and whether the lookup by that id works
+					local okI, d2 = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, u, d.auraInstanceID)
+					l = l .. ("  byID=%s"):format(okI and (d2 and "ok" or "nil") or ("error: " .. tostring(d2):gsub("^.-:%d+: ", "")))
+				end
+			end
+			self.lines[#self.lines + 1] = l
+		end)
+	end
+	watch.lines = {}
+	local run = {}
+	watch.run = run
+	function watch.finish()
+		if watch.run ~= run then return end   -- an older watch's timer
+		watch.run = nil
+		watch:UnregisterAllEvents()
+		A.Report("aurawatch", watch.lines)
+		A.Print(("aura watch done (%d events); /reload to write it for Claude."):format(#watch.lines))
+		watch.lines = nil
+	end
+	watch:UnregisterAllEvents()
+	watch:RegisterEvent("UNIT_AURA")
+	A.Print("watching aura events on any enemy (up to 40, or 3 minutes); just play normally. /ox auratest stop ends it early.")
+	C_Timer.After(180, watch.finish)
+end
+
 function A.Hidden(key) return A.db and A.db.hide and A.db.hide[key] == true end
+
+-- Bring back one catalog entry's frames, or a path hidden with /ox hide.
+-- Returns false when something has to wait for a reload.
+function A.UnhideEntry(key)
+	for _, e in ipairs(A.HIDEABLE) do
+		if e.key == key and e.frames then
+			local ok, list = pcall(e.frames)
+			local all = true
+			for _, fr in pairs(ok and list or {}) do
+				if type(fr) == "table" and fr.GetObjectType then all = A.Unretire(fr) and all end
+			end
+			return all
+		end
+	end
+	return false
+end
+-- Hide anything entries their part reads (flag = true, or get/set): shown or
+-- hidden again at once where the part allows. Returns false when a reload is needed.
+function A.RefreshFlag(key)
+	local hidden = A.Hidden(key)
+	if key == "minimap" then
+		if InCombatLockdown() then return false end
+		if hidden then A.ApplyHides() return true end
+		for _, fr in ipairs({ MinimapCluster, Minimap }) do if fr then fr:Show() end end
+		return true
+	elseif key == "daynight" then
+		if not hidden then return A.ShowDayNight and A.ShowDayNight() or false end
+		if A.HideDayNight then A.HideDayNight() return true end
+		return false
+	elseif key == "pvpicon" then
+		if A.UpdatePvPIcon then A.UpdatePvPIcon() return true end
+		return false
+	elseif key == "combaticon" then
+		local f = _G.OxUI_player
+		if f and f.combat and hidden then f.combat:Hide() end
+		return true   -- read at the next change of combat
+	elseif key == "errors" then
+		A.ApplyHides()
+		return true
+	elseif key == "bags" then
+		return A.ApplyBags and A.ApplyBags() or false
+	end
+	return false
+end
+
+function A.UnhidePath(path)
+	local f = resolve(path)
+	if type(f) == "table" and f.GetObjectType then return A.Unretire(f) end
+	return false
+end
 
 function A.ApplyHides()
 	if InCombatLockdown() then return end
@@ -687,11 +1144,41 @@ local function retireSaved()
 	end
 end
 
+-- Paths that stopped pointing at anything (a Blizzard patch renamed a frame)
+-- are dropped, counted over logins so a frame that just isn't made yet stays:
+-- 3 logins when the path's first part exists but the rest is gone, 10 when
+-- nothing of it exists (it may belong to an addon that loads on demand).
+local function pruneHidden()
+	A.db.hiddenMiss = A.db.hiddenMiss or {}
+	local miss, dropped = A.db.hiddenMiss, {}
+	for path in pairs(A.db.hidden) do
+		local f = resolve(path)
+		if type(f) == "table" and f.GetObjectType then
+			miss[path] = nil
+		else
+			miss[path] = (miss[path] or 0) + 1
+			local root = resolve(path:match("^[^%.]+"))
+			if miss[path] >= (root ~= nil and 3 or 10) then dropped[#dropped + 1] = path end
+		end
+	end
+	for _, path in ipairs(dropped) do
+		A.db.hidden[path], miss[path] = nil, nil
+	end
+	for path in pairs(miss) do
+		if not A.db.hidden[path] then miss[path] = nil end   -- unhidden since
+	end
+	if #dropped > 0 then
+		table.sort(dropped)
+		A.Print("no longer hiding " .. table.concat(dropped, ", ") .. " (gone from the game)")
+	end
+end
+
 local saved = CreateFrame("Frame")
 saved:RegisterEvent("PLAYER_ENTERING_WORLD")
-saved:SetScript("OnEvent", function()
+saved:SetScript("OnEvent", function(_, _, isLogin)
 	retireSaved()
 	C_Timer.After(3, retireSaved)
+	if isLogin then C_Timer.After(15, pruneHidden) end
 end)
 
 ---------------------------------------------------------------------------
@@ -700,7 +1187,7 @@ end)
 -- builds; the settings window lists them on the part's page.
 --   A.Tunable(page, key, label, default, min, max, step, opts)
 --     opts.fmt   function(v) -> text      opts.live  function(v): applied now
---                                          (otherwise a reload is needed)
+--                                          (no live, or it returns false: reload)
 --   A.Tune(key) -> the saved value or the default
 ---------------------------------------------------------------------------
 A.TUNABLES = {}   -- [page name] = { spec, ... } in declaration order
@@ -725,9 +1212,58 @@ function A.SetTune(key, v)
 	A.db.tune[key] = (v ~= tuneDefault[key]) and v or nil
 end
 
+-- Apply a changed value now. true: done; false: it needs a reload (no live
+-- function, it failed, or it returned false because it can't apply now).
+function A.ApplyTune(spec, v)
+	if not spec.live then return false end
+	local ok, r = pcall(spec.live, v)
+	if not ok then A.LogError("fine-tuning " .. spec.key, r) return false end
+	return r ~= false
+end
+
 -- percent helpers for opacity / scale sliders
 A.PCT = function(v) return v .. "%" end
 A.PX  = function(v) return v .. " px" end
+
+---------------------------------------------------------------------------
+-- Samples beside the settings window (a part's Preview button). They close
+-- with the window, by a second click, after a while, or when another opens.
+--   build(frame)  once     draw(frame)  on opening and on every refresh
+---------------------------------------------------------------------------
+local sideShown
+function A.SidePreview(build, draw)
+	local p, f, timer = {}, nil, nil
+	function p.hide()
+		if timer then timer:Cancel(); timer = nil end
+		if sideShown == p then sideShown = nil end
+		if f then f:Hide() end
+	end
+	function p.refresh()
+		if not (f and f:IsVisible()) then return end
+		draw(f)
+		if timer then timer:Cancel() end
+		timer = C_Timer.NewTimer(20, p.hide)
+	end
+	function p.toggle()
+		if f and f:IsVisible() then p.hide() return end
+		if sideShown then sideShown.hide() end
+		if not f then
+			f = CreateFrame("Frame", nil, OxUIOptions or UIParent)
+			f:SetSize(130, 10)
+			if OxUIOptions then f:SetPoint("LEFT", OxUIOptions, "RIGHT", 30, 0) else f:SetPoint("CENTER") end
+			f:SetScript("OnHide", function() p.hide() end)
+			build(f)
+		end
+		sideShown = p
+		f:Show()
+		p.refresh()
+	end
+	return p
+end
+
+-- the scale that makes a child of `f` as big as if it hung on a nameplate
+-- (A.plateScale: the last plate seen)
+function A.PlateScaleIn(f) return (A.plateScale or UIParent:GetEffectiveScale()) / f:GetEffectiveScale() end
 
 ---------------------------------------------------------------------------
 -- Modules
@@ -830,7 +1366,7 @@ local function textButton(parent, text, fn)
 	local e = A.Frame(b, 8, true)
 	e:SetAllPoints()
 	local fs = b:CreateFontString(nil, "OVERLAY")
-	fs:SetFont(A.FONT_BODY, 11, "")
+	fs:SetFont(A.FONT_BODY, A.FS(11), "")
 	fs:SetPoint("CENTER")
 	fs:SetText(text)
 	fs:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])
@@ -852,7 +1388,7 @@ local function buildToolbar()
 	e:SetPoint("TOPLEFT", -4, 4)
 	e:SetPoint("BOTTOMRIGHT", 4, -4)
 	local fs = toolbar:CreateFontString(nil, "OVERLAY")
-	fs:SetFont(A.FONT_BODY, 11, "")
+	fs:SetFont(A.FONT_BODY, A.FS(11), "")
 	fs:SetPoint("LEFT", 12, 0)
 	fs:SetText("Drag to move  ·  Shift: no snap  ·  Right-click: reset one")
 	fs:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])
@@ -876,7 +1412,7 @@ local function handleOf(spec)
 	edge:SetPoint("TOPLEFT"); edge:SetPoint("TOPRIGHT"); edge:SetHeight(2)
 	edge:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.9)
 	local label = h:CreateFontString(nil, "OVERLAY")
-	label:SetFont(A.FONT_TITLE, 13, "OUTLINE")
+	label:SetFont(A.FONT_TITLE, A.FS(13), "OUTLINE")
 	label:SetPoint("CENTER")
 	label:SetText(spec.label)
 	h:SetScript("OnDragStart", function()
@@ -921,6 +1457,7 @@ function A.MoveMode(cmd)
 		return
 	end
 	local unlock = cmd == "unlock"
+	if A.EndUnitPreview then A.EndUnitPreview() end
 	A.moving = unlock
 	if unlock and not grid then buildGrid(); buildToolbar() end
 	for _, spec in ipairs(A.movers) do
@@ -1009,6 +1546,295 @@ local function merge(dst, src)
 	end
 end
 
+---------------------------------------------------------------------------
+-- Saved-settings migrations: run in order, once each; A.db.schema is the last
+-- one done. Add new ones at the end, never reorder.
+---------------------------------------------------------------------------
+local MIGRATIONS = {
+	-- 1: the old "gold frames" switch becomes the style
+	function(db)
+		if db.style == nil and db.frameStyle then db.style = db.frameStyle end
+		db.frameStyle = nil
+	end,
+	-- 2: earlier versions saved a cast bar spot far above the bars; start fresh once
+	function(db)
+		if not db.castbarV2 and db.pos then db.pos.castbar = nil end
+		db.castbarV2 = nil
+	end,
+	-- 3: with Blizzard's numbers hidden, the outgoing lane is the only place your
+	-- hits show: switched on once for settings saved before that
+	function(db)
+		if db.ct and not db.ct.v2 then db.ct.outgoing = true end
+		if db.ct then db.ct.v2 = nil end
+	end,
+	-- 4: retired one-time flags
+	function(db) db.iconSizeSet = nil; db.npError = nil end,   -- npError: now in the error log
+}
+
+local function migrate(db)
+	local done = db.schema or 0
+	for i = done + 1, #MIGRATIONS do
+		local ok, err = pcall(MIGRATIONS[i], db)
+		if not ok then A.LogError("migration " .. i, err) break end
+		db.schema = i
+	end
+end
+
+---------------------------------------------------------------------------
+-- Settings export / import: a plain text string. The reader parses its own
+-- small format (never runs the text), so a pasted string can't run code.
+---------------------------------------------------------------------------
+local applyTable
+local NOT_EXPORTED = { errors = true, reports = true, layoutBackup = true, gatherSaved = true, schema = true,
+	whisperModeSet = true, hidden = true, hiddenMiss = true, dayNightPaths = true, profiles = true, activeProfile = true }
+local function ser(v, out)
+	local t = type(v)
+	if t == "table" then
+		out[#out + 1] = "{"
+		local keys = {}
+		for k in pairs(v) do
+			if type(k) == "string" or type(k) == "number" then keys[#keys + 1] = k end
+		end
+		table.sort(keys, function(a, b)
+			if type(a) == type(b) then return a < b end
+			return type(a) == "number"
+		end)
+		for _, k in ipairs(keys) do
+			local x = v[k]
+			if type(x) ~= "function" and type(x) ~= "userdata" then
+				ser(k, out); out[#out + 1] = "="; ser(x, out); out[#out + 1] = ";"
+			end
+		end
+		out[#out + 1] = "}"
+	elseif t == "string" then
+		out[#out + 1] = ("%q"):format(v):gsub("\\\n", "\\n")
+	elseif t == "number" then
+		out[#out + 1] = (v == math.floor(v)) and tostring(v) or ("%.4f"):format(v)
+	elseif t == "boolean" then
+		out[#out + 1] = v and "T" or "F"
+	end
+end
+
+local function deepCopy(v)
+	if type(v) ~= "table" then return v end
+	local c = {}
+	for k, x in pairs(v) do c[k] = deepCopy(x) end
+	return c
+end
+
+-- The settings that make up a profile (what export writes), copied.
+local function snapshot(db)
+	local copy = {}
+	for k, v in pairs(db) do if not NOT_EXPORTED[k] then copy[k] = deepCopy(v) end end
+	if copy.ct then copy.ct.saved = nil end   -- Blizzard values saved for this computer
+	return copy
+end
+
+-- Replace the profile settings in db with t (a copy of it); the rest stays.
+function applyTable(db, t)
+	for k in pairs(db) do
+		if not NOT_EXPORTED[k] and k ~= "ct" then db[k] = nil end
+	end
+	local saved = db.ct and db.ct.saved
+	db.ct = nil
+	for k, v in pairs(t) do
+		if not NOT_EXPORTED[k] then db[k] = deepCopy(v) end
+	end
+	if saved then db.ct = db.ct or {}; db.ct.saved = saved end
+end
+
+---------------------------------------------------------------------------
+-- Profiles: the saved settings always hold the active profile; the others wait
+-- in OxUIDB.profiles. Each character names the one it wants (OxUICharDB.profile,
+-- nil = "Default"); at login the two are swapped when they differ.
+---------------------------------------------------------------------------
+local DEFAULT_PROFILE = "Default"
+local function switchProfile(db, char)
+	db.profiles = db.profiles or {}
+	local active = db.activeProfile or DEFAULT_PROFILE
+	local want = char.profile or DEFAULT_PROFILE
+	if want ~= DEFAULT_PROFILE and not db.profiles[want] and want ~= active then
+		want, char.profile = DEFAULT_PROFILE, nil   -- deleted since: back to Default
+	end
+	if want == active then return end
+	db.profiles[active] = snapshot(db)
+	applyTable(db, db.profiles[want] or {})
+	db.profiles[want] = nil
+	db.activeProfile = (want ~= DEFAULT_PROFILE) and want or nil
+end
+
+function A.CurrentProfile() return (A.char and A.char.profile) or DEFAULT_PROFILE end
+function A.ProfileList()
+	local names, seen = {}, {}
+	local function add(n) if n and not seen[n] then seen[n] = true; names[#names + 1] = n end end
+	add(DEFAULT_PROFILE)
+	add(A.db.activeProfile or DEFAULT_PROFILE)
+	for n in pairs(A.db.profiles or {}) do add(n) end
+	table.sort(names, function(a, b)
+		if a == DEFAULT_PROFILE then return true elseif b == DEFAULT_PROFILE then return false end
+		return a:lower() < b:lower()
+	end)
+	return names
+end
+-- Use a profile on this character (after a reload). A new name starts as a copy
+-- of the settings in use now.
+function A.UseProfile(name)
+	name = (name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	if name == "" then return false, "give it a name" end
+	local active = A.db.activeProfile or DEFAULT_PROFILE
+	A.db.profiles = A.db.profiles or {}
+	if name ~= active and name ~= DEFAULT_PROFILE and not A.db.profiles[name] then
+		A.db.profiles[name] = snapshot(A.db)
+	end
+	A.char.profile = (name ~= DEFAULT_PROFILE) and name or nil
+	return true
+end
+function A.DeleteProfile(name)
+	if name == DEFAULT_PROFILE then return false, "Default can't be deleted" end
+	if name == (A.db.activeProfile or DEFAULT_PROFILE) or name == A.CurrentProfile() then
+		return false, "switch this character to another profile first"
+	end
+	if not (A.db.profiles and A.db.profiles[name]) then return false, "no such profile" end
+	A.db.profiles[name] = nil
+	return true
+end
+
+function A.ExportSettings()
+	local copy = {}
+	for k, v in pairs(A.db) do if not NOT_EXPORTED[k] then copy[k] = v end end
+	if copy.ct then   -- Blizzard's own values saved by Combat text belong to this computer
+		local ct = {}
+		for k, v in pairs(copy.ct) do if k ~= "saved" then ct[k] = v end end
+		copy.ct = ct
+	end
+	local out = { "OX1:" }
+	ser(copy, out)
+	return table.concat(out)
+end
+
+-- returns the table, or nil and a reason
+local function parse(str)
+	local pos = 1
+	local function ws() pos = str:find("[^%s]", pos) or #str + 1 end
+	local value
+	local function readString()
+		local q = str:sub(pos, pos); pos = pos + 1
+		local buf = {}
+		while pos <= #str do
+			local c = str:sub(pos, pos)
+			if c == q then pos = pos + 1 return table.concat(buf) end
+			if c == "\\" then
+				local n = str:sub(pos + 1, pos + 1)
+				if n == "n" then buf[#buf + 1] = "\n"; pos = pos + 2
+				elseif n:match("%d") then
+					local d = str:match("^%d%d?%d?", pos + 1)
+					buf[#buf + 1] = string.char(tonumber(d) % 256); pos = pos + 1 + #d
+				else buf[#buf + 1] = n; pos = pos + 2 end
+			else
+				buf[#buf + 1] = c; pos = pos + 1
+			end
+		end
+		error("unfinished text")
+	end
+	function value(depth)
+		if depth > 20 then error("too deep") end
+		ws()
+		local c = str:sub(pos, pos)
+		if c == "{" then
+			pos = pos + 1
+			local t = {}
+			while true do
+				ws()
+				if str:sub(pos, pos) == "}" then pos = pos + 1 return t end
+				local k = value(depth + 1)
+				ws()
+				if str:sub(pos, pos) ~= "=" then error("expected = at " .. pos) end
+				pos = pos + 1
+				local v = value(depth + 1)
+				ws()
+				if str:sub(pos, pos) == ";" then pos = pos + 1 end
+				if type(k) ~= "string" and type(k) ~= "number" then error("bad key") end
+				t[k] = v
+			end
+		elseif c == '"' or c == "'" then
+			return readString()
+		elseif c == "T" then pos = pos + 1 return true
+		elseif c == "F" then pos = pos + 1 return false
+		else
+			local num = str:match("^%-?%d+%.?%d*", pos)
+			if not num then error("unexpected '" .. c .. "' at " .. pos) end
+			pos = pos + #num
+			return tonumber(num)
+		end
+	end
+	local ok, res = pcall(function()
+		local t = value(0)
+		ws()
+		if pos <= #str then error("extra text at " .. pos) end
+		return t
+	end)
+	if not ok then return nil, tostring(res):gsub("^.-:%d+: ", "") end
+	if type(res) ~= "table" then return nil, "not a settings string" end
+	return res
+end
+
+-- Replaces the exported keys of the saved settings; takes effect after a reload.
+function A.ImportSettings(str)
+	str = (str or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	if str:sub(1, 4) ~= "OX1:" then return false, "this isn't an OxUI settings string" end
+	local t, why = parse(str:sub(5))
+	if not t then return false, why end
+	applyTable(A.db, t)
+	merge(A.db, defaults)
+	return true
+end
+
+---------------------------------------------------------------------------
+-- Error log: the last few errors with a stack, kept across /reload (/ox errors)
+---------------------------------------------------------------------------
+local MAX_ERRORS = 30
+-- where: the part or addon; stack: given by the bug grabber (ErrorChat.lua).
+-- The same error again only bumps its count. Returns the entry and whether it is new.
+function A.LogError(where, err, stack)
+	local msg = tostring(err)
+	if not A.db then return end
+	A.db.errors = A.db.errors or {}
+	local list = A.db.errors
+	for i = #list, 1, -1 do
+		local e = list[i]
+		if e.where == where and e.msg == msg then
+			e.count = (e.count or 1) + 1
+			e.time = date("%m-%d %H:%M")
+			return e, false
+		end
+	end
+	local e = {
+		where = where, msg = msg, time = date("%m-%d %H:%M"), count = 1,
+		stack = stack or (debugstack and debugstack(3, 8, 0)) or nil,
+	}
+	list[#list + 1] = e
+	while #list > MAX_ERRORS do table.remove(list, 1) end
+	return e, true
+end
+
+function A.ShowErrors(arg)
+	local list = A.db.errors
+	if arg == "clear" then
+		if A.ClearErrors then A.ClearErrors() else A.db.errors = nil end
+		A.Print("error log cleared.")
+		return
+	end
+	if not list or #list == 0 then A.Print("no errors logged.") return end
+	A.Print(#list .. " logged error(s), oldest first (/ox errors clear to empty):")
+	for i, e in ipairs(list) do
+		print(("|cffc9a25a%d.|r %s  |cff888888%s%s|r"):format(i, e.where, e.time or "",
+			(e.count or 1) > 1 and (" x" .. e.count) or ""))
+		print("   " .. e.msg)
+		if arg == "full" and e.stack then print("|cff888888" .. e.stack .. "|r") end
+	end
+	if arg ~= "full" then print("   (/ox errors full adds the stacks)") end
+end
+
 local f = CreateFrame("Frame")
 f:RegisterEvent("ADDON_LOADED")
 f:SetScript("OnEvent", function(self, event, name)
@@ -1016,16 +1842,18 @@ f:SetScript("OnEvent", function(self, event, name)
 	self:UnregisterEvent("ADDON_LOADED")
 	OxUIDB = OxUIDB or {}
 	OxUICharDB = OxUICharDB or {}
-	-- the old "gold frames" switch becomes the style
-	if OxUIDB.style == nil and OxUIDB.frameStyle then OxUIDB.style = OxUIDB.frameStyle end
-	OxUIDB.frameStyle = nil
-	merge(OxUIDB, defaults)
 	A.db, A.char = OxUIDB, OxUICharDB
+	migrate(OxUIDB)
+	switchProfile(OxUIDB, OxUICharDB)
+	merge(OxUIDB, defaults)
 	A.ApplyStyle()
 	for _, m in ipairs(A.modules) do
 		if A.db.modules[m.name] ~= false then
 			local ok, err = pcall(m.enable)
-			if not ok then A.Print("module " .. m.name .. " failed: " .. tostring(err)) end
+			if not ok then
+				A.LogError("module " .. m.name, err)
+				A.Print("module " .. m.name .. " failed: " .. tostring(err) .. " (/ox errors)")
+			end
 		end
 	end
 end)
@@ -1040,6 +1868,14 @@ SlashCmdList.OXUI = function(msg)
 	if cmd == "clock" then
 		A.db.clock24 = not A.db.clock24
 		A.Print("clock: " .. (A.db.clock24 and "24h" or "12h"))
+	elseif cmd == "auratest" then
+		if arg == "stop" then
+			if A.AuraWatchStop then A.AuraWatchStop() end
+		else
+			A.AuraTest()
+		end
+	elseif cmd == "errors" then
+		A.ShowErrors(arg)
 	elseif cmd == "coords" then
 		A.db.coords = not A.db.coords
 		A.Print("coordinates: " .. (A.db.coords and "on" or "off"))
@@ -1066,6 +1902,12 @@ SlashCmdList.OXUI = function(msg)
 		return
 	elseif cmd == "levelup" then
 		if A.PreviewLevelUp then A.PreviewLevelUp() else A.Print("the level-up part is off") end
+		return
+	elseif cmd == "gather" then
+		if A.db.modules.gather then A.GatherDebug() else A.Print("the highlighter is off") end
+		return
+	elseif cmd == "loot" then
+		if not A.db.modules.loot then A.Print("the loot part is off") else A.LootCommand(arg) end
 		return
 	elseif cmd == "combattext" or cmd == "ct" then
 		if A.PreviewCombatText then A.PreviewCombatText() else A.Print("the combat text part is off") end
@@ -1104,12 +1946,17 @@ SlashCmdList.OXUI = function(msg)
 		A.WhatUnderMouse()
 		return
 	elseif cmd == "unhide" then
+		local later = false
+		for path in pairs(A.db.hidden) do
+			if not A.UnhidePath(path) then later = true end
+		end
 		wipe(A.db.hidden)
-		A.Print("nothing is hidden any more (takes effect after /reload)")
+		A.Print("nothing is hidden any more" .. (later and " (some come back after /reload)" or ""))
 		return
 	elseif cmd == "bags" then
 		A.db.hideBags = not A.db.hideBags
-		A.Print("bag buttons: " .. (A.db.hideBags and "hidden" or "shown") .. " (takes effect after /reload)")
+		local now = A.ApplyBags and A.ApplyBags()
+		A.Print("bag buttons: " .. (A.db.hideBags and "hidden" or "shown") .. (now and "" or " (takes effect after /reload)"))
 	elseif cmd == "chat" and (arg == "toggle" or arg == "hide" or arg == "show") then
 		-- for macros: /ox chat toggle (the same as the button beside the chat)
 		local hide = arg == "hide" or (arg == "toggle" and not A.char.chatHidden)
@@ -1136,18 +1983,22 @@ SlashCmdList.OXUI = function(msg)
 		print("  /ox hide - hide the thing under the mouse, for good (hover it, then type this)")
 		print("  /ox unhide - bring back everything hidden that way")
 		print("  /ox what - name the thing under the mouse (for reporting)")
+		print("  /ox errors - the last errors OxUI hit (full: with stacks, clear: empty the list)")
 		print("  /ox meter FrameName - which frame is the damage meter (from /fstack)")
 		print("  /ox poisons swap | reset - weapon button (poisons, oils, stones): switch hands, or put it back")
 		print("  /ox barsize 70 - action bar size in percent (50-200, sets Edit Mode's Icon Size)")
 		print("  /ox levelup - preview the level-up banner")
 		print("  /ox combattext - preview the combat text")
+		print("  /ox loot test - try the loot window, feed and roll cards (or one: test window | feed | rolls)")
+		print("  /ox gather - why the object in front of you is highlighted, or not (for reporting)")
+		print("  /ox loot log - the last group roll events (for reporting)")
 		print("  /ox bags - hide or show the bag buttons")
 		print("  /ox chat - apply the amber color to chat windows again")
 		print("  /ox chat toggle | hide | show - hide or show the chat (for a macro or keybind)")
 		print("  /ox chat setup - rebuild the Guild / Group / Whispers tabs")
 		print("  /ox unlock | lock - move things around (grid snap; Shift: free; right-click a handle: reset it)")
 		print("  /ox reset - put everything back where it started")
-		print("  /ox toggle minimap|tooltip|chat|unitframes|actionbars|tracker|meter|character|xpbar|buffs|poisons|levelup|castbar|cooldowns|raidframes|nameplates|gather|combattext|skins - turn a part off or on")
+		print("  /ox toggle minimap|tooltip|chat|unitframes|actionbars|tracker|meter|character|xpbar|buffs|poisons|levelup|castbar|cooldowns|raidframes|nameplates|gather|combattext|loot|skins - turn a part off or on")
 	end
 	if A.RefreshMinimap then A.RefreshMinimap() end
 end

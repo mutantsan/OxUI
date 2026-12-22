@@ -71,7 +71,7 @@ local function label(slotName, side)
 	local btn = _G["Character" .. slotName .. "Slot"]
 	if not btn then return end
 	local fs = btn:CreateFontString(nil, "OVERLAY")
-	fs:SetFont(A.FONT_BODY, A.Tune("ch.font"), "OUTLINE")
+	fs:SetFont(A.FONT_BODY, A.FS(A.Tune("ch.font")), "OUTLINE")
 	fs:SetTextColor(0.45, 0.95, 0.40)
 	if side == "LEFT" then
 		fs:SetPoint("LEFT", btn, "RIGHT", 6, 0)
@@ -100,7 +100,9 @@ local function update()
 	end
 end
 
-A.Tunable("Character", "ch.font", "Enchant label text size", 10, 7, 16, 1)
+A.Tunable("Character", "ch.font", "Enchant label text size", 10, 7, 16, 1, { live = function(v)
+	for _, l in ipairs(labels) do l.fs:SetFont(A.FONT_BODY, A.FS(v), "OUTLINE") end
+end })
 
 A.Module("character", function()
 	local function build()

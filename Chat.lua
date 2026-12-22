@@ -44,6 +44,7 @@ local ICONS = {
 	whisper = "Interface\\Icons\\INV_Letter_15",
 	meter   = "Interface\\Icons\\INV_Sword_04",
 	logs    = "Interface\\Icons\\INV_Misc_Book_09",
+	luaerrors = "Interface\\Icons\\INV_Misc_Bomb_04",   -- temporary Errors tab (ErrorChat.lua)
 }
 
 -- Logs: everything the game reports, none of the people talking.
@@ -214,7 +215,7 @@ local function styleTab(frame)
 	if not tab.oxIcon then
 		-- a small square button: charcoal fill, iron edge (amber when selected), icon
 		local box = CreateFrame("Frame", nil, tab)
-		box:SetSize(ICON_SZ + 8, ICON_SZ + 8)
+		tab.oxBox = box
 		box:SetPoint("CENTER", tab, "CENTER", 0, -2)
 		box:EnableMouse(false)
 		local bg = box:CreateTexture(nil, "BACKGROUND")
@@ -241,6 +242,7 @@ local function styleTab(frame)
 		end)
 		tab:HookScript("OnLeave", function() hl:Hide(); GameTooltip_Hide() end)
 	end
+	tab.oxBox:SetSize(ICON_SZ + 8, ICON_SZ + 8)   -- here, so a new size applies to tabs already made
 	fadeTabArt(tab)
 	tab.oxIcon:SetTexture(ICONS[key])
 
@@ -251,6 +253,7 @@ local function styleTab(frame)
 		pcall(PanelTemplates_TabResize, tab, 0, TAB_W)
 	end
 	tab:SetWidth(TAB_W)
+	if A.HoldChatTabWidth then A.HoldChatTabWidth(tab) end
 
 	local selected = GENERAL_CHAT_DOCK and FCFDock_GetSelectedWindow
 		and FCFDock_GetSelectedWindow(GENERAL_CHAT_DOCK) == frame
@@ -302,7 +305,9 @@ local function styleScroll(cf)
 		sb:SetPoint("TOPRIGHT", cf, "TOPRIGHT", 2, -2)
 		sb:SetPoint("BOTTOMRIGHT", cf, "BOTTOMRIGHT", 2, BOTTOM_BTN + 6)
 		sb:SetWidth(SB_W)
+		if sb.Track and sb.Track.Thumb then sb.Track.Thumb:SetWidth(SB_W) end
 	end
+	sb.oxPlace = place
 	place()
 	local track = sb.Track
 	if track then
@@ -349,6 +354,7 @@ local function frameChat(cf)
 
 	clearBlizzardBackground(cf)
 	local bg = A.Panel(cf, BG_ALPHA)
+	cf.oxBg = bg
 	bg:SetPoint("TOPLEFT", b, "TOPLEFT", 3, -3)
 	bg:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -3, 3)
 
@@ -560,7 +566,7 @@ local function skinSideButton(btn, iconPath, atlas)
 	-- the friends count stays readable on top
 	local count = btn.FriendCount
 	if count and count.SetFont then
-		count:SetFont(A.FONT_BODY, 10, "OUTLINE")
+		count:SetFont(A.FONT_BODY, A.FS(10), "OUTLINE")
 		count:SetParent(e)
 		count:ClearAllPoints()
 		count:SetPoint("BOTTOMRIGHT", -2, 2)
@@ -576,47 +582,38 @@ function A.SkinChatButtons()
 	end
 end
 
----------------------------------------------------------------------------
--- Moved in move mode: our spot wins over Edit Mode's; reset hands it back.
-local placingChat
-local function placeChat()
-	local cf = ChatFrame1
-	local p = A.db.pos.chat
-	if not cf or placingChat or InCombatLockdown() then return end
-	placingChat = true
-	if p then
-		cf:ClearAllPoints()
-		cf:SetPoint(p[1], UIParent, p[3], p[4], p[5])
-	elseif cf.oxMoved and cf.ApplySystemAnchor then
-		pcall(cf.ApplySystemAnchor, cf)   -- back to the Edit Mode layout's spot
-	end
-	cf.oxMoved = p ~= nil
-	placingChat = false
-end
-
 local P = "Chat"
-A.Tunable(P, "chat.bg",    "Background opacity", 90, 0, 100, 5, { fmt = A.PCT })
-A.Tunable(P, "chat.tabW",  "Tab width", 38, 26, 60, 1, { fmt = A.PX })
-A.Tunable(P, "chat.icon",  "Tab icon size", 18, 12, 28, 1, { fmt = A.PX })
-A.Tunable(P, "chat.sb",    "Scroll bar width", 5, 2, 12, 1, { fmt = A.PX })
+A.Tunable(P, "chat.bg",    "Background opacity", 90, 0, 100, 5, { fmt = A.PCT, live = function(v)
+	BG_ALPHA = v / 100
+	for i = 1, (NUM_CHAT_WINDOWS or 10) do
+		local cf = _G["ChatFrame" .. i]
+		if cf and cf.oxBg then cf.oxBg:SetAlpha(BG_ALPHA) end
+	end
+end })
+local chatOn   -- the part is running (the live sliders leave Blizzard's chat alone otherwise)
+local function liveTabs()
+	TAB_W, ICON_SZ = A.Tune("chat.tabW"), A.Tune("chat.icon")
+	if chatOn then A.StyleChatTabs() end
+end
+A.Tunable(P, "chat.tabW",  "Tab width", 38, 26, 60, 1, { fmt = A.PX, live = liveTabs })
+A.Tunable(P, "chat.icon",  "Tab icon size", 18, 12, 28, 1, { fmt = A.PX, live = liveTabs })
+A.Tunable(P, "chat.sb",    "Scroll bar width", 5, 2, 12, 1, { fmt = A.PX, live = function(v)
+	SB_W = v
+	for i = 1, (NUM_CHAT_WINDOWS or 10) do
+		local cf = _G["ChatFrame" .. i]
+		if cf and cf.ScrollBar and cf.ScrollBar.oxPlace then cf.ScrollBar.oxPlace() end
+	end
+end })
 
 A.Module("chat", function()
+	chatOn = true
 	BG_ALPHA, TAB_W = A.Tune("chat.bg") / 100, A.Tune("chat.tabW")
 	ICON_SZ, SB_W = A.Tune("chat.icon"), A.Tune("chat.sb")
 	A.FrameChats()
-	if ChatFrame1 then
-		hooksecurefunc(ChatFrame1, "SetPoint", function()
-			if A.db.pos.chat and not placingChat then C_Timer.After(0, placeChat) end
-		end)
-		local w = CreateFrame("Frame")
-		w:RegisterEvent("PLAYER_ENTERING_WORLD")
-		w:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
-		w:SetScript("OnEvent", function() C_Timer.After(1.2, placeChat) end)
-		A.RegisterMover({
-			key = "chat", label = "Chat", target = ChatFrame1, place = placeChat,
-			cover = function() return ChatFrame1.oxBorder or ChatFrame1 end,
-		})
-	end
+	-- moved in move mode: our spot wins over Edit Mode's; reset hands it back
+	A.PinMover("chat", "Chat", ChatFrame1, {
+		cover = function() return ChatFrame1.oxBorder or ChatFrame1 end,
+	})
 	if FCF_OpenTemporaryWindow then
 		hooksecurefunc("FCF_OpenTemporaryWindow", function() A.FrameChats()
 			for _, name in ipairs(CHAT_FRAMES or {}) do frameChat(_G[name]) end
@@ -653,6 +650,29 @@ A.Module("chat", function()
 	for _, fn in ipairs({ "FCFDock_UpdateTabs", "FCFDock_ScrollToSelectedTab", "FCF_SelectDockFrame" }) do
 		if _G[fn] then hooksecurefunc(fn, pinDock) end
 	end
+	-- Blizzard can scroll the row or re-size a tab over several frames (a smooth
+	-- scroll toward the selected tab once the row seems too long for it): put each
+	-- one back the moment it happens, so the tabs never jiggle.
+	local dock = GENERAL_CHAT_DOCK or GeneralDockManager
+	local sf = dock and dock.scrollFrame
+	if sf and sf.SetHorizontalScroll then
+		local busy
+		hooksecurefunc(sf, "SetHorizontalScroll", function(self, v)
+			if busy or v == 0 then return end
+			busy = true; self:SetHorizontalScroll(0); busy = false
+		end)
+	end
+	local function holdWidth(tab)
+		if not tab or tab.oxWidthHeld then return end
+		tab.oxWidthHeld = true
+		local busy
+		hooksecurefunc(tab, "SetWidth", function(self, w)
+			if busy or not self.oxIcon or w == TAB_W then return end
+			busy = true; self:SetWidth(TAB_W); busy = false
+		end)
+	end
+	for i = 1, (NUM_CHAT_WINDOWS or 10) do holdWidth(_G["ChatFrame" .. i .. "Tab"]) end
+	A.HoldChatTabWidth = holdWidth
 
 	-- Blizzard re-sizes a tab when it names it, and recolors it on selection.
 	if FCF_SetWindowName then

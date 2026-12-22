@@ -23,113 +23,11 @@ local _, A = ...
 
 local I = "Interface\\Icons\\"
 
--- Per class:
---   stance      show the active stance / aura / form first in the top row
---   stanceNeed  glow when no form is up (paladin aura, warrior stance)
---   blessings   paladin: blessings on you (special: up to 3, remembered)
---   groups      self-buffs: match = name patterns, cast = spells to remind with
---               (first known; the last one you had wins)
---   totems      shaman: the four totem slots
---   bar         main timer: kind "buff" (match/strip/icon/pulse) or "imbue"
---   cds         cooldowns by spell name, in priority order (the first `max` known)
-local CLASS = {
-	PALADIN = {
-		stance = true, stanceNeed = true,
-		blessings = { "Might", "Kings", "Wisdom", "Salvation", "Light", "Sanctuary" },
-		bar = { match = { "^Seal of " }, strip = "^Seal of ", icon = I .. "Spell_Holy_RighteousnessAura", pulse = true },
-		cds = {
-			"Holy Strike", "Judgement", "Hammer of Justice", "Consecration", "Exorcism", "Holy Shock",
-			"Hammer of Wrath", "Holy Wrath", "Divine Favor", "Repentance",
-			"Blessing of Protection", "Divine Protection", "Divine Shield", "Lay on Hands",
-		},
-	},
-	WARRIOR = {
-		stance = true, stanceNeed = true,
-		bar = { match = { "^Battle Shout$" }, icon = I .. "Ability_Warrior_BattleShout", pulse = true },
-		cds = {
-			"Overpower", "Revenge", "Shield Slam", "Mortal Strike", "Bloodthirst", "Whirlwind",
-			"Charge", "Intercept", "Pummel", "Shield Bash", "Bloodrage", "Berserker Rage",
-			"Death Wish", "Sweeping Strikes", "Recklessness", "Shield Wall", "Retaliation",
-			"Last Stand", "Intimidating Shout", "Disarm", "Taunt",
-		},
-	},
-	ROGUE = {
-		bar = { match = { "^Slice and Dice$" }, icon = I .. "Ability_Rogue_SliceDice" },
-		cds = {
-			"Kick", "Gouge", "Kidney Shot", "Blind", "Sprint", "Evasion", "Vanish",
-			"Adrenaline Rush", "Blade Flurry", "Cold Blood", "Preparation", "Premeditation",
-			"Riposte", "Ghostly Strike", "Feint", "Distract",
-		},
-	},
-	HUNTER = {
-		groups = {
-			{ key = "aspect", match = { "^Aspect of " }, cast = { "Aspect of the Hawk", "Aspect of the Monkey" } },
-			{ key = "trueshot", match = { "^Trueshot Aura$" }, cast = { "Trueshot Aura" } },
-		},
-		cds = {
-			"Aimed Shot", "Multi-Shot", "Arcane Shot", "Concussive Shot", "Rapid Fire",
-			"Bestial Wrath", "Intimidation", "Scatter Shot", "Wyvern Sting", "Counterattack",
-			"Mongoose Bite", "Raptor Strike", "Disengage", "Feign Death", "Freezing Trap",
-		},
-	},
-	MAGE = {
-		groups = {
-			{ key = "armor", match = { "^Frost Armor$", "^Ice Armor$", "^Mage Armor$" },
-			  cast = { "Mage Armor", "Ice Armor", "Frost Armor" } },
-			{ key = "int", match = { "^Arcane Intellect$", "^Arcane Brilliance$" }, cast = { "Arcane Intellect" } },
-		},
-		cds = {
-			"Fire Blast", "Frost Nova", "Cone of Cold", "Counterspell", "Blink", "Blast Wave",
-			"Ice Barrier", "Presence of Mind", "Arcane Power", "Combustion", "Cold Snap",
-			"Ice Block", "Evocation", "Fire Ward", "Frost Ward",
-		},
-	},
-	PRIEST = {
-		groups = {
-			{ key = "fort", match = { "Fortitude$" }, cast = { "Power Word: Fortitude" } },
-			{ key = "inner", match = { "^Inner Fire$" }, cast = { "Inner Fire" } },
-		},
-		cds = {
-			"Mind Blast", "Power Word: Shield", "Psychic Scream", "Silence", "Fade",
-			"Inner Focus", "Power Infusion", "Desperate Prayer", "Fear Ward", "Holy Nova",
-		},
-	},
-	WARLOCK = {
-		groups = {
-			{ key = "armor", match = { "^Demon Armor$", "^Demon Skin$" }, cast = { "Demon Armor", "Demon Skin" } },
-		},
-		cds = {
-			"Shadowburn", "Conflagrate", "Death Coil", "Howl of Terror", "Amplify Curse",
-			"Shadow Ward", "Fel Domination", "Curse of Doom", "Inferno", "Soul Fire",
-		},
-	},
-	DRUID = {
-		stance = true, stanceNeed = false,   -- caster form is a normal state
-		groups = {
-			{ key = "motw", match = { "of the Wild$" }, cast = { "Mark of the Wild" } },
-		},
-		cds = {
-			"Bash", "Feral Charge", "Tiger's Fury", "Enrage", "Frenzied Regeneration",
-			"Faerie Fire (Feral)", "Dash", "Barkskin", "Innervate", "Nature's Swiftness",
-			"Swiftmend", "Rebirth", "Hurricane", "Tranquility", "Challenging Roar",
-		},
-	},
-	SHAMAN = {
-		totems = true,
-		groups = {
-			{ key = "shield", match = { "^Lightning Shield$" }, cast = { "Lightning Shield" } },
-		},
-		bar = { kind = "imbue", icon = I .. "Spell_Nature_RockBiter", pulse = true,
-		        cast = { "Windfury Weapon", "Flametongue Weapon", "Frostbrand Weapon", "Rockbiter Weapon" } },
-		cds = {
-			"Earth Shock", "Stormstrike", "Elemental Mastery", "Nature's Swiftness",
-			"Grounding Totem", "Fire Nova Totem", "Earthbind Totem", "Mana Tide Totem",
-			"Chain Lightning", "Reincarnation",
-		},
-	},
-}
+-- Per-class lists (stance, buffs, main timer, cooldowns): ClassData.lua
+local CLASS = A.CLASS
 
 local MAX_CDS = 10
+local CD_CAP = 10   -- buttons made up front: the "icons shown" slider's top
 local MANA_ICON = I .. "Spell_Nature_ManaRegenTotem"
 local AUTO_SPELL = { [75] = "Auto Shot", [5019] = "Shoot" }   -- by ID; names as fallback below
 
@@ -202,7 +100,8 @@ end
 local function findBuff(list)
 	local unsure = false
 	for i = 1, 40 do
-		local d = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex and C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
+		local d, blocked = A.AuraByIndex("player", i, "HELPFUL")
+		if blocked then unsure = true break end
 		if not d then break end
 		local ok, hit = pcall(matches, d.name, list)
 		if not ok then unsure = true
@@ -303,7 +202,7 @@ local function buffTooltip(self)
 		GameTooltip:AddLine("Missing", 1, 0.7, 0.3)
 		GameTooltip:AddLine("Cast " .. self.missing, 1, 1, 1)
 	elseif self.auraIndex then
-		GameTooltip:SetUnitBuff("player", self.auraIndex)
+		pcall(GameTooltip.SetUnitBuff, GameTooltip, "player", self.auraIndex)
 	end
 end
 
@@ -319,6 +218,13 @@ local function plainBar(parent, h)
 	e:SetFrameLevel(f:GetFrameLevel() + 2)
 	f.edge = e
 	return f
+end
+
+-- centered under the cooldown row (the cast bar's width is its own setting)
+function A.PlaceCastSlot()
+	if not castSlot then return end
+	castSlot:ClearAllPoints()
+	castSlot:SetPoint("TOPLEFT", lower, "TOPLEFT", (W - A.Tune("cb.w")) / 2 + 20, -(ICON + 10 + ICON + 22))
 end
 
 local function build()
@@ -344,7 +250,7 @@ local function build()
 				GameTooltip:AddLine("No blessing", 1, 0.7, 0.3)
 				GameTooltip:AddLine("Bless yourself: " .. self.missing, 1, 1, 1)
 			elseif self.auraIndex then
-				GameTooltip:SetUnitBuff("player", self.auraIndex)
+				pcall(GameTooltip.SetUnitBuff, GameTooltip, "player", self.auraIndex)
 			end
 		end)
 	end
@@ -375,11 +281,11 @@ local function build()
 	txt:SetAllPoints()
 	txt:SetFrameLevel(mainBar.edge:GetFrameLevel() + 1)
 	mainName = txt:CreateFontString(nil, "OVERLAY")
-	mainName:SetFont(A.FONT_BODY, 11, "OUTLINE")
+	mainName:SetFont(A.FONT_BODY, A.FS(11), "OUTLINE")
 	mainName:SetPoint("LEFT", 6, 0)
 	mainName:SetTextColor(1, 0.95, 0.85)
 	mainTime = txt:CreateFontString(nil, "OVERLAY")
-	mainTime:SetFont(A.FONT_BODY, 11, "OUTLINE")
+	mainTime:SetFont(A.FONT_BODY, A.FS(11), "OUTLINE")
 	mainTime:SetPoint("RIGHT", -6, 0)
 	mainTime:SetTextColor(1, 0.95, 0.85)
 	-- red pulse for a missing key buff in combat
@@ -402,15 +308,15 @@ local function build()
 	swing:SetStatusBarColor(A.C.steel[1], A.C.steel[2], A.C.steel[3])
 	swing:SetValue(0)
 	swingText = swing:CreateFontString(nil, "OVERLAY")
-	swingText:SetFont(A.FONT_BODY, 10, "OUTLINE")
+	swingText:SetFont(A.FONT_BODY, A.FS(10), "OUTLINE")
 	swingText:SetPoint("LEFT", swing, "RIGHT", 6, 0)
 	swingText:Hide()
 	swing:SetAlpha(0.35)
 	-- no key buff for this class: the attack timer is the main bar
 	swing:SetShown(conf.bar ~= nil)
 
-	-- cooldown row, centered (laid out in rebuild)
-	for i = 1, MAX_CDS do
+	-- cooldown row, centered (laid out in rebuild); as many as the slider allows
+	for i = 1, CD_CAP do
 		local b = iconButton(panel)
 		b:Hide()
 		buttons[i] = b
@@ -419,7 +325,7 @@ local function build()
 	-- cast bar slot (no idle casing: it appears only while casting)
 	castSlot = CreateFrame("Frame", nil, panel)
 	castSlot:SetSize(260, 16)
-	castSlot:SetPoint("TOPLEFT", lower, "TOPLEFT", (W - A.Tune("cb.w")) / 2 + 20, -(ICON + 10 + ICON + 22))
+	A.PlaceCastSlot()
 
 	panel:SetHeight(ICON + 10 + ICON + 22 + 16)
 end
@@ -534,7 +440,8 @@ local function updateBlessings()
 	local found, unsure = {}, false
 	for i = 1, 40 do
 		if #found >= 3 then break end
-		local d = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex and C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
+		local d, blocked = A.AuraByIndex("player", i, "HELPFUL")
+		if blocked then unsure = true break end
 		if not d then break end
 		local ok, kind = pcall(function()
 			local which = d.name and d.name:match("Blessing of (%a+)")
@@ -721,7 +628,9 @@ local function updateBuff()
 		-- the aura we last saw is gone (Judgement used it, or it was recast): only
 		-- a cast of ours in the last moment keeps the bar
 		local get = C_UnitAuras and C_UnitAuras.GetAuraDataByAuraInstanceID
-		local gone = main.auraID and get and not main.castAt and get("player", main.auraID) == nil
+		local okG, aura = true, nil
+		if main.auraID and get then okG, aura = pcall(get, "player", main.auraID) end
+		local gone = okG and main.auraID and get and not main.castAt and aura == nil
 		if gone and main.castAt == nil then running = false end
 		if ok and running then return end
 	end
@@ -1057,16 +966,38 @@ end
 
 ---------------------------------------------------------------------------
 local P = "Cooldowns"
-A.Tunable(P, "cd.w",     "Panel width", 350, 240, 600, 10, { fmt = A.PX })
-A.Tunable(P, "cd.icon",  "Cooldown icon size", 30, 18, 48, 1, { fmt = A.PX })
-A.Tunable(P, "cd.gap",   "Cooldown icon spacing", 4, 0, 16, 1, { fmt = A.PX })
-A.Tunable(P, "cd.max",   "Cooldown icons shown", 10, 1, 10, 1)
-A.Tunable(P, "cd.top",   "Stance and buff icon size", 24, 14, 40, 1, { fmt = A.PX })
-A.Tunable(P, "cd.swing", "Attack timer height", 6, 3, 16, 1, { fmt = A.PX })
-
-A.Module("cooldowns", function()
+local function readTune()
 	W, ICON, GAP = A.Tune("cd.w"), A.Tune("cd.icon"), A.Tune("cd.gap")
 	MAX_CDS, TOP_SZ, SWING_H = A.Tune("cd.max"), A.Tune("cd.top"), A.Tune("cd.swing")
+end
+-- new sizes on the built panel (plain frames: fine in combat too)
+local function liveTune()
+	readTune()
+	if not panel then return end
+	panel:SetWidth(W)
+	lower:SetWidth(W)
+	mainIcon:SetSize(ICON, ICON)
+	for _, b in ipairs(buttons) do b:SetSize(ICON, ICON) end
+	auraIcon:SetSize(TOP_SZ, TOP_SZ)
+	for _, l in ipairs({ blessIcons, groupIcons, totemIcons }) do
+		for _, b in ipairs(l) do b:SetSize(TOP_SZ, TOP_SZ) end
+	end
+	swing:SetHeight(SWING_H)
+	A.PlaceCastSlot()
+	rebuild()
+	layoutRow()
+	updateCooldowns()
+	if A.PlaceCastBar then A.PlaceCastBar() end
+end
+A.Tunable(P, "cd.w",     "Panel width", 350, 240, 600, 10, { fmt = A.PX, live = liveTune })
+A.Tunable(P, "cd.icon",  "Cooldown icon size", 30, 18, 48, 1, { fmt = A.PX, live = liveTune })
+A.Tunable(P, "cd.gap",   "Cooldown icon spacing", 4, 0, 16, 1, { fmt = A.PX, live = liveTune })
+A.Tunable(P, "cd.max",   "Cooldown icons shown", 10, 1, CD_CAP, 1, { live = liveTune })
+A.Tunable(P, "cd.top",   "Stance and buff icon size", 24, 14, 40, 1, { fmt = A.PX, live = liveTune })
+A.Tunable(P, "cd.swing", "Attack timer height", 6, 3, 16, 1, { fmt = A.PX, live = liveTune })
+
+A.Module("cooldowns", function()
+	readTune()
 	class = select(2, UnitClass("player"))
 	conf = CLASS[class]
 	if not conf then return end

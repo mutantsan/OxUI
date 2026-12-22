@@ -187,7 +187,8 @@ local function skinButton(btn)
 	-- text
 	local hk = btn.HotKey or _G[name .. "HotKey"]
 	if hk then
-		hk:SetFont(A.FONT_BODY, A.Tune("ab.hotkey"), "OUTLINE")
+		btn.oxHotKey = hk
+		hk:SetFont(A.FONT_BODY, A.FS(A.Tune("ab.hotkey")), "OUTLINE")
 		hk:ClearAllPoints()
 		-- the full icon width, so longer binds ("sM4") aren't cut to "..."
 		hk:SetPoint("TOPLEFT", icon, "TOPLEFT", 1, -2)
@@ -197,7 +198,8 @@ local function skinButton(btn)
 	end
 	local count = btn.Count or _G[name .. "Count"]
 	if count then
-		count:SetFont(A.FONT_BODY, A.Tune("ab.count"), "OUTLINE")
+		btn.oxCount = count
+		count:SetFont(A.FONT_BODY, A.FS(A.Tune("ab.count")), "OUTLINE")
 		count:ClearAllPoints()
 		count:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", -1, 2)
 	end
@@ -221,7 +223,7 @@ local function frameBar(bar)
 	fade(bar.BorderArt)
 	fade(bar.Background)
 	if bar.ActionBarPageNumber and bar.ActionBarPageNumber.Text then
-		bar.ActionBarPageNumber.Text:SetFont(A.FONT_TITLE, 13, "OUTLINE")
+		bar.ActionBarPageNumber.Text:SetFont(A.FONT_TITLE, A.FS(13), "OUTLINE")
 	end
 end
 
@@ -660,10 +662,24 @@ function A.ActionBarsTop()
 	return top, minL and (minL + maxR) / 2
 end
 
-A.Tunable("Action bars", "ab.hotkey", "Keybind text size", 14, 8, 22, 1)
-A.Tunable("Action bars", "ab.count", "Charge / count text size", 12, 8, 20, 1)
-A.Tunable("Action bars", "ab.rowGap", "Gap between bar rows", 3, 0, 20, 1, { fmt = A.PX })
-A.Tunable("Action bars", "ab.sideGap", "Gap to the side blocks", 6, 0, 40, 1, { fmt = A.PX })
+-- text sizes on every skinned button (font strings: allowed in combat too)
+local function liveText()
+	local hk, ct = A.FS(A.Tune("ab.hotkey")), A.FS(A.Tune("ab.count"))
+	for btn in pairs(skinned) do
+		if btn.oxHotKey then btn.oxHotKey:SetFont(A.FONT_BODY, hk, "OUTLINE") end
+		if btn.oxCount then btn.oxCount:SetFont(A.FONT_BODY, ct, "OUTLINE") end
+	end
+end
+-- the gaps are Line up's: lined up before, line up again with them (out of
+-- combat; otherwise they apply at the next Line up)
+local function liveGaps()
+	ROW_GAP, SIDE_GAP = A.Tune("ab.rowGap"), A.Tune("ab.sideGap")
+	if next(skinned) and A.db.barsAligned and not InCombatLockdown() then A.LineUpBars(true) end
+end
+A.Tunable("Action bars", "ab.hotkey", "Keybind text size", 14, 8, 22, 1, { live = liveText })
+A.Tunable("Action bars", "ab.count", "Charge / count text size", 12, 8, 20, 1, { live = liveText })
+A.Tunable("Action bars", "ab.rowGap", "Gap between bar rows", 3, 0, 20, 1, { fmt = A.PX, live = liveGaps })
+A.Tunable("Action bars", "ab.sideGap", "Gap to the side blocks", 6, 0, 40, 1, { fmt = A.PX, live = liveGaps })
 
 A.Module("actionbars", function()
 	ROW_GAP, SIDE_GAP = A.Tune("ab.rowGap"), A.Tune("ab.sideGap")

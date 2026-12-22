@@ -73,6 +73,24 @@ local function artMatches(region)
 	return false
 end
 
+-- the disc back (Hide anything unticked): everything it was found as
+function A.ShowDayNight()
+	local all = true
+	local list = { GameTimeFrame, MinimapCluster and MinimapCluster.GameTime, TimeManagerClockButton }
+	for path in pairs(A.db.dayNightPaths or {}) do
+		local f = A.Resolve and A.Resolve(path)
+		if type(f) == "table" and f.GetObjectType then list[#list + 1] = f end
+	end
+	for _, f in pairs(list) do
+		if f then
+			all = A.Unretire(f) and all
+			if f.SetAlpha then f:SetAlpha(1) end
+			if f.oxWasShown == nil and f.Show then f:Show() end
+		end
+	end
+	return all
+end
+
 local function retireDayNight()
 	if A.db.hide and A.db.hide.daynight == false then return end   -- Hide anything: shown
 	-- found before (as the moon at night, say): gone right away, whatever it shows now
@@ -88,6 +106,7 @@ local function retireDayNight()
 			if not f.oxNoShow then
 				f.oxNoShow = true
 				hooksecurefunc(f, "Show", function(self)
+					if A.db.hide and A.db.hide.daynight == false then return end   -- shown again
 					if self:GetParent() ~= A.hider and not InCombatLockdown() then A.Retire(self) end
 					self:Hide()
 				end)
@@ -120,6 +139,7 @@ local function retireDayNight()
 	if MinimapCluster then scan(MinimapCluster, 0) end
 	scan(Minimap, 0)
 end
+A.HideDayNight = function() retireDayNight() end
 
 -- Move Blizzard's useful minimap buttons onto our frame. Called again whenever
 -- Blizzard lays the cluster out, since it re-anchors them.
@@ -289,7 +309,7 @@ local function build()
 	header:SetFrameLevel(lvl + 3)
 	A.Parchment(header, "BOTTOM")
 	zoneText = header:CreateFontString(nil, "OVERLAY")
-	zoneText:SetFont(A.FONT_BODY, A.Tune("mm.zoneFont"), "")
+	zoneText:SetFont(A.FONT_BODY, A.FS(A.Tune("mm.zoneFont")), "")
 	zoneText:SetJustifyH("CENTER")
 	zoneText:SetPoint("LEFT", 26, 1)
 	zoneText:SetPoint("RIGHT", -26, 1)
@@ -319,11 +339,11 @@ local function build()
 	footer:SetFrameLevel(lvl + 3)
 	A.Parchment(footer, "TOP")
 	clockText = footer:CreateFontString(nil, "OVERLAY")
-	clockText:SetFont(A.FONT_BODY, A.Tune("mm.footFont"), "")
+	clockText:SetFont(A.FONT_BODY, A.FS(A.Tune("mm.footFont")), "")
 	clockText:SetPoint("LEFT", 6, 0)
 	A.Ink(clockText)
 	coordText = footer:CreateFontString(nil, "OVERLAY")
-	coordText:SetFont(A.FONT_BODY, A.Tune("mm.footFont"), "")
+	coordText:SetFont(A.FONT_BODY, A.FS(A.Tune("mm.footFont")), "")
 	coordText:SetPoint("RIGHT", -6, 0)
 	A.Ink(coordText)
 	footer:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -536,7 +556,7 @@ local function buildDrawer()
 	edge:SetBackdropBorderColor(A.C.gold[1], A.C.gold[2], A.C.gold[3], 1)
 	edge:SetFrameLevel(drawer:GetFrameLevel() + 1)
 	drawer.empty = drawer:CreateFontString(nil, "OVERLAY")
-	drawer.empty:SetFont(A.FONT_BODY, 10, "")
+	drawer.empty:SetFont(A.FONT_BODY, A.FS(10), "")
 	drawer.empty:SetPoint("CENTER")
 	drawer.empty:SetText("empty")
 	A.Ink(drawer.empty)
@@ -763,14 +783,24 @@ local function buildMicro()
 end
 
 -- Bag buttons: gone (your bag addon or the B key opens bags). /ox bags brings them back.
+local BAG_BUTTONS = { "MainMenuBarBackpackButton", "CharacterBag0Slot", "CharacterBag1Slot",
+                      "CharacterBag2Slot", "CharacterBag3Slot", "CharacterReagentBag0Slot", "BagBarExpandToggle" }
 local function hideBags()
 	if not A.db.hideBags then return end
 	if BagsBar then A.Retire(BagsBar) end
-	for _, name in ipairs({ "MainMenuBarBackpackButton", "CharacterBag0Slot", "CharacterBag1Slot",
-	                        "CharacterBag2Slot", "CharacterBag3Slot", "CharacterReagentBag0Slot",
-	                        "BagBarExpandToggle" }) do
+	for _, name in ipairs(BAG_BUTTONS) do
 		if _G[name] then A.Retire(_G[name]) end
 	end
+end
+-- Hide anything, live: bags shown or hidden again without a reload
+function A.ApplyBags()
+	if A.db.hideBags then hideBags() return true end
+	local all = true
+	if BagsBar then all = A.Unretire(BagsBar) and all end
+	for _, name in ipairs(BAG_BUTTONS) do
+		if _G[name] then all = A.Unretire(_G[name]) and all end
+	end
+	return all
 end
 
 -- Other coordinate readouts on the minimap (the client or another addon) would
@@ -817,13 +847,32 @@ function A.RefreshMinimap()
 end
 
 local P = "Minimap"
-A.Tunable(P, "mm.headerH",  "Zone banner height", 24, 16, 40, 1, { fmt = A.PX })
-A.Tunable(P, "mm.zoneFont", "Zone text size", 13, 9, 20, 1)
-A.Tunable(P, "mm.footerH",  "Clock strip height", 18, 12, 32, 1, { fmt = A.PX })
-A.Tunable(P, "mm.footFont", "Clock text size", 12, 8, 18, 1)
-A.Tunable(P, "mm.margin",   "Gap to the screen corner", 6, 0, 40, 1, { fmt = A.PX })
-A.Tunable(P, "mm.btn",      "Addon drawer button size", 30, 20, 44, 1, { fmt = A.PX })
-A.Tunable(P, "mm.cols",     "Addon drawer columns", 5, 2, 10, 1)
+-- fine-tuning, applied to the built frames (nothing here is protected)
+local function liveSizes()
+	HEADER_H, FOOTER_H, MARGIN = A.Tune("mm.headerH"), A.Tune("mm.footerH"), A.Tune("mm.margin")
+	if not header then return end
+	header:SetHeight(HEADER_H)
+	footer:SetHeight(FOOTER_H)
+	pinMinimap()   -- the micro menu and the frame hang off these, so they follow
+end
+local function liveFonts()
+	if not header then return end
+	zoneText:SetFont(A.FONT_BODY, A.FS(A.Tune("mm.zoneFont")), "")
+	clockText:SetFont(A.FONT_BODY, A.FS(A.Tune("mm.footFont")), "")
+	coordText:SetFont(A.FONT_BODY, A.FS(A.Tune("mm.footFont")), "")
+	A.RefreshMinimap()   -- the zone dot follows the text's new width
+end
+local function liveDrawer()
+	BTN, COLS = A.Tune("mm.btn"), A.Tune("mm.cols")
+	A.LayoutDrawer()
+end
+A.Tunable(P, "mm.headerH",  "Zone banner height", 24, 16, 40, 1, { fmt = A.PX, live = liveSizes })
+A.Tunable(P, "mm.zoneFont", "Zone text size", 13, 9, 20, 1, { live = liveFonts })
+A.Tunable(P, "mm.footerH",  "Clock strip height", 18, 12, 32, 1, { fmt = A.PX, live = liveSizes })
+A.Tunable(P, "mm.footFont", "Clock text size", 12, 8, 18, 1, { live = liveFonts })
+A.Tunable(P, "mm.margin",   "Gap to the screen corner", 6, 0, 40, 1, { fmt = A.PX, live = liveSizes })
+A.Tunable(P, "mm.btn",      "Addon drawer button size", 30, 20, 44, 1, { fmt = A.PX, live = liveDrawer })
+A.Tunable(P, "mm.cols",     "Addon drawer columns", 5, 2, 10, 1, { live = liveDrawer })
 
 A.Module("minimap", function()
 	HEADER_H, FOOTER_H, MARGIN = A.Tune("mm.headerH"), A.Tune("mm.footerH"), A.Tune("mm.margin")

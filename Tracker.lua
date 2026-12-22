@@ -10,6 +10,16 @@
 
 local _, A = ...
 
+-- Font strings sized by a fine-tuning slider, so the slider can resize them live.
+local fonted = setmetatable({}, { __mode = "k" })
+local function trackFont(fs, font, key)
+	fs:SetFont(font, A.FS(A.Tune(key)), "")
+	fonted[fs] = { font, key }
+end
+local function refreshFonts()
+	for fs, f in pairs(fonted) do fs:SetFont(f[1], A.FS(A.Tune(f[2])), "") end
+end
+
 -- Quest icons sit left of Blizzard's header edge; headers and backing reach
 -- out this far so the column lines up.
 local INDENT = 16
@@ -72,7 +82,11 @@ end
 -- Headers
 ---------------------------------------------------------------------------
 
+local softFolded = false   -- our login fold, see restoreFold
+local applySoftFold, applyBackdrop
+
 function A.TrackerCollapsed()
+	if softFolded then return true end
 	local t = ObjectiveTrackerFrame
 	if not t then return false end
 	if t.IsCollapsed then
@@ -96,7 +110,7 @@ local function styleTitle(h)
 
 	local text = h.Text or h.text
 	if text then
-		text:SetFont(A.FONT_TITLE, A.Tune("tr.headFont"), "")
+		trackFont(text, A.FONT_TITLE, "tr.headFont")
 		-- flush with the strip's left edge (Blizzard leaves a wide indent)
 		text:ClearAllPoints()
 		text:SetPoint("LEFT", strip, "LEFT", 6, 0)
@@ -138,7 +152,7 @@ end
 local function styleSection(h)
 	local text = h.Text or h.text
 	if text then
-		text:SetFont(A.FONT_BODY, A.Tune("tr.sectionFont"), "")
+		trackFont(text, A.FONT_BODY, "tr.sectionFont")
 		text:SetShadowColor(0, 0, 0, 0.9)
 		text:SetShadowOffset(1, -1)
 		keepColor(text, A.C.amber)
@@ -212,6 +226,12 @@ local function titleColor(block, fs)
 	block.oxColoring = false
 end
 
+local badges = {}   -- every level gem made, for live resizing
+local function sizeBadge(badge, bs)
+	badge:SetSize(bs, bs)
+	badge.face:SetSize(bs * 22 / 28, bs * 22 / 28)
+end
+
 local function styleBlock(block)
 	local fs = block.HeaderText
 	if not fs or block.ox then return end
@@ -232,13 +252,15 @@ local function styleBlock(block)
 	bf:SetTexture(DIAMOND)
 	bf:SetVertexColor(0.10, 0.075, 0.055, 1)
 	local num = badge:CreateFontString(nil, "OVERLAY")
-	num:SetFont(A.FONT_BODY, 9, "")
+	num:SetFont(A.FONT_BODY, A.FS(9), "")
 	num:SetPoint("CENTER", 0, 0)
 	num:SetShadowColor(0, 0, 0, 1); num:SetShadowOffset(1, -1)
 	badge:Hide()
 	block.oxBadge = badge
+	badge.face = bf
+	badges[#badges + 1] = badge
 
-	fs:SetFont(A.FONT_BODY, A.Tune("tr.titleFont"), "")
+	trackFont(fs, A.FONT_BODY, "tr.titleFont")
 	fs:SetShadowColor(0, 0, 0, 1)
 	fs:SetShadowOffset(1, -1)
 
@@ -260,7 +282,7 @@ local function styleBlock(block)
 			num:SetText(lvl)
 			num:SetTextColor(r, g, b)
 			bd:SetVertexColor(r * 0.85, g * 0.85, b * 0.85, 1)
-			num:SetFont(A.FONT_BODY, #lvl > 2 and 8 or 10, "")
+			num:SetFont(A.FONT_BODY, A.FS(#lvl > 2 and 8 or 10), "")
 			badge:Show()
 			busy = true; f:SetText(rest); busy = false
 		else
@@ -452,6 +474,8 @@ local function queue()
 	C_Timer.After(0, function()
 		pending = false
 		styleAll()
+		applySoftFold()
+		applyBackdrop()
 		if A.TrackerFade then A.TrackerFade() end   -- folded or opened: fade the strip to match
 	end)
 end
@@ -477,84 +501,152 @@ local function hookUpdates()
 end
 
 -- Folded or open survives /reload and relogs (per character); folded until
--- you open it. Blizzard opens it again on every reload otherwise.
-local function collapse()
-	local t = ObjectiveTrackerFrame
-	local btn = t and t.Header and t.Header.MinimizeButton
-	if btn and btn:IsShown() then
-		btn:Click()
-	elseif t and t.SetCollapsed then
-		pcall(t.SetCollapsed, t, true)
-	elseif ObjectiveTracker_Collapse then
-		pcall(ObjectiveTracker_Collapse)
+-- you open it. Blizzard opens it again on every login.
+--
+-- Clicking Blizzard's fold button (or SetCollapsed) from addon code taints the
+-- tracker: its fold state becomes OxUI's, and its aura check then fails in
+-- combat ("Auras cannot be accessed when secret while tainted by OxUI"). So the
+-- login fold is only a look: the sections go transparent and ignore the mouse,
+-- and a "+" of ours covers the fold button. Clicking it brings them back, and
+-- from then on Blizzard's own button does the folding.
+local muted = setmetatable({}, { __mode = "k" })   -- frame -> { click, motion } before we muted it
+local alphas = {}                                  -- section -> alpha before we hid it
+local plus
+
+local function locked(f) return InCombatLockdown() and f:IsProtected() end
+
+local function mute(f)
+	if f:IsForbidden() then return end
+	if not locked(f) then
+		local click, motion = f:IsMouseClickEnabled(), f:IsMouseMotionEnabled()
+		if click or motion then
+			local was = muted[f]
+			muted[f] = { click or (was and was[1]) or false, motion or (was and was[2]) or false }
+			f:EnableMouse(false)
+		end
+	end
+	for _, c in ipairs({ f:GetChildren() }) do mute(c) end
+end
+
+local function unmute()
+	for f, was in pairs(muted) do
+		if not locked(f) then
+			f:SetMouseClickEnabled(was[1])
+			f:SetMouseMotionEnabled(was[2])
+			muted[f] = nil
+		end
 	end
 end
 
-local function remember()
-	local t = ObjectiveTrackerFrame
-	local btn = t and t.Header and t.Header.MinimizeButton
-	if not btn or btn.oxRemember then return end
-	btn.oxRemember = true
-	btn:HookScript("OnClick", function()
-		C_Timer.After(0, function() A.char.trackerOpen = not A.TrackerCollapsed() end)
+local function hideSection(f)
+	if not f then return end
+	if not alphas[f] then alphas[f] = f:GetAlpha() end
+	f:SetAlpha(0)
+	mute(f)
+end
+
+-- Runs after every layout while folded: new quest lines need muting too.
+function applySoftFold()
+	if not softFolded then return end
+	for _, name in ipairs(SECTIONS) do hideSection(_G[name]) end
+	hideSection(ObjectiveTrackerBlocksFrame)
+end
+
+-- Blizzard's own backdrop (Edit Mode's tracker opacity): whatever opacity it
+-- was last given while the tracker is open, nothing while it is folded. Edit
+-- Mode sets it after we load, so it is followed rather than read once.
+local backdrop, wantedAlpha, settingAlpha
+function applyBackdrop()
+	if not backdrop then return end
+	settingAlpha = true
+	backdrop:SetAlpha(A.TrackerCollapsed() and 0 or wantedAlpha)
+	settingAlpha = false
+end
+
+local function followBackdrop()
+	backdrop = ObjectiveTrackerFrame and ObjectiveTrackerFrame.NineSlice
+	if not backdrop then return end
+	wantedAlpha = backdrop:GetAlpha()
+	hooksecurefunc(backdrop, "SetAlpha", function(_, a)
+		if settingAlpha then return end
+		wantedAlpha = a
+		applyBackdrop()
 	end)
 end
 
-local function restoreFold()
-	remember()
-	if A.char.trackerOpen ~= true and not A.TrackerCollapsed() then collapse() end
+local function softUnfold()
+	if not softFolded then return end
+	softFolded = false
+	for f, a in pairs(alphas) do f:SetAlpha(a) end
+	wipe(alphas)
+	unmute()
+	plus:Hide()
+	ObjectiveTrackerFrame.Header.MinimizeButton:SetAlpha(1)
+	A.char.trackerOpen = true
+	queue()
 end
 
--- Moved in move mode: our spot wins over Edit Mode's; reset hands it back.
-local placingTracker
-local function placeTracker()
-	local t = ObjectiveTrackerFrame
-	local p = A.db.pos.tracker
-	if not t or placingTracker or InCombatLockdown() then return end
-	placingTracker = true
-	if p then
-		t:ClearAllPoints()
-		t:SetPoint(p[1], UIParent, p[3], p[4], p[5])
-	elseif t.oxMoved and t.ApplySystemAnchor then
-		pcall(t.ApplySystemAnchor, t)   -- back to the Edit Mode layout's spot
+local function makePlus(h, btn)
+	plus = CreateFrame("Button", nil, h)
+	plus:SetAllPoints(btn)
+	plus:SetFrameLevel(btn:GetFrameLevel() + 5)
+	local c = A.C.ink
+	for _, wh in ipairs({ { 10, 2 }, { 2, 10 } }) do
+		local t = plus:CreateTexture(nil, "ARTWORK")
+		t:SetSize(wh[1], wh[2])
+		t:SetPoint("CENTER")
+		t:SetColorTexture(c[1], c[2], c[3], 1)
 	end
-	t.oxMoved = p ~= nil
-	placingTracker = false
+	plus:SetScript("OnClick", softUnfold)
+	local function fade() if A.TrackerFade then A.TrackerFade() end end
+	plus:SetScript("OnEnter", fade)
+	plus:SetScript("OnLeave", function() C_Timer.After(0.05, fade) end)
+end
+
+local function restoreFold()
+	local t = ObjectiveTrackerFrame
+	local h = t and t.Header
+	local btn = h and h.MinimizeButton
+	if not btn then return end
+	btn:HookScript("OnClick", function()
+		C_Timer.After(0, function() A.char.trackerOpen = not A.TrackerCollapsed() end)
+	end)
+	if A.char.trackerOpen or A.TrackerCollapsed() then return end
+	makePlus(h, btn)
+	btn:SetAlpha(0)
+	softFolded = true
+	applySoftFold()
+	applyBackdrop()
 end
 
 local P = "Quest tracker"
-A.Tunable(P, "tr.headFont",    "Header text size", 13, 9, 20, 1)
-A.Tunable(P, "tr.sectionFont", "Section text size", 12, 8, 18, 1)
-A.Tunable(P, "tr.titleFont",   "Quest title text size", 12, 8, 18, 1)
-A.Tunable(P, "tr.badge",       "Level gem size", 28, 18, 40, 1, { fmt = A.PX })
+A.Tunable(P, "tr.headFont",    "Header text size", 13, 9, 20, 1, { live = refreshFonts })
+A.Tunable(P, "tr.sectionFont", "Section text size", 12, 8, 18, 1, { live = refreshFonts })
+A.Tunable(P, "tr.titleFont",   "Quest title text size", 12, 8, 18, 1, { live = refreshFonts })
+A.Tunable(P, "tr.badge",       "Level gem size", 28, 18, 40, 1, { fmt = A.PX, live = function(v)
+	for _, b in ipairs(badges) do sizeBadge(b, v) end
+end })
 
 A.Module("tracker", function()
 	hookUpdates()
+	followBackdrop()
+	restoreFold()
+	-- moved in move mode: our spot wins over Edit Mode's; reset hands it back
 	local t = ObjectiveTrackerFrame
-	if t then
-		hooksecurefunc(t, "SetPoint", function()
-			if A.db.pos.tracker and not placingTracker then C_Timer.After(0, placeTracker) end
-		end)
-		local w = CreateFrame("Frame")
-		w:RegisterEvent("PLAYER_ENTERING_WORLD")
-		w:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
-		w:RegisterEvent("PLAYER_REGEN_ENABLED")
-		w:SetScript("OnEvent", function() C_Timer.After(1.2, placeTracker) end)
-		A.RegisterMover({
-			key = "tracker", label = "Quest tracker", target = t, place = placeTracker,
-			-- the handle covers the header strip; the list below can be tall even when folded
-			cover = function() return t.Header or t end,
-		})
-	end
+	A.PinMover("tracker", "Quest tracker", t, {
+		-- the handle covers the header strip; the list below can be tall even when folded
+		cover = function() return t.Header or t end,
+	})
 	local ev = CreateFrame("Frame")
 	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 	ev:RegisterEvent("QUEST_LOG_UPDATE")
+	ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 	ev:SetScript("OnEvent", function(_, e)
-		queue()
-		if e == "PLAYER_ENTERING_WORLD" then
-			C_Timer.After(2, queue)
-			-- after Blizzard has built and shown the tracker
-			C_Timer.After(0.5, restoreFold)
+		if e == "PLAYER_REGEN_ENABLED" then
+			-- opened in combat: protected bits get their mouse back now
+			if not softFolded then unmute() return end
 		end
+		queue()
+		if e == "PLAYER_ENTERING_WORLD" then C_Timer.After(2, queue) end
 	end)
 end)

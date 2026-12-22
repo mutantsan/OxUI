@@ -58,7 +58,7 @@ local function skin(btn)
 		if btn.UpdateDuration then hooksecurefunc(btn, "UpdateDuration", showExact) end
 		local dur = btn.Duration or btn.duration or (btn:GetName() and _G[btn:GetName() .. "Duration"])
 		if dur then
-			dur:SetFont(A.FONT_BODY, A.Tune("buffs.timeFont"), "OUTLINE")
+			btn.oxDur = dur
 			dur:ClearAllPoints()
 			dur:SetPoint("TOP", icon, "BOTTOM", 0, -4)
 			dur:SetTextColor(1, 0.92, 0.78)
@@ -68,10 +68,18 @@ local function skin(btn)
 		end
 		local count = btn.Count or btn.count or (btn:GetName() and _G[btn:GetName() .. "Count"])
 		if count then
-			count:SetFont(A.FONT_BODY, A.Tune("buffs.countFont"), "OUTLINE")
+			btn.oxCount = count
 			count:ClearAllPoints()
 			count:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 1, 1)
 		end
+	end
+
+	-- fonts every time, so a new size reaches buttons skinned earlier
+	local tf, cf = A.Tune("buffs.timeFont"), A.Tune("buffs.countFont")
+	if btn.oxFonts ~= tf * 100 + cf then
+		btn.oxFonts = tf * 100 + cf
+		if btn.oxDur then btn.oxDur:SetFont(A.FONT_BODY, A.FS(tf), "OUTLINE") end
+		if btn.oxCount then btn.oxCount:SetFont(A.FONT_BODY, A.FS(cf), "OUTLINE") end
 	end
 
 	local kind = kindOf(btn)
@@ -90,10 +98,17 @@ local function skinContainer(frame)
 	end
 end
 
-A.Tunable("Buffs", "buffs.timeFont", "Time left text size", 10, 7, 16, 1)
-A.Tunable("Buffs", "buffs.countFont", "Stack count text size", 11, 7, 18, 1)
+local buffsOn
+local function liveFonts()
+	if not buffsOn then return end
+	skinContainer(BuffFrame)
+	skinContainer(DebuffFrame)
+end
+A.Tunable("Buffs", "buffs.timeFont", "Time left text size", 10, 7, 16, 1, { live = liveFonts })
+A.Tunable("Buffs", "buffs.countFont", "Stack count text size", 11, 7, 18, 1, { live = liveFonts })
 
 A.Module("buffs", function()
+	buffsOn = true
 	for _, frame in ipairs({ BuffFrame, DebuffFrame }) do
 		if frame then
 			for _, m in ipairs({ "UpdateAuraButtons", "Update", "UpdateGridLayout" }) do

@@ -101,8 +101,8 @@ end
 local function classColor(unit)
 	local _, class = UnitClass(unit)
 	if not readable(class) then return end
-	local c = (C_ClassColor and C_ClassColor.GetClassColor(class)) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class])
-	return c and { c.r, c.g, c.b }
+	local r, g, b = A.ClassColor(class)
+	return r and { r, g, b }
 end
 
 -- Class colors on paper: darken each one just enough for 4.5:1 against the
@@ -158,10 +158,10 @@ local function newBar(parent, height, fontSize)
 	holder:SetFrameLevel(bar:GetFrameLevel() + 2)
 
 	bar.left = holder:CreateFontString(nil, "OVERLAY")
-	bar.left:SetFont(A.FONT_BODY, fontSize, "OUTLINE")
+	bar.left:SetFont(A.FONT_BODY, A.FS(fontSize), "OUTLINE")
 	bar.left:SetPoint("LEFT", 5, 0)
 	bar.right = holder:CreateFontString(nil, "OVERLAY")
-	bar.right:SetFont(A.FONT_BODY, fontSize, "OUTLINE")
+	bar.right:SetFont(A.FONT_BODY, A.FS(fontSize), "OUTLINE")
 	bar.right:SetPoint("RIGHT", -5, 0)
 	return bar
 end
@@ -294,20 +294,22 @@ local function create(key, unit, opts)
 		f.combat:Hide()
 	end
 
+	f.area = area
 	-- Name strip
 	local strip = CreateFrame("Frame", nil, area)
+	f.strip = strip
 	strip:SetPoint("TOPLEFT")
 	strip:SetPoint("TOPRIGHT")
 	strip:SetHeight(opts.nameH)
 	A.Parchment(strip)
 	f.name = strip:CreateFontString(nil, "OVERLAY")
-	f.name:SetFont(A.FONT_BODY, opts.nameFont or (opts.nameH >= 16 and 12 or 10), "")
+	f.name:SetFont(A.FONT_BODY, A.FS(opts.nameFont or (opts.nameH >= 16 and 12 or 10)), "")
 	f.name:SetPoint("LEFT", 5, 0)
 	f.name:SetWordWrap(false)
 	f.name:SetJustifyH("LEFT")
 	A.Ink(f.name)
 	f.level = strip:CreateFontString(nil, "OVERLAY")
-	f.level:SetFont(A.FONT_BODY, opts.nameFont or (opts.nameH >= 16 and 12 or 10), "")
+	f.level:SetFont(A.FONT_BODY, A.FS(opts.nameFont or (opts.nameH >= 16 and 12 or 10)), "")
 	f.level:SetPoint("RIGHT", -5, 0)
 	A.Ink(f.level)
 	f.name:SetPoint("RIGHT", f.level, "LEFT", -4, 0)
@@ -351,7 +353,7 @@ local CLASSIFICATION = { elite = "Elite", rareelite = "Rare Elite", rare = "Rare
 local function updateName(f)
 	local u = f.unit
 	local name = UnitName(u)
-	f.name:SetText(readable(name) and name or "")
+	if name == nil or not pcall(f.name.SetText, f.name, name) then f.name:SetText("") end
 	-- players: name in their class color
 	local cc = flag(UnitIsPlayer, u) and classColor(u)
 	if A.Flat() then
@@ -386,7 +388,7 @@ local function updateName(f)
 				f.level:SetTextColor(A.C.ink[1], A.C.ink[2], A.C.ink[3])
 			end
 		end
-	else
+	elseif lvl == nil or tag ~= "" or not pcall(f.level.SetText, f.level, lvl) then
 		f.level:SetText(tag)
 	end
 end
@@ -396,7 +398,11 @@ local function updateHealth(f)
 	local u = f.unit
 	local cur, max = UnitHealth(u), UnitHealthMax(u)
 	local c = healthColor(u, f.key)
-	if f.hp.react then
+	if f.hp.react and c == REACTION.tapped then
+		-- someone else tagged it: the whole bar goes grey, blood fill or not
+		f.hp:SetStatusBarColor(c[1], c[2], c[3])
+		f.hp.react:SetColorTexture(c[1], c[2], c[3], 1)
+	elseif f.hp.react then
 		f.hp:SetStatusBarColor(BLOOD[1], BLOOD[2], BLOOD[3])
 		f.hp.react:SetColorTexture(c[1], c[2], c[3], 1)
 	else
@@ -516,17 +522,29 @@ local UNIT_EVENTS = {
 	UNIT_POWER_UPDATE = updatePower, UNIT_POWER_FREQUENT = updatePower, UNIT_MAXPOWER = updatePower,
 	UNIT_DISPLAYPOWER = updatePower,
 	UNIT_NAME_UPDATE = updateName, UNIT_LEVEL = updateName, UNIT_CLASSIFICATION_CHANGED = updateName,
-	UNIT_PORTRAIT_MODEL_UPDATE = updatePortrait, UNIT_MODEL_CHANGED = updatePortrait,
+	-- UNIT_PORTRAIT_UPDATE is the one that fires once the client has the face
+	-- loaded; at login that is after PLAYER_ENTERING_WORLD
+	UNIT_PORTRAIT_UPDATE = updatePortrait, UNIT_PORTRAIT_MODEL_UPDATE = updatePortrait,
+	UNIT_MODEL_CHANGED = updatePortrait,
 }
 
 local function wire(f)
 	for e in pairs(UNIT_EVENTS) do pcall(f.RegisterUnitEvent, f, e, f.unit) end
 	f:RegisterEvent("RAID_TARGET_UPDATE")
+	-- after a reload the group and target are already there: no roster or target
+	-- event comes, and the frame, shown from the start, gets no OnShow either
+	f:RegisterEvent("PLAYER_ENTERING_WORLD")
+	if f.portrait then pcall(f.RegisterEvent, f, "PORTRAITS_UPDATED") end
 	f:SetScript("OnEvent", function(self, event, ...)
 		local fn = UNIT_EVENTS[event]
 		if fn then fn(self)
 		elseif event == "RAID_TARGET_UPDATE" then updateRaidIcon(self)
-		else updateAll(self) end
+		elseif event == "PORTRAITS_UPDATED" then updatePortrait(self)
+		else
+			updateAll(self)
+			-- once more when the client has everyone's data
+			if event == "PLAYER_ENTERING_WORLD" then C_Timer.After(1, function() updateAll(self) end) end
+		end
 	end)
 	f:HookScript("OnShow", updateAll)
 	f:SetScript("OnEnter", function(self)
@@ -544,6 +562,7 @@ end
 -- only while you have a living target: in this world the points sit on the
 -- target, and a killing blow would otherwise leave one lit on the corpse.
 local GEM, STEP = 16, 26          -- diamond side (it shows ~23px wide when turned), spacing
+local comboHolder                  -- the built gem row, for live resizing
 
 local function buildCombo(f)
 	local holder = CreateFrame("Frame", nil, f)
@@ -551,12 +570,15 @@ local function buildCombo(f)
 	holder:SetPoint("TOP", f, "BOTTOM", 0, -8)
 	holder.gems = {}
 
-	local function diamond(g, layer, sub, size, r, gg, b, a)
+	-- each diamond remembers how much smaller than GEM it is, so a new gem size
+	-- can be applied to the gems already made
+	local function diamond(g, layer, sub, inset, r, gg, b, a)
 		local t = g:CreateTexture(nil, layer, nil, sub)
 		t:SetPoint("CENTER")
-		t:SetSize(size, size)
+		t:SetSize(GEM - inset, GEM - inset)
 		t:SetColorTexture(r, gg, b, a or 1)
 		t:SetRotation(math.rad(45))
+		g.diamonds[#g.diamonds + 1] = { t, inset }
 		return t
 	end
 
@@ -565,12 +587,13 @@ local function buildCombo(f)
 		if g then return g end
 		g = CreateFrame("Frame", nil, holder)
 		g:SetSize(STEP, STEP)
-		diamond(g, "BACKGROUND", 0, GEM + 3, 0, 0, 0, 0.55)                  -- shadow
-		diamond(g, "BORDER", 0, GEM, 1.00, 0.84, 0.46)                        -- gold setting
-		diamond(g, "BORDER", 1, GEM - 3, 0.62, 0.42, 0.14)                    -- setting, lower bevel
-		diamond(g, "ARTWORK", 0, GEM - 5, 0.16, 0.09, 0.04)                   -- socket
-		g.fill = diamond(g, "ARTWORK", 1, GEM - 7, A.C.amber[1], A.C.amber[2], A.C.amber[3])
-		g.core = diamond(g, "ARTWORK", 2, GEM - 11, 1.00, 0.86, 0.50)         -- lit core
+		g.diamonds = {}
+		diamond(g, "BACKGROUND", 0, -3, 0, 0, 0, 0.55)                       -- shadow
+		diamond(g, "BORDER", 0, 0, 1.00, 0.84, 0.46)                          -- gold setting
+		diamond(g, "BORDER", 1, 3, 0.62, 0.42, 0.14)                          -- setting, lower bevel
+		diamond(g, "ARTWORK", 0, 5, 0.16, 0.09, 0.04)                         -- socket
+		g.fill = diamond(g, "ARTWORK", 1, 7, A.C.amber[1], A.C.amber[2], A.C.amber[3])
+		g.core = diamond(g, "ARTWORK", 2, 11, 1.00, 0.86, 0.50)               -- lit core
 		g.shine = g:CreateTexture(nil, "OVERLAY")
 		g.shine:SetSize(3, 3)
 		g.shine:SetPoint("CENTER", -2, 3)
@@ -635,6 +658,19 @@ local function buildCombo(f)
 	ev:RegisterEvent("PLAYER_TARGET_CHANGED")
 	ev:SetScript("OnEvent", update)
 	update()
+
+	-- fine-tuning: new gem size / spacing on the gems already made
+	function holder.relayout()
+		for _, g in ipairs(holder.gems) do
+			g:SetSize(STEP, STEP)
+			for _, d in ipairs(g.diamonds) do
+				local sz = math.max(1, GEM - d[2])
+				d[1]:SetSize(sz, sz)
+			end
+		end
+		update()
+	end
+	comboHolder = holder
 end
 
 -- Campfire: warm firelight on the portrait while you rest by a fire ("Campfire
@@ -725,7 +761,8 @@ local function buildCampfire(f)
 	local function update()
 		local unsure = false
 		for i = 1, 40 do
-			local d = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex and C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
+			local d, blocked = A.AuraByIndex("player", i, "HELPFUL")
+			if blocked then unsure = true break end
 			if not d then break end
 			local ok, hit = pcall(function()
 				for _, pat in ipairs(CAMPFIRE) do if d.name:find(pat) then return true end end
@@ -788,6 +825,7 @@ local function buildPvP(f)
 	pcall(ev.RegisterUnitEvent, ev, "UNIT_FACTION", "player")
 	ev:SetScript("OnEvent", update)
 	update()
+	A.UpdatePvPIcon = update
 end
 
 local function playerExtras(f)
@@ -809,6 +847,8 @@ end
 -- Target extras: cast bar, auras
 ---------------------------------------------------------------------------
 local MAX_AURAS, AURA_SZ = 12, 24
+local AURA_CAP = 16                -- the slider's top: buttons made up front
+local targetAuras                  -- the built aura row, for live resizing
 
 local function buildCastBar(f)
 	local cb = CreateFrame("StatusBar", nil, f)
@@ -834,7 +874,7 @@ local function buildCastBar(f)
 	cb.icon:SetPoint("RIGHT", cb, "LEFT", -2, 0)
 	cb.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	cb.text = cb:CreateFontString(nil, "OVERLAY")
-	cb.text:SetFont(A.FONT_BODY, 10, "OUTLINE")
+	cb.text:SetFont(A.FONT_BODY, A.FS(10), "OUTLINE")
 	cb.text:SetPoint("LEFT", 4, 0)
 	cb.text:SetPoint("RIGHT", -4, 0)
 	cb.text:SetJustifyH("LEFT")
@@ -925,19 +965,18 @@ local function buildCastBar(f)
 		pcall(ev.RegisterUnitEvent, ev, e, unit)
 	end
 	ev:RegisterEvent("PLAYER_TARGET_CHANGED")
+	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 	ev:SetScript("OnEvent", refresh)
 end
 
 local function buildAuras(f)
 	local row = CreateFrame("Frame", nil, f)
 	row:SetPoint("TOPLEFT", f, "BOTTOMLEFT", -2, -8)
-	row:SetSize(MAX_AURAS * (AURA_SZ + 3), AURA_SZ)
 	row.buttons = {}
+	f.auraButtons = row.buttons
 
-	for i = 1, MAX_AURAS do
+	for i = 1, AURA_CAP do
 		local b = CreateFrame("Frame", nil, row)
-		b:SetSize(AURA_SZ, AURA_SZ)
-		b:SetPoint("LEFT", (i - 1) * (AURA_SZ + 3), 0)
 		b.icon = b:CreateTexture(nil, "ARTWORK")
 		b.icon:SetPoint("TOPLEFT", 2, -2)
 		b.icon:SetPoint("BOTTOMRIGHT", -2, 2)
@@ -952,7 +991,7 @@ local function buildAuras(f)
 		if b.cd.SetHideCountdownNumbers then b.cd:SetHideCountdownNumbers(true) end
 		if b.cd.SetDrawEdge then b.cd:SetDrawEdge(false) end
 		b.count = b:CreateFontString(nil, "OVERLAY")
-		b.count:SetFont(A.FONT_BODY, 10, "OUTLINE")
+		b.count:SetFont(A.FONT_BODY, A.FS(10), "OUTLINE")
 		b.count:SetPoint("BOTTOMRIGHT", -1, 1)
 		b:EnableMouse(true)
 		b:SetScript("OnEnter", function(self)
@@ -966,17 +1005,44 @@ local function buildAuras(f)
 		b:Hide()
 		row.buttons[i] = b
 	end
+	local function layout()
+		row:SetSize(math.max(1, MAX_AURAS) * (AURA_SZ + 3), AURA_SZ)
+		for i, b in ipairs(row.buttons) do
+			b:SetSize(AURA_SZ, AURA_SZ)
+			b:ClearAllPoints()
+			b:SetPoint("LEFT", (i - 1) * (AURA_SZ + 3), 0)
+		end
+	end
+	layout()
 
-	local function update()
+	-- rows the client fills itself (works in combat, where reading auras is
+	-- refused): your debuffs on enemies, buffs on friends
+	local function mk(filter)
+		local c = A.AuraContainer(row, { filter = filter, w = AURA_SZ, h = AURA_SZ, max = MAX_AURAS,
+			anchor = "TOPLEFT", down = true, tooltip = true, numbers = false, countSize = 10 })
+		if c then c:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0) end
+		return c
+	end
+	local harmRow, helpRow = mk("HARMFUL|PLAYER"), mk("HELPFUL")
+
+	local function update(_, event)
+		-- the client keeps its own rows up to date; only a new target needs us
+		if harmRow and helpRow and event == "UNIT_AURA" then return end
 		local unit = f.unit
 		local hostile = flag(UnitCanAttack, "player", unit)
 		local filter = (hostile == false) and "HELPFUL" or "HARMFUL"   -- yours picked below (A.MyDebuff)
+		if harmRow and helpRow then
+			for i = 1, AURA_CAP do row.buttons[i]:Hide() end
+			local exists = UnitExists(unit)
+			harmRow.oxSetUnit(exists and filter == "HARMFUL" and unit or nil)
+			helpRow.oxSetUnit(exists and filter == "HELPFUL" and unit or nil)
+			if f.castBar then f.castBar.place(exists and MAX_AURAS > 0) end
+			return
+		end
 		local shown = 0
-		if UnitExists(unit) and C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
-			for i = 1, 40 do
+		if UnitExists(unit) and C_UnitAuras then
+			for _, data in ipairs((A.UnitAuras(unit, filter, 40))) do
 				if shown >= MAX_AURAS then break end
-				local ok, data = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filter)
-				if not ok or not data then break end
 				if filter == "HELPFUL" or A.MyDebuff(data) then
 				shown = shown + 1
 				local b = row.buttons[shown]
@@ -1002,14 +1068,24 @@ local function buildAuras(f)
 				end
 			end
 		end
-		for i = shown + 1, MAX_AURAS do row.buttons[i]:Hide() end
+		for i = shown + 1, AURA_CAP do row.buttons[i]:Hide() end
 		if f.castBar then f.castBar.place(shown > 0) end
 	end
 
 	local ev = CreateFrame("Frame", nil, f)
 	pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", f.unit)
 	ev:RegisterEvent("PLAYER_TARGET_CHANGED")
+	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 	ev:SetScript("OnEvent", update)
+
+	-- fine-tuning: new icon size / count, applied to what's on screen
+	targetAuras = function()
+		layout()
+		for _, c in ipairs({ harmRow, helpRow }) do
+			if c and c.oxResize then c.oxResize(AURA_SZ, AURA_SZ, MAX_AURAS) end
+		end
+		update()
+	end
 end
 
 ---------------------------------------------------------------------------
@@ -1071,16 +1147,24 @@ end
 local PARTY = { width = 180, portrait = "LEFT", nameH = 14, hpH = 20, powH = 6, hpFont = 11, powFont = 8, compact = true }
 local PARTY_GAP = 14            -- between frames, room for both frames' borders
 local DEBUFFS, DEBUFF_SZ = 4, 22
+local partyRows = {}               -- each member's debuff row, for live resizing
+
+local function layoutDebuffs(row)
+	row:SetSize(DEBUFFS * (DEBUFF_SZ + 3), DEBUFF_SZ)
+	for i, b in ipairs(row.buttons) do
+		b:SetSize(DEBUFF_SZ, DEBUFF_SZ)
+		b:ClearAllPoints()
+		b:SetPoint("LEFT", (i - 1) * (DEBUFF_SZ + 3), 0)
+	end
+end
 
 local function partyDebuffs(f)
 	local row = CreateFrame("Frame", nil, f)
 	row:SetPoint("LEFT", f, "RIGHT", 10, 0)
-	row:SetSize(DEBUFFS * (DEBUFF_SZ + 3), DEBUFF_SZ)
 	row.buttons = {}
+	partyRows[#partyRows + 1] = row
 	for i = 1, DEBUFFS do
 		local b = CreateFrame("Frame", nil, row)
-		b:SetSize(DEBUFF_SZ, DEBUFF_SZ)
-		b:SetPoint("LEFT", (i - 1) * (DEBUFF_SZ + 3), 0)
 		b.icon = b:CreateTexture(nil, "ARTWORK")
 		b.icon:SetPoint("TOPLEFT", 2, -2)
 		b.icon:SetPoint("BOTTOMRIGHT", -2, 2)
@@ -1094,7 +1178,7 @@ local function partyDebuffs(f)
 		if b.cd.SetHideCountdownNumbers then b.cd:SetHideCountdownNumbers(true) end
 		if b.cd.SetDrawEdge then b.cd:SetDrawEdge(false) end
 		b.count = b:CreateFontString(nil, "OVERLAY")
-		b.count:SetFont(A.FONT_BODY, 10, "OUTLINE")
+		b.count:SetFont(A.FONT_BODY, A.FS(10), "OUTLINE")
 		b.count:SetPoint("BOTTOMRIGHT", -1, 1)
 		b:EnableMouse(true)
 		b:SetScript("OnEnter", function(self)
@@ -1108,14 +1192,13 @@ local function partyDebuffs(f)
 		b:Hide()
 		row.buttons[i] = b
 	end
+	layoutDebuffs(row)
 
 	local function update()
 		local shown = 0
-		if UnitExists(f.unit) and C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
-			for i = 1, 40 do
+		if UnitExists(f.unit) and C_UnitAuras then
+			for _, d in ipairs((A.UnitAuras(f.unit, "HARMFUL", 40))) do
 				if shown >= DEBUFFS then break end
-				local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, f.unit, i, "HARMFUL")
-				if not ok or not d then break end
 				shown = shown + 1
 				local b = row.buttons[shown]
 				pcall(b.icon.SetTexture, b.icon, d.icon)
@@ -1139,8 +1222,125 @@ local function partyDebuffs(f)
 	local ev = CreateFrame("Frame", nil, f)
 	pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", f.unit)
 	ev:RegisterEvent("GROUP_ROSTER_UPDATE")
+	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 	ev:SetScript("OnEvent", update)
 	f:HookScript("OnShow", update)
+end
+
+-- Role (tank / healer / damage), when the group has them set: a small badge on
+-- the portrait's bottom-left.
+local ROLE_ATLAS = { TANK = "roleicon-tiny-tank", HEALER = "roleicon-tiny-healer", DAMAGER = "roleicon-tiny-dps" }
+local function partyRole(f)
+	local r = f:CreateTexture(nil, "OVERLAY")
+	r:SetSize(14, 14)
+	r:SetPoint("CENTER", f.portrait, "BOTTOMLEFT", 3, 3)
+	r:Hide()
+	function f.updateRole()
+		local role = UnitGroupRolesAssigned and flag(UnitGroupRolesAssigned, f.unit)
+		local atlas = role and ROLE_ATLAS[role]
+		if atlas and pcall(r.SetAtlas, r, atlas) then r:Show() else r:Hide() end
+	end
+end
+
+-- Your own buffs on them (heals over time, blessings, shields): up to three small
+-- icons in the health bar's top-right corner. The client fills the row itself
+-- where it can (that works in combat); else read out of combat.
+local PARTY_BUFFS, PARTY_BUFF_SZ = 3, 14
+local function partyBuffs(f)
+	local c = A.AuraContainer(f.hp, { filter = "HELPFUL|PLAYER", w = PARTY_BUFF_SZ, h = PARTY_BUFF_SZ,
+		max = PARTY_BUFFS, anchor = "TOPRIGHT", left = true, down = true, gap = 2, numbers = false, countSize = 8 })
+	if c then
+		c:SetPoint("TOPRIGHT", f.hp, "TOPRIGHT", -2, -2)
+		c:SetFrameLevel(f.hp:GetFrameLevel() + 6)
+		local function point() c.oxSetUnit(UnitExists(f.unit) and f.unit or nil) end
+		f:HookScript("OnShow", point)
+		local ev = CreateFrame("Frame", nil, f)
+		ev:RegisterEvent("GROUP_ROSTER_UPDATE")
+		ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+		ev:SetScript("OnEvent", point)
+		return
+	end
+	local icons = {}
+	for i = 1, PARTY_BUFFS do
+		local t = f.hp:CreateTexture(nil, "OVERLAY", nil, 6)
+		t:SetSize(PARTY_BUFF_SZ, PARTY_BUFF_SZ)
+		t:SetPoint("TOPRIGHT", f.hp, "TOPRIGHT", -2 - (i - 1) * (PARTY_BUFF_SZ + 2), -2)
+		t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		t:Hide()
+		icons[i] = t
+	end
+	local function update()
+		if InCombatLockdown() then return end   -- refused in combat: keep what shows
+		local n = 0
+		if UnitExists(f.unit) then
+			for _, d in ipairs((A.UnitAuras(f.unit, "HELPFUL|PLAYER", 40))) do
+				if n >= PARTY_BUFFS then break end
+				n = n + 1
+				if not pcall(icons[n].SetTexture, icons[n], d.icon) then n = n - 1 end
+			end
+		end
+		for i = 1, PARTY_BUFFS do icons[i]:SetShown(i <= n) end
+	end
+	local ev = CreateFrame("Frame", nil, f)
+	pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", f.unit)
+	ev:RegisterEvent("GROUP_ROSTER_UPDATE")
+	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+	ev:SetScript("OnEvent", update)
+	f:HookScript("OnShow", update)
+end
+
+-- Ready check: a tick, cross or question mark over each portrait while it runs,
+-- fading a few seconds after it ends.
+local READY = {
+	ready    = READY_CHECK_READY_TEXTURE or "Interface\\RaidFrame\\ReadyCheck-Ready",
+	notready = READY_CHECK_NOT_READY_TEXTURE or "Interface\\RaidFrame\\ReadyCheck-NotReady",
+	waiting  = READY_CHECK_WAITING_TEXTURE or "Interface\\RaidFrame\\ReadyCheck-Waiting",
+}
+local function partyReadyCheck(header)
+	for _, f in ipairs(header.members) do
+		local t = f:CreateTexture(nil, "OVERLAY", nil, 7)
+		t:SetSize(26, 26)
+		t:SetPoint("CENTER", f.portrait, "CENTER")
+		t:Hide()
+		f.ready = t
+	end
+	local fading
+	local function paint(final)
+		for _, f in ipairs(header.members) do
+			local ok, st = pcall(GetReadyCheckStatus, f.unit)
+			st = ok and readable(st) and st or nil
+			-- when it ends, no answer counts as not ready
+			if final and st == "waiting" then st = "notready" end
+			if st and READY[st] then
+				f.ready:SetTexture(READY[st])
+				f.ready:SetAlpha(1)
+				f.ready:Show()
+			elseif not final then
+				f.ready:Hide()
+			end
+		end
+	end
+	local ev = CreateFrame("Frame", nil, header)
+	ev:RegisterEvent("READY_CHECK")
+	ev:RegisterEvent("READY_CHECK_CONFIRM")
+	ev:RegisterEvent("READY_CHECK_FINISHED")
+	ev:SetScript("OnEvent", function(_, e)
+		if not GetReadyCheckStatus then return end
+		if e == "READY_CHECK" and fading then fading:Cancel(); fading = nil end
+		if e ~= "READY_CHECK_FINISHED" then paint(false) return end
+		paint(true)
+		fading = C_Timer.NewTimer(6, function()
+			fading = nil
+			for _, f in ipairs(header.members) do f.ready:Hide() end
+		end)
+	end)
+end
+
+-- Shown while its unit exists. Hidden first, so a unit that is already there
+-- (a reload in a group) brings an OnShow, which fills the frame.
+local function watch(f)
+	f:Hide()
+	RegisterUnitWatch(f)
 end
 
 local function buildParty()
@@ -1166,13 +1366,18 @@ local function buildParty()
 		f.lead:SetPoint("CENTER", f.portrait, "TOPLEFT", 2, -2)
 		f.lead:SetTexture("Interface\\GroupFrame\\UI-Group-LeaderIcon")
 		f.lead:Hide()
+		partyRole(f)
+		f:RegisterEvent("PLAYER_ROLES_ASSIGNED")
 		function f:UpdateExtra()
 			self.lead:SetShown(flag(UnitIsGroupLeader, self.unit) == true)
+			self.updateRole()
 		end
 		partyDebuffs(f)
-		RegisterUnitWatch(f)
+		partyBuffs(f)
+		watch(f)
 		header.members[i] = f
 	end
+	partyReadyCheck(header)
 	-- the whole group hides in raids
 	local vis = "[group:raid] hide; show"
 	RegisterStateDriver(header, "visibility", vis)
@@ -1210,28 +1415,219 @@ local function buildParty()
 end
 
 ---------------------------------------------------------------------------
+-- the fine-tuning values (A.Tune) for the big and small frames
+local function big(portrait, w)
+	local T = A.Tune
+	return { width = T(w), portrait = portrait, nameH = T("uf.nameH"), hpH = T("uf.hpH"), powH = T("uf.powH"),
+	         hpFont = T("uf.hpFont"), powFont = T("uf.powFont"), nameFont = T("uf.nameFont") }
+end
+local function small()
+	local T = A.Tune
+	return { width = T("uf.smallW"), nameH = 14, hpH = T("uf.smallHpH"), powH = 5,
+	         hpFont = T("uf.smallFont"), powFont = 8, compact = true }
+end
+
+-- New sizes for a frame already built (outside combat: these are secure frames).
+local function resizeFrame(f, opts)
+	if not f or not f.area then return end
+	for k, v in pairs(opts) do f.opts[k] = v end
+	opts = f.opts
+	local h = opts.nameH + opts.hpH + opts.powH + 2
+	f:SetSize(opts.width, h)
+	if f.portrait then
+		f.portrait:SetSize(h, h)
+		f.area:ClearAllPoints()
+		f.area:SetPoint("TOP"); f.area:SetPoint("BOTTOM")
+		if opts.portrait == "LEFT" then
+			f.area:SetPoint("LEFT", h + 2, 0); f.area:SetPoint("RIGHT")
+		else
+			f.area:SetPoint("LEFT"); f.area:SetPoint("RIGHT", -(h + 2), 0)
+		end
+	end
+	f.strip:SetHeight(opts.nameH)
+	f.hp:SetHeight(opts.hpH)
+	f.pow:SetHeight(opts.powH)
+	local nf = A.FS(opts.nameFont or (opts.nameH >= 16 and 12 or 10))
+	f.name:SetFont(A.FONT_BODY, nf, "")
+	f.level:SetFont(A.FONT_BODY, nf, "")
+	for _, b in ipairs({ { f.hp, opts.hpFont }, { f.pow, opts.powFont } }) do
+		b[1].left:SetFont(A.FONT_BODY, A.FS(b[2]), "OUTLINE")
+		b[1].right:SetFont(A.FONT_BODY, A.FS(b[2]), "OUTLINE")
+	end
+	updateAll(f)
+end
+
+local pendingResize
+function A.ResizeUnitFrames()
+	if InCombatLockdown() then
+		if not pendingResize then
+			pendingResize = CreateFrame("Frame")
+			pendingResize:SetScript("OnEvent", function(self)
+				self:UnregisterAllEvents()
+				A.ResizeUnitFrames()
+			end)
+		end
+		pendingResize:RegisterEvent("PLAYER_REGEN_ENABLED")
+		return
+	end
+	resizeFrame(frames.player, big("LEFT", "uf.playerW"))
+	resizeFrame(frames.target, big("RIGHT", "uf.targetW"))
+	resizeFrame(frames.tot, small())
+	resizeFrame(frames.pet, small())
+	local header = frames.party
+	if header and header.members then
+		PARTY.width, PARTY_GAP = A.Tune("uf.partyW"), A.Tune("uf.partyGap")
+		local fh = PARTY.nameH + PARTY.hpH + PARTY.powH + 2
+		header:SetSize(PARTY.width, 4 * fh + 3 * PARTY_GAP)
+		for i, f in ipairs(header.members) do
+			resizeFrame(f, { width = PARTY.width })
+			f:ClearAllPoints()
+			f:SetPoint("TOPLEFT", header, "TOPLEFT", 0, -(i - 1) * (fh + PARTY_GAP))
+		end
+	end
+	if A.RepaintUnitPreview then A.RepaintUnitPreview() end
+end
+
+---------------------------------------------------------------------------
+-- Preview: the target, target of target, pet and party frames where they sit,
+-- filled with made-up units. Frames that show somebody real are left alone.
+-- These are secure frames: outside combat only, and put back when one starts.
+---------------------------------------------------------------------------
+local SAMPLES = {
+	target = { name = "Hogger", level = "Elite 11", icon = "Ability_Mount_WhiteDireWolf", hp = 0.62, max = 1240, react = "hostile",
+	           pow = 0.4, powMax = 300, power = "MANA", cast = true,
+	           auras = { "Ability_Rogue_Rupture", "Ability_Gouge", "Ability_Warrior_Sunder", "Spell_Fire_Immolation" } },
+	tot    = { name = "Borin", level = "12", hp = 0.85, max = 900, react = "friendly", pow = 0.3, powMax = 100, power = "RAGE" },
+	pet    = { name = "Wolf", level = "12", hp = 1, max = 640, react = "friendly", pow = 0.8, powMax = 100, power = "FOCUS" },
+	{ name = "Borin Stonehelm", class = "WARRIOR", level = "17", hp = 0.45, max = 1650, react = "friendly", pow = 0.6, powMax = 100, power = "RAGE", lead = true },
+	{ name = "Elunara Moonwhisper", class = "PRIEST", level = "18", hp = 0.92, max = 1100, react = "friendly", pow = 0.7, powMax = 1500, power = "MANA" },
+	{ name = "Zulmara Vex", class = "MAGE", level = "16", hp = 1, max = 940, react = "friendly", pow = 0.35, powMax = 1400, power = "MANA" },
+	{ name = "Wren Holloway", class = "ROGUE", level = "17", hp = 0.7, max = 1200, react = "friendly", pow = 0.9, powMax = 100, power = "ENERGY" },
+}
+local previewing   -- { timer, ... } while the samples show
+
+local function paintSample(f, d)
+	f:SetAlpha(1)
+	f.name:SetText(d.name)
+	local r, g, b
+	if d.class then r, g, b = A.ClassColor(d.class) end
+	local ink = A.Flat() and { 1, 1, 1 } or r and inkOnPaper({ r, g, b }) or A.C.ink
+	f.name:SetTextColor(ink[1], ink[2], ink[3])
+	f.level:SetText(d.level)
+	f.level:SetTextColor(A.C.ink[1], A.C.ink[2], A.C.ink[3])
+	if f.portrait then
+		f.portrait:SetTexture("Interface\\Icons\\" .. (d.icon or "ClassIcon_" .. d.class:sub(1, 1) .. d.class:sub(2):lower()))
+	end
+	if f.powHidden then
+		f.powHidden = false
+		f.hp:SetHeight(f.opts.hpH)
+		f.pow:Show()
+	end
+	local c = REACTION[d.react]
+	if f.hp.react then
+		f.hp:SetStatusBarColor(BLOOD[1], BLOOD[2], BLOOD[3])
+		f.hp.react:SetColorTexture(c[1], c[2], c[3], 1)
+	else
+		f.hp:SetStatusBarColor(c[1], c[2], c[3])
+	end
+	f.hp.healAll:Hide(); f.hp.healMine:Hide()
+	local hp, pow = math.floor(d.max * d.hp), math.floor(d.powMax * d.pow)
+	setValues(f.hp, hp, d.max)
+	valueText(f.hp.left, hp, d.max, f.opts.compact)
+	percentText(f.hp.right, nil, hp, d.max, false)
+	c = POWER[d.power]
+	f.pow:SetStatusBarColor(c[1], c[2], c[3])
+	setValues(f.pow, pow, d.powMax)
+	if f.opts.compact then
+		f.pow.left:SetText(""); f.pow.right:SetText("")
+	else
+		valueText(f.pow.left, pow, d.powMax, false)
+		percentText(f.pow.right, nil, pow, d.powMax, true)
+	end
+	if f.lead then f.lead:SetShown(d.lead == true) end
+	if d.auras and f.auraButtons then
+		for i, btn in ipairs(f.auraButtons) do
+			local icon = i <= MAX_AURAS and d.auras[i]
+			if icon then
+				btn.icon:SetTexture("Interface\\Icons\\" .. icon)
+				btn.auraID = nil
+				btn.count:SetText("")
+				btn.cd:SetCooldown(GetTime() - i, 20 + i)
+			end
+			btn:SetShown(icon and true or false)
+		end
+	end
+	if d.cast and f.castBar then
+		local cb = f.castBar
+		cb.place(MAX_AURAS > 0)
+		cb.text:SetText("Rushing Charge")
+		cb.icon:SetTexture("Interface\\Icons\\Ability_Warrior_Charge")
+		cb:SetStatusBarColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
+		cb.s, cb.e, cb.channel, cb.timer = GetTime() * 1000, (GetTime() + 15) * 1000, false, false
+		cb:Show()
+	end
+end
+
+local function paintSamples()
+	for _, key in ipairs({ "target", "tot", "pet" }) do
+		local f = frames[key]
+		if f and not UnitExists(f.unit) then paintSample(f, SAMPLES[key]) end
+	end
+	for i, f in ipairs(frames.party and frames.party.members or {}) do
+		if not UnitExists(f.unit) then paintSample(f, SAMPLES[i]) end
+	end
+end
+
+function A.EndUnitPreview()
+	if not previewing then return end
+	previewing:Cancel()
+	previewing = nil
+	for _, key in ipairs({ "target", "tot", "pet" }) do
+		local f = frames[key]
+		if f then
+			if f.castBar and not UnitExists(f.unit) then f.castBar:Hide() end
+			RegisterUnitWatch(f)
+			updateAll(f)
+		end
+	end
+	if targetAuras then targetAuras() end
+	if frames.party then
+		for _, f in ipairs(frames.party.members) do updateAll(f) end
+		frames.party.onLock()
+	end
+end
+
+function A.PreviewUnitFrames()
+	if previewing then A.EndUnitPreview() return end
+	if InCombatLockdown() then A.Print("not in combat") return end
+	if A.moving then A.Print("lock the frames first") return end
+	if not frames.target then return end
+	for _, key in ipairs({ "target", "tot", "pet" }) do
+		UnregisterUnitWatch(frames[key])
+		frames[key]:Show()
+	end
+	if frames.party then frames.party.onUnlock() end
+	paintSamples()
+	previewing = C_Timer.NewTimer(15, A.EndUnitPreview)
+end
+
+-- a size changed while the samples show
+function A.RepaintUnitPreview() if previewing then paintSamples() end end
+
+local previewGuard = CreateFrame("Frame")
+previewGuard:RegisterEvent("PLAYER_REGEN_DISABLED")   -- comes just before the frames lock
+previewGuard:SetScript("OnEvent", A.EndUnitPreview)
+
 local function build()
 	retireBlizzard()
-
-	-- the fine-tuning values (A.Tune) for the big and small frames
-	local T = A.Tune
-	local function big(portrait, w)
-		return { width = T(w), portrait = portrait, nameH = T("uf.nameH"), hpH = T("uf.hpH"), powH = T("uf.powH"),
-		         hpFont = T("uf.hpFont"), powFont = T("uf.powFont"), nameFont = T("uf.nameFont") }
-	end
-	local function small()
-		return { width = T("uf.smallW"), nameH = 14, hpH = T("uf.smallHpH"), powH = 5,
-		         hpFont = T("uf.smallFont"), powFont = 8, compact = true }
-	end
 	local player = create("player", "player", big("LEFT", "uf.playerW"))
 	wire(player)
-	player:RegisterEvent("PLAYER_ENTERING_WORLD")
 	playerExtras(player)
 
 	local target = create("target", "target", big("RIGHT", "uf.targetW"))
 	wire(target)
 	target:RegisterEvent("PLAYER_TARGET_CHANGED")
-	RegisterUnitWatch(target)
+	watch(target)
 	buildCastBar(target)
 	buildAuras(target)
 
@@ -1239,7 +1635,7 @@ local function build()
 	wire(tot)
 	tot:RegisterEvent("PLAYER_TARGET_CHANGED")
 	pcall(tot.RegisterUnitEvent, tot, "UNIT_TARGET", "target")
-	RegisterUnitWatch(tot)
+	watch(tot)
 	-- targettarget has no events of its own; poll lightly while shown
 	local acc = 0
 	tot:HookScript("OnUpdate", function(self, el)
@@ -1250,7 +1646,7 @@ local function build()
 	local pet = create("pet", "pet", small())
 	wire(pet)
 	pcall(pet.RegisterUnitEvent, pet, "UNIT_PET", "player")
-	RegisterUnitWatch(pet)
+	watch(pet)
 
 	if A.db.partyFrames ~= false then
 		retireBlizzardParty()
@@ -1265,27 +1661,40 @@ local function build()
 	for _, f in pairs(frames) do place(f) end
 	registerMovers()
 	updateAll(player)
+	if targetAuras then targetAuras() end
 end
 
 local P = "Unit frames"
-A.Tunable(P, "uf.playerW",  "Player frame width", 270, 180, 400, 2, { fmt = A.PX })
-A.Tunable(P, "uf.targetW",  "Target frame width", 270, 180, 400, 2, { fmt = A.PX })
-A.Tunable(P, "uf.nameH",    "Name strip height", 18, 12, 28, 1, { fmt = A.PX })
-A.Tunable(P, "uf.nameFont", "Name text size", 12, 8, 18, 1)
-A.Tunable(P, "uf.hpH",      "Health bar height", 26, 12, 48, 1, { fmt = A.PX })
-A.Tunable(P, "uf.hpFont",   "Health text size", 13, 8, 22, 1)
-A.Tunable(P, "uf.powH",     "Power bar height", 16, 4, 32, 1, { fmt = A.PX })
-A.Tunable(P, "uf.powFont",  "Power text size", 11, 7, 18, 1)
-A.Tunable(P, "uf.smallW",   "Pet and target-of-target width", 130, 80, 240, 2, { fmt = A.PX })
-A.Tunable(P, "uf.smallHpH", "Pet and target-of-target health height", 16, 8, 32, 1, { fmt = A.PX })
-A.Tunable(P, "uf.smallFont","Pet and target-of-target text size", 10, 7, 16, 1)
-A.Tunable(P, "uf.auraSz",   "Target aura size", 24, 14, 40, 1, { fmt = A.PX })
-A.Tunable(P, "uf.auraMax",  "Target auras shown", 12, 0, 16, 1)
-A.Tunable(P, "uf.gem",      "Combo point gem size", 16, 10, 28, 1, { fmt = A.PX })
-A.Tunable(P, "uf.gemStep",  "Combo point spacing", 26, 16, 44, 1, { fmt = A.PX })
-A.Tunable(P, "uf.partyW",   "Party frame width", 180, 120, 300, 2, { fmt = A.PX })
-A.Tunable(P, "uf.partyGap", "Party frame spacing", 14, 4, 40, 1, { fmt = A.PX })
-A.Tunable(P, "uf.debuffSz", "Party debuff size", 22, 12, 36, 1, { fmt = A.PX })
+A.Tunable(P, "uf.playerW",  "Player frame width", 270, 180, 400, 2, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.targetW",  "Target frame width", 270, 180, 400, 2, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.nameH",    "Name strip height", 18, 12, 28, 1, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.nameFont", "Name text size", 12, 8, 18, 1, { live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.hpH",      "Health bar height", 26, 12, 48, 1, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.hpFont",   "Health text size", 13, 8, 22, 1, { live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.powH",     "Power bar height", 16, 4, 32, 1, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.powFont",  "Power text size", 11, 7, 18, 1, { live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.smallW",   "Pet and target-of-target width", 130, 80, 240, 2, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.smallHpH", "Pet and target-of-target health height", 16, 8, 32, 1, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.smallFont","Pet and target-of-target text size", 10, 7, 16, 1, { live = function() A.ResizeUnitFrames() end })
+local function liveAuras()
+	AURA_SZ, MAX_AURAS = A.Tune("uf.auraSz"), A.Tune("uf.auraMax")
+	if targetAuras then targetAuras() end
+	A.RepaintUnitPreview()
+end
+local function liveGems()
+	GEM, STEP = A.Tune("uf.gem"), A.Tune("uf.gemStep")
+	if comboHolder then comboHolder.relayout() end
+end
+A.Tunable(P, "uf.auraSz",   "Target aura size", 24, 14, 40, 1, { fmt = A.PX, live = liveAuras })
+A.Tunable(P, "uf.auraMax",  "Target auras shown", 12, 0, AURA_CAP, 1, { live = liveAuras })
+A.Tunable(P, "uf.gem",      "Combo point gem size", 16, 10, 28, 1, { fmt = A.PX, live = liveGems })
+A.Tunable(P, "uf.gemStep",  "Combo point spacing", 26, 16, 44, 1, { fmt = A.PX, live = liveGems })
+A.Tunable(P, "uf.partyW",   "Party frame width", 180, 120, 300, 2, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.partyGap", "Party frame spacing", 14, 4, 40, 1, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.debuffSz", "Party debuff size", 22, 12, 36, 1, { fmt = A.PX, live = function(v)
+	DEBUFF_SZ = v
+	for _, row in ipairs(partyRows) do layoutDebuffs(row) end
+end })
 
 A.Module("unitframes", function()
 	local T = A.Tune

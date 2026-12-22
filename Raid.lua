@@ -10,14 +10,16 @@ local _, A = ...
 local function fade(r) if r and r.SetAlpha then r:SetAlpha(0) end end
 
 local function isRaidFrame(frame)
-	local name = frame and frame.GetName and frame:GetName()
+	-- nameplates come through here too, and some of those are off limits
+	if not frame or (frame.IsForbidden and frame:IsForbidden()) then return false end
+	local name = frame.GetName and frame:GetName()
 	return name and name:find("^CompactRaid") ~= nil
 end
 
 local function font(fs, size, flags)
 	if not fs or not fs.GetFont then return end
 	local _, s = fs:GetFont()
-	fs:SetFont(A.FONT_BODY, size or s or 10, flags or "OUTLINE")
+	fs:SetFont(A.FONT_BODY, A.FS(size or s or 10), flags or "OUTLINE")
 end
 
 local function skin(frame)
@@ -67,6 +69,10 @@ local function healthColor(frame)
 	if okG and plainGreen then
 		local c = A.db.bloodHealth ~= false and A.C.blood or A.C.health
 		frame.healthBar:SetStatusBarColor(c[1], c[2], c[3])
+	elseif okG and A.Style() == "bw" then
+		-- Black'n'White: class (and any other) colors become their brightness in grey
+		local okL, l = pcall(function() return 0.3 * r + 0.59 * g + 0.11 * b end)
+		if okL then frame.healthBar:SetStatusBarColor(l, l, l) end
 	end
 end
 

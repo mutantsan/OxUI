@@ -32,8 +32,8 @@ local function healthColor(unit)
 	if S().classColors and flag(UnitIsPlayer, unit) then
 		local _, class = UnitClass(unit)
 		if readable(class) then
-			local c = (C_ClassColor and C_ClassColor.GetClassColor(class)) or (RAID_CLASS_COLORS and RAID_CLASS_COLORS[class])
-			if c then return c.r, c.g, c.b end
+			local r, g, b = A.ClassColor(class)
+			if r then return r, g, b end
 		end
 	end
 	if flag(UnitIsTapDenied, unit) then return A.C.tapped[1], A.C.tapped[2], A.C.tapped[3] end
@@ -62,6 +62,15 @@ local function build(plate)
 	bg:SetAllPoints()
 	bg:SetColorTexture(A.C.trough[1], A.C.trough[2], A.C.trough[3], 0.9)
 	f.hp = hp
+	-- same as the unit frames: crimson liquid fill, the reaction (or class) color
+	-- in a thin strip along the top
+	if A.db.bloodHealth ~= false then
+		hp:SetStatusBarTexture(A.BLOOD)
+		hp.react = hp:CreateTexture(nil, "ARTWORK", nil, 7)
+		hp.react:SetPoint("TOPLEFT")
+		hp.react:SetPoint("TOPRIGHT")
+		hp.react:SetHeight(2)
+	end
 
 	f.edge = A.Frame(hp, 8, true)
 	f.edge:SetPoint("TOPLEFT", -1, 1)
@@ -69,20 +78,20 @@ local function build(plate)
 	f.edge:SetFrameLevel(hp:GetFrameLevel() + 2)
 
 	f.pct = hp:CreateFontString(nil, "OVERLAY")
-	f.pct:SetFont(A.FONT_BODY, 8, "OUTLINE")
+	f.pct:SetFont(A.FONT_BODY, A.FS(8), "OUTLINE")
 	f.pct:SetPoint("RIGHT", hp, "RIGHT", -2, 0)
 	f.pct:SetTextColor(1, 1, 1)
 	f.pct:SetParent(f.edge)   -- above the frame line
 
 	f.name = f:CreateFontString(nil, "OVERLAY")
-	f.name:SetFont(A.FONT_BODY, 10, "OUTLINE")
+	f.name:SetFont(A.FONT_BODY, A.FS(10), "OUTLINE")
 	f.name:SetPoint("BOTTOMLEFT", hp, "TOPLEFT", 0, 3)
 	f.name:SetPoint("BOTTOMRIGHT", hp, "TOPRIGHT", -24, 3)
 	f.name:SetJustifyH("LEFT")
 	f.name:SetWordWrap(false)
 
 	f.level = f:CreateFontString(nil, "OVERLAY")
-	f.level:SetFont(A.FONT_BODY, 10, "OUTLINE")
+	f.level:SetFont(A.FONT_BODY, A.FS(10), "OUTLINE")
 	f.level:SetPoint("BOTTOMRIGHT", hp, "TOPRIGHT", 0, 3)
 	f.level:SetJustifyH("RIGHT")
 
@@ -116,7 +125,7 @@ local function build(plate)
 	cb.icon:SetPoint("RIGHT", cb, "LEFT", -2, 0)
 	cb.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	cb.text = cb:CreateFontString(nil, "OVERLAY")
-	cb.text:SetFont(A.FONT_BODY, 8, "OUTLINE")
+	cb.text:SetFont(A.FONT_BODY, A.FS(8), "OUTLINE")
 	cb.text:SetPoint("LEFT", 2, 0)
 	cb.text:SetPoint("RIGHT", -2, 0)
 	cb.text:SetJustifyH("LEFT")
@@ -124,6 +133,7 @@ local function build(plate)
 	cb.text:SetParent(cedge)
 	cb:Hide()
 	f.cast = cb
+	f.sizedCast = CAST_H
 
 	-- your debuffs above the name
 	f.auras = {}
@@ -143,10 +153,20 @@ local function build(plate)
 		a.cd:SetReverse(true)
 		if a.cd.SetHideCountdownNumbers then a.cd:SetHideCountdownNumbers(false) end
 		a.count = e:CreateFontString(nil, "OVERLAY")
-		a.count:SetFont(A.FONT_BODY, 8, "OUTLINE")
+		a.count:SetFont(A.FONT_BODY, A.FS(8), "OUTLINE")
 		a.count:SetPoint("BOTTOMRIGHT", 1, -1)
 		a:Hide()
 		f.auras[i] = a
+	end
+
+	-- the same row, filled by the client itself: works in combat, where reading
+	-- auras is refused (the icons above stay as the fallback)
+	local row = A.AuraContainer(f, { filter = "HARMFUL|PLAYER", w = AURA, h = math.floor(AURA * 0.8),
+		max = math.max(1, math.min(S().auras or 5, MAX_AURAS)) })
+	if row then
+		row:SetPoint("BOTTOMLEFT", hp, "TOPLEFT", 0, 17)
+		f.auraRow = row
+		f.sizedAura = AURA * 100 + math.max(1, math.min(S().auras or 5, MAX_AURAS))
 	end
 
 	f:Hide()
@@ -160,7 +180,19 @@ local function updateHealth(f)
 	local u = f.unit
 	pcall(f.hp.SetMinMaxValues, f.hp, 0, UnitHealthMax(u))
 	pcall(f.hp.SetValue, f.hp, UnitHealth(u))
-	f.hp:SetStatusBarColor(healthColor(u))
+	local tapped = flag(UnitIsTapDenied, u)
+	if tapped then
+		-- someone else tagged it: the whole bar goes grey, blood fill or not
+		local c = A.C.tapped
+		f.hp:SetStatusBarColor(c[1], c[2], c[3])
+		if f.hp.react then f.hp.react:SetColorTexture(c[1], c[2], c[3], 1) end
+	elseif f.hp.react then
+		f.hp:SetStatusBarColor(A.C.blood[1], A.C.blood[2], A.C.blood[3])
+		local r, g, b = healthColor(u)
+		f.hp.react:SetColorTexture(r, g, b, 1)
+	else
+		f.hp:SetStatusBarColor(healthColor(u))
+	end
 	local cur, max = UnitHealth(u), UnitHealthMax(u)
 	local mode = S().healthText
 	if mode == "none" then f.pct:SetText("") return end
@@ -189,9 +221,20 @@ local function updateHealth(f)
 	end
 end
 
+-- A unit's name for the plate. Forever players have two names; UnitName's
+-- second value carries the last one (np.fullNames shows it).
+local function plateName(u)
+	local first, last = UnitName(u)
+	if S().fullNames ~= false and readable(last) and last ~= "" and flag(UnitIsPlayer, u) then
+		local ok, full = pcall(function() return first .. " " .. last end)
+		if ok then return full end
+	end
+	return first
+end
+
 local function updateName(f)
 	local u = f.unit
-	pcall(f.name.SetText, f.name, UnitName(u))
+	pcall(f.name.SetText, f.name, plateName(u))
 	f.name:SetTextColor(0.92, 0.9, 0.85)
 	local lvl = flag(UnitLevel, u)
 	local cls = flag(UnitClassification, u)
@@ -280,10 +323,12 @@ end
 
 local function updateAuras(f)
 	local u, n = f.unit, 0
-	if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
-		for i = 1, 40 do
-			local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, u, i, "HARMFUL")
-			if not ok or not d then break end
+	if f.auraRow then
+		for i = 1, MAX_AURAS do f.auras[i]:Hide() end
+		return
+	end
+	if C_UnitAuras then
+		for _, d in ipairs((A.UnitAuras(u, "HARMFUL", 40))) do
 			if A.MyDebuff(d) then
 			n = n + 1
 			if n > math.min(S().auras, MAX_AURAS) then n = n - 1 break end
@@ -376,21 +421,78 @@ end
 local function layout(f)
 	local s = S()
 	f:SetSize(s.width, s.height)
-	f.name:SetFont(A.FONT_BODY, s.nameSize, "OUTLINE")
-	f.level:SetFont(A.FONT_BODY, s.nameSize, "OUTLINE")
-	f.pct:SetFont(A.FONT_BODY, math.max(7, s.height - 2), "OUTLINE")
+	f.name:SetFont(A.FONT_BODY, A.FS(f.nameOnly and (s.friendNameSize or 12) or s.nameSize), "OUTLINE")
+	f.level:SetFont(A.FONT_BODY, A.FS(s.nameSize), "OUTLINE")
+	f.pct:SetFont(A.FONT_BODY, A.FS(math.max(7, s.height - 2)), "OUTLINE")
 	local up = s.nameSize + 7
 	for i, a in ipairs(f.auras) do
+		a:SetSize(AURA, AURA * 0.8)
 		a:ClearAllPoints()
 		a:SetPoint("BOTTOMLEFT", f.hp, "TOPLEFT", (i - 1) * (AURA + 3), up)
 	end
+	-- fine-tuning sizes (cheap to set again; plates built earlier catch up here)
+	local shown = math.max(1, math.min(s.auras or 5, MAX_AURAS))
+	if f.sizedAura ~= AURA * 100 + shown then
+		f.sizedAura = AURA * 100 + shown
+		if f.auraRow and f.auraRow.oxResize then f.auraRow.oxResize(AURA, math.floor(AURA * 0.8), shown) end
+	end
+	if f.sizedCast ~= CAST_H then
+		f.sizedCast = CAST_H
+		local cb = f.cast
+		cb:SetHeight(CAST_H)
+		cb:ClearAllPoints()
+		cb:SetPoint("TOPLEFT", f.hp, "BOTTOMLEFT", CAST_H + 3, -4)
+		cb:SetPoint("TOPRIGHT", f.hp, "BOTTOMRIGHT", 0, -4)
+		cb.icon:SetSize(CAST_H + 2, CAST_H + 2)
+	end
+end
+
+-- Friendly units in "name" mode: just the name, class-colored for players and
+-- green for NPCs; no bar, level, cast bar or debuffs.
+local FRIEND_NAME = { 0.55, 0.9, 0.5 }
+local function nameMode(f, on)
+	if f.oxNameOnly == on then return end
+	f.oxNameOnly = on
+	f.name:ClearAllPoints()
+	if on then
+		f.hp:Hide(); f.level:Hide(); f.skull:Hide(); f.cast:Hide()
+		for _, a in ipairs(f.auras) do a:Hide() end
+		f.name:SetPoint("CENTER", f, "CENTER", 0, 0)
+		f.name:SetWidth(S().width + 60)
+		f.name:SetJustifyH("CENTER")
+	else
+		f.hp:Show(); f.level:Show()
+		f.name:SetPoint("BOTTOMLEFT", f.hp, "TOPLEFT", 0, 3)
+		f.name:SetPoint("BOTTOMRIGHT", f.hp, "TOPRIGHT", -24, 3)
+		f.name:SetJustifyH("LEFT")
+	end
+end
+
+local function updateFriendName(f)
+	local u = f.unit
+	pcall(f.name.SetText, f.name, plateName(u))
+	local c = FRIEND_NAME
+	if flag(UnitIsPlayer, u) then
+		local _, class = UnitClass(u)
+		if readable(class) then
+			local r, g, b = A.ClassColor(class)
+			if r then c = { r, g, b } end
+		end
+	end
+	f.name:SetTextColor(c[1], c[2], c[3])
 end
 
 local function updateAll(f)
 	layout(f)
+	nameMode(f, f.nameOnly == true)
+	if f.nameOnly then
+		updateFriendName(f); updateRaid(f); updateEdge(f)
+		return
+	end
 	updateHealth(f); updateName(f); updateRaid(f); updateEdge(f); updateAuras(f); updateCast(f)
 end
 
+---------------------------------------------------------------------------
 ---------------------------------------------------------------------------
 -- Taking over Blizzard's drawing on enemy plates (and giving it back)
 ---------------------------------------------------------------------------
@@ -422,11 +524,10 @@ local function fail(plate, err)
 	plate.oxActive = false
 	if plate.ox then plate.ox:Hide() end
 	showBlizzard(plate)
-	-- kept in the saved settings too, so it can be read after a /reload
-	A.db.npError = tostring(err) .. (debugstack and ("\n" .. debugstack(2, 6, 0)) or "")
+	A.LogError("nameplates", err)   -- kept for /ox errors
 	if not reported then
 		reported = true
-		A.Print("nameplates hit an error; Blizzard's plates are shown instead. Tell Claude: " .. tostring(err))
+		A.Print("nameplates hit an error; Blizzard's plates are shown instead. Tell Claude: " .. tostring(err) .. " (/ox errors)")
 	end
 end
 
@@ -439,7 +540,8 @@ local function added(unit)
 		local r = flag(UnitReaction, unit, "player")
 		enemy = r ~= nil and r <= 4
 	end
-	if not enemy then
+	local mode = S().friendlyMode or (S().friendly == false and "blizzard") or "name"
+	if not enemy and mode == "blizzard" then
 		plate.oxActive = false
 		if plate.ox then plate.ox:Hide() end
 		showBlizzard(plate)
@@ -449,12 +551,15 @@ local function added(unit)
 	if not okB then return fail(plate, f) end
 	plate.ox = f
 	f.unit = unit
+	f.nameOnly = not enemy and mode == "name"
 	local okU, err = pcall(updateAll, f)
 	if not okU then return fail(plate, err) end
 	plate.oxActive = true
-	f.cast:SetScript("OnUpdate", castTick)
+	A.plateScale = plate:GetEffectiveScale()   -- for the previews
+	f.cast:SetScript("OnUpdate", not f.nameOnly and castTick or nil)
 	plates[unit] = f
 	hideBlizzard(plate)
+	if f.auraRow then f.auraRow.oxSetUnit(not f.nameOnly and (S().auras or 0) > 0 and unit or nil) end
 	f:Show()
 end
 
@@ -466,32 +571,136 @@ local function removed(unit)
 		f.cast:Hide()
 		f.cast:SetScript("OnUpdate", nil)
 		lend(f, false)
+		if f.auraRow then f.auraRow.oxSetUnit(nil) end
 		local plate = f:GetParent()
 		plate.oxActive = false
 		showBlizzard(plate)
 	end
 end
 
+---------------------------------------------------------------------------
+-- Preview: made-up plates beside the settings window, drawn by the same
+-- builder and layout, following every setting on the page.
+---------------------------------------------------------------------------
+local SAMPLES = {
+	{ name = "Defias Pillager", level = 14, tag = "", hp = 0.64, health = "412", react = "hostile", target = true,
+	  cast = { "Fireball", "Spell_Fire_FlameBolt" },
+	  auras = { "Ability_Rogue_Rupture", "Ability_Gouge", "Spell_Nature_CorrosiveBreath", "Ability_Warrior_Sunder",
+	            "Spell_Shadow_CurseOfTounges", "Spell_Fire_Immolation", "Spell_Frost_FrostNova", "Spell_Shadow_ShadowWordPain" } },
+	{ name = "Young Wolf", level = 17, tag = "+", hp = 0.9, health = "1.1K", react = "neutral" },
+	{ name = "Elunara", last = "Moonwhisper", level = 18, tag = "", hp = 0.8, health = "980", react = "friendly", class = "PRIEST", friend = true },
+}
+
+local function drawSample(f, d)
+	local s = S()
+	local mode = s.friendlyMode or "name"
+	if d.friend and mode == "blizzard" then f:Hide() return end
+	f.nameOnly = d.friend and mode == "name" or false
+	layout(f)
+	nameMode(f, f.nameOnly)
+	f:SetAlpha(d.target and 1 or s.fade / 100)
+	f:SetScale(d.target and s.targetScale / 100 or 1)
+	f.name:SetText(d.last and s.fullNames ~= false and (d.name .. " " .. d.last) or d.name)
+	local cr, cg, cb
+	if d.class then cr, cg, cb = A.ClassColor(d.class) end
+	f:Show()
+	if f.nameOnly then
+		f.name:SetTextColor(cr or FRIEND_NAME[1], cg or FRIEND_NAME[2], cb or FRIEND_NAME[3])
+		return
+	end
+	f.name:SetTextColor(0.92, 0.9, 0.85)
+	f.level:SetText(s.level and (d.level .. d.tag) or "")
+	f.level:SetTextColor(1, 0.82, 0)
+
+	local c = A.C[d.react]
+	if s.classColors and cr then c = { cr, cg, cb } end
+	f.hp:SetMinMaxValues(0, 1)
+	f.hp:SetValue(d.hp)
+	if f.hp.react then
+		f.hp:SetStatusBarColor(A.C.blood[1], A.C.blood[2], A.C.blood[3])
+		f.hp.react:SetColorTexture(c[1], c[2], c[3], 1)
+	else
+		f.hp:SetStatusBarColor(c[1], c[2], c[3])
+	end
+	local pct = math.floor(d.hp * 100 + 0.5) .. "%"
+	f.pct:SetText(s.healthText == "none" and "" or s.healthText == "value" and d.health
+		or s.healthText == "both" and (d.health .. " · " .. pct) or pct)
+	local e = d.target and A.C.amber or A.C.gold
+	f.edge:SetBackdropBorderColor(e[1], e[2], e[3], 1)
+
+	for i, a in ipairs(f.auras) do
+		local icon = d.auras and i <= (s.auras or 5) and d.auras[i]
+		if icon then
+			a.icon:SetTexture("Interface\\Icons\\" .. icon)
+			a.cd:SetCooldown(GetTime() - i, 20 + i)
+		end
+		a:SetShown(icon and true or false)
+	end
+	if d.cast and s.cast then
+		f.cast.text:SetText(d.cast[1])
+		f.cast.icon:SetTexture("Interface\\Icons\\" .. d.cast[2])
+		f.cast:SetStatusBarColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
+		f.cast:SetScript("OnUpdate", function(self) self:SetValue(GetTime() % 3 / 3) end)
+		f.cast:Show()
+	else
+		f.cast:Hide()
+	end
+end
+
+local preview = A.SidePreview(function(board)
+	board.plates = {}
+	for i in ipairs(SAMPLES) do
+		local p = CreateFrame("Frame", nil, board)
+		p:SetSize(10, 10)
+		board.plates[i] = { p, build(p) }
+	end
+end, function(board)
+	local k = A.PlateScaleIn(board)
+	for i, d in ipairs(SAMPLES) do
+		local p, f = board.plates[i][1], board.plates[i][2]
+		p:SetScale(k)
+		p:ClearAllPoints()
+		p:SetPoint("LEFT", board, "LEFT", S().width * 0.75, (2 - i) * (70 + S().height + S().nameSize))
+		drawSample(f, d)
+	end
+end)
+
+function A.PreviewNameplates()
+	if A.db.modules.nameplates == false then A.Print("the nameplates part is off") return end
+	if A.nameplatesOff then A.Print("another nameplate addon draws the plates") return end
+	preview.toggle()
+end
+
 -- the settings page calls this after every change
 function A.NameplatesRefresh()
+	preview.refresh()
 	for u, f in pairs(plates) do
 		local ok, err = pcall(updateAll, f)
 		if not ok then removed(u); fail(f:GetParent(), err) end
 	end
 end
 
+-- every plate on screen handed over again (friendly plates switched on/off)
+function A.NameplatesReadd()
+	preview.refresh()
+	if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
+	for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
+		local u = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+		if u then removed(u); added(u) end
+	end
+end
+
 ---------------------------------------------------------------------------
-A.Tunable("Nameplates", "np.castH", "Cast bar height", 8, 4, 16, 1, { fmt = A.PX })
-A.Tunable("Nameplates", "np.aura", "Debuff icon size", 18, 10, 32, 1, { fmt = A.PX })
+A.Tunable("Nameplates", "np.castH", "Cast bar height", 8, 4, 16, 1, { fmt = A.PX, live = function(v)
+	CAST_H = v
+	A.NameplatesRefresh()
+end })
+A.Tunable("Nameplates", "np.aura", "Debuff icon size", 18, 10, 32, 1, { fmt = A.PX, live = function(v)
+	AURA = v
+	A.NameplatesRefresh()
+end })
 
 A.Module("nameplates", function()
-	-- an error is kept across /reload so it can be read, and dropped at the next login
-	local clr = CreateFrame("Frame")
-	clr:RegisterEvent("PLAYER_ENTERING_WORLD")
-	clr:SetScript("OnEvent", function(self, _, initial)
-		self:UnregisterAllEvents()
-		if initial then A.db.npError = nil end
-	end)
 	CAST_H, AURA = A.Tune("np.castH"), A.Tune("np.aura")
 	if not C_NamePlate or not C_NamePlate.GetNamePlateForUnit then return end
 	-- Plater draws every plate itself; two addons on the same plates would fight
@@ -503,7 +712,13 @@ A.Module("nameplates", function()
 
 	-- one plate's unit event (named, so no closure is made per event)
 	local function dispatch(f, e, unit)
-		if e == "UNIT_HEALTH" or e == "UNIT_MAXHEALTH" then updateHealth(f)
+		if f.nameOnly then
+			if e == "UNIT_NAME_UPDATE" then updateFriendName(f)
+			elseif e == "UNIT_TARGET" then updateEdge(f)
+			elseif e == "UNIT_FACTION" then removed(unit); added(unit) end
+			return
+		end
+		if e == "UNIT_HEALTH" or e == "UNIT_MAXHEALTH" or e == "UNIT_FLAGS" then updateHealth(f)
 		elseif e == "UNIT_AURA" then updateAuras(f)
 		elseif e == "UNIT_FACTION" then
 			-- became friendly (or hostile): hand the plate over again
@@ -521,7 +736,7 @@ A.Module("nameplates", function()
 	ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 	ev:RegisterEvent("PLAYER_REGEN_DISABLED")
 	for _, e in ipairs({ "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_AURA", "UNIT_NAME_UPDATE", "UNIT_LEVEL",
-	                     "UNIT_FACTION", "UNIT_TARGET", "UNIT_THREAT_LIST_UPDATE", "UNIT_CLASSIFICATION_CHANGED",
+	                     "UNIT_FACTION", "UNIT_FLAGS", "UNIT_TARGET", "UNIT_THREAT_LIST_UPDATE", "UNIT_CLASSIFICATION_CHANGED",
 	                     "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED",
 	                     "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_DELAYED",
 	                     "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP",

@@ -69,6 +69,7 @@ end
 ---------------------------------------------------------------------------
 local DUR, MAX = 1.7, 14
 local CRIT_SCALE = 1.35
+local MERGE = 0.5        -- seconds: like hits this close become one line ("-312 x3"); 0 = off
 
 local LANES = {
 	incoming = { label = "Incoming",  w = 200, h = 170, x = -170, y = -30, justify = "RIGHT" },
@@ -124,7 +125,7 @@ local function newLane(key)
 	bg:SetAllPoints()
 	bg:SetColorTexture(A.C.umber[1], A.C.umber[2], A.C.umber[3], 0.35)
 	local name = prev:CreateFontString(nil, "OVERLAY")
-	name:SetFont(A.FONT_TITLE, 14, "OUTLINE")
+	name:SetFont(A.FONT_TITLE, A.FS(14), "OUTLINE")
 	name:SetPoint("TOP", 0, -6)
 	name:SetTextColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
 	name:SetText(spec.label)
@@ -145,9 +146,23 @@ local function newLane(key)
 end
 
 -- opts: color, scale (of the lane's size), pop (crit burst), alpha, slow
+-- opts.merge (key), opts.amount (a readable number) and opts.render(total, count):
+-- a like line still young enough takes this hit into its sum instead
 local function add(lane, text, opts)
 	if not lane or text == nil then return end
 	opts = opts or {}
+	if opts.merge and MERGE > 0 then
+		local now = GetTime()
+		for i = #lane.items, 1, -1 do
+			local it = lane.items[i]
+			if now - it.t0 > MERGE then break end   -- older ones only get older
+			if it.merge == opts.merge then
+				it.total, it.count = it.total + opts.amount, it.count + 1
+				pcall(it.fs.SetText, it.fs, opts.render(it.total, it.count))
+				return
+			end
+		end
+	end
 	local fs = table.remove(lane.pool)
 	if not fs then
 		fs = lane.frame:CreateFontString(nil, "OVERLAY")
@@ -155,13 +170,19 @@ local function add(lane, text, opts)
 		fs:SetShadowOffset(1, -1)
 	end
 	local size = math.floor((ct.size or 20) * (lane.spec.scale or 1) * (opts.scale or 1) + 0.5)
-	fs:SetFont(A.FONT_TITLE, size, "OUTLINE")
+	fs:SetFont(A.FONT_TITLE, A.FS(size), "OUTLINE")
 	fs:SetJustifyH(lane.spec.justify)
 	if fs.SetTextScale then fs:SetTextScale(1) end
 	-- secret strings can be shown, just not inspected
 	if not pcall(fs.SetText, fs, text) then return end
 	local c = opts.color or OUT
-	fs:SetTextColor(c[1], c[2], c[3])
+	if A.Style() == "bw" then
+		-- Black'n'White: every color becomes its brightness, lifted so it reads on dark
+		local l = 0.35 + 0.65 * (0.3 * c[1] + 0.59 * c[2] + 0.11 * c[3])
+		fs:SetTextColor(l, l, l)
+	else
+		fs:SetTextColor(c[1], c[2], c[3])
+	end
 	fs:ClearAllPoints()
 	fs:SetPoint(lane.point, lane.frame, lane.point, 0, 0)
 	fs:SetAlpha(0)
@@ -182,6 +203,7 @@ local function add(lane, text, opts)
 	lane.items[#lane.items + 1] = {
 		fs = fs, t0 = GetTime(), dur = lane.dur, y = 0, push = 0, size = size,
 		pop = opts.pop, alpha = opts.alpha, slow = opts.slow,
+		merge = opts.merge, total = opts.amount, count = 1,
 	}
 	-- too many at once: the oldest go first
 	while #lane.items > MAX do
@@ -284,6 +306,49 @@ for _, n in ipairs({
 }) do NO_DAMAGE[n] = true end
 -- (dots are here too: their ticks come later, so the cast itself is no hit)
 
+-- Damage over time: ticks come on a fixed beat after the cast, so a hit that lands
+-- on the beat of one of yours gets its icon. { seconds between ticks, how long,
+-- physical (bleeds) }. Recasting restarts the beat.
+local DOTS = {
+	["Rend"] = { 3, 21, true }, ["Garrote"] = { 3, 18, true }, ["Rupture"] = { 2, 16, true },
+	["Rake"] = { 3, 9, true }, ["Rip"] = { 2, 12, true }, ["Pounce"] = { 3, 18, true },
+	["Corruption"] = { 3, 18 }, ["Curse of Agony"] = { 2, 24 }, ["Immolate"] = { 3, 15 },
+	["Siphon Life"] = { 3, 30 }, ["Shadow Word: Pain"] = { 3, 18 }, ["Devouring Plague"] = { 3, 24 },
+	["Holy Fire"] = { 2, 10 }, ["Serpent Sting"] = { 3, 15 }, ["Moonfire"] = { 3, 12 },
+	["Insect Swarm"] = { 2, 12 }, ["Flame Shock"] = { 3, 12 }, ["Fireball"] = { 2, 8 },
+	["Pyroblast"] = { 3, 12 }, ["Immolation Trap"] = { 3, 15 }, ["Consecration"] = { 1, 8 },
+}
+local dots = {}   -- name -> { t0, last, icon, every, physical, guid }
+local DOT_SLACK = 0.35
+
+local function plainGUID(unit)
+	local g = UnitGUID(unit)
+	if g and issecretvalue and issecretvalue(g) then return nil end
+	return g
+end
+
+-- the icon of a DoT of yours whose tick is due now on your target, if any
+local function dotTick(physical)
+	local now, guid = GetTime(), plainGUID("target")
+	for name, d in pairs(dots) do
+		if now > d.last then
+			dots[name] = nil
+		elseif d.physical == physical and (not d.guid or not guid or d.guid == guid) then
+			local since = now - d.t0
+			if since > d.every - DOT_SLACK then
+				local off = since % d.every
+				if off < DOT_SLACK or d.every - off < DOT_SLACK then return d.icon end
+			end
+		end
+	end
+end
+
+-- Next-swing strikes: on this client they report a hidden zero placeholder and
+-- then the real hit, in the same frame (MSBT found the same). Seen here so the
+-- placeholder can be dropped.
+local QUEUED = { ["Heroic Strike"] = true, ["Cleave"] = true, ["Raptor Strike"] = true, ["Maul"] = true }
+local queuedAt = 0
+
 local function remember(spellID)
 	spellID = plain(spellID)
 	if not spellID or not C_Spell then return end
@@ -294,6 +359,15 @@ local function remember(spellID)
 	if C_Spell.IsSpellHarmful then
 		local ok, h = pcall(C_Spell.IsSpellHarmful, spellID)
 		isHarm = ok and plain(h)
+	end
+	if name and QUEUED[name] then queuedAt = GetTime() end
+	local dot = name and DOTS[name]
+	if dot then
+		local now = GetTime()
+		dots[name] = { t0 = now, last = now + dot[2] + DOT_SLACK, icon = icon, every = dot[1],
+			physical = dot[3] == true, guid = plainGUID("target") }
+		-- the ones with a hit of their own on cast (Immolate, Moonfire...) still queue for it
+		if NO_DAMAGE[name] then return end
 	end
 	if isHarm and name and NO_DAMAGE[name] then return end   -- marks, curses, shouts: never the hit
 	local q = (isHarm or (name and RANGED[name])) and harmful or helpful
@@ -330,6 +404,19 @@ local function withIcon(text, icon, after)
 	local tag = "|T" .. tostring(icon) .. ":0:0:0:0:64:64:5:59:5:59|t"
 	local ok, out = pcall(function() return after and (text .. " " .. tag) or (tag .. " " .. text) end)
 	return ok and out or text
+end
+
+-- Merging: only plain hits (no crit, resist, block...) whose amount can be read;
+-- this client hides some numbers, and a hidden one can't be added up.
+local function mergeable(flag, amount)
+	if MERGE <= 0 or (flag ~= nil and flag ~= "") then return nil end
+	local v = plain(amount)
+	if type(v) == "number" and v > 0 then return v end
+end
+
+local function mergedText(sign, total, count)
+	local n = BreakUpLargeNumbers and BreakUpLargeNumbers(total) or tostring(total)
+	return (sign or "") .. n .. " |cffc8b48cx" .. count .. "|r"
 end
 
 ---------------------------------------------------------------------------
@@ -384,6 +471,18 @@ local function incoming(unit, action, flag, amount, school)
 		if ok then text = out end
 		opts.color = { opts.color[1] * 0.85, opts.color[2] * 0.85, opts.color[3] * 0.85 }
 	end
+	local v = (action == "WOUND" or action == "HEAL" or action == "ENERGIZE") and mergeable(flag, amount)
+	if v then
+		local sign = action == "WOUND" and "-" or "+"
+		opts.merge = (pet and "pet:" or "") .. action .. ":" .. tostring(plain(school)) .. ":" .. tostring(icon)
+		opts.amount = v
+		opts.render = function(total, count)
+			local t = mergedText(sign, total, count)
+			if ct.iconsIn then t = withIcon(t, icon, false) end
+			if pet then t = "|cffc8b48cPet|r " .. t end
+			return t
+		end
+	end
 	add(lane, text, opts)
 end
 
@@ -404,14 +503,33 @@ local function ownHit(physical, icon)
 	return false
 end
 
-local function outgoing(action, flag, amount, school)
+-- The icon a log line points to: its spell link when readable, else by kind.
+local function lineIcon(line, physical)
+	if line.spell and C_Spell and C_Spell.GetSpellTexture then
+		local ok, ic = pcall(C_Spell.GetSpellTexture, line.spell)
+		if ok and plain(ic) then return ic end
+	end
+	local k = line.kind
+	if k == "melee" then return SCHOOL_ICON[1] end              -- a white hit, never a cast
+	if k == "tick" then return dotTick(physical) or take(harmful, physical) end
+	if k == "direct" or k == "ranged" then return take(harmful, physical) end
+end
+
+-- line: the log line of yours that came with this hit (nil: none came).
+-- plate: a hit on an enemy other than your target.
+local function outgoing(action, flag, amount, school, line, plate)
 	local lane = lanes.outgoing
 	if not lane then return end
+	local logged = A.CombatLog and A.CombatLog.Active()
+	-- with the log running, a hit without a line of yours is someone else's
+	local own = logged and line ~= nil or nil
+	if plate and not own then return end
 	action, flag = plain(action), plain(flag)
 	local text, opts
 	if action == "WOUND" then
 		text = number(amount)
 		if text == nil then
+			if logged and not own then return end
 			if flag and AVOIDED_T[flag] then text, opts = AVOIDED_T[flag], { color = AVOID } end
 		else
 			opts = hitStyle(flag, {})
@@ -419,21 +537,43 @@ local function outgoing(action, flag, amount, school)
 			opts.color = (s == nil or s == 1) and (opts.pop and CRIT or OUT) or schoolColor(s, OUT)
 			text = partial(text, flag)
 			local physical = s == nil or s == 1
-			local icon = take(harmful, physical)
-			if not ownHit(physical, icon) then
+			local icon
+			if own then
+				icon = lineIcon(line, physical)
+			elseif logged then
 				if not ct.others then return end
-				opts.color, opts.scale, opts.pop = DIM, 0.7, nil   -- someone else's, most likely
+				opts.color, opts.scale, opts.pop = DIM, 0.7, nil   -- someone else's
+			else
+				-- no log: a tick of one of your DoTs first, then the cast it most likely came from
+				icon = dotTick(physical) or take(harmful, physical)
+				if not ownHit(physical, icon) then
+					if not ct.others then return end
+					opts.color, opts.scale, opts.pop = DIM, 0.7, nil   -- someone else's, most likely
+				end
 			end
-			if ct.iconsOut then
+			if plate then opts.scale = (opts.scale or 1) * 0.8 end
+			local shownIcon
+			if ct.iconsOut and (own or not logged) then
 				if not icon and physical then
 					icon = SCHOOL_ICON[1]   -- white hit: the generic melee swing
 				end
-				text = withIcon(text, icon or schoolIcon(s), true)
+				shownIcon = icon or schoolIcon(s)
+				text = withIcon(text, shownIcon, true)
+			end
+			-- DoT ticks, multi-hits and cleaves on the same spell come in bursts
+			local v = mergeable(flag, amount)
+			if v then
+				opts.merge = "out:" .. tostring(s) .. ":" .. tostring(shownIcon) .. ":"
+					.. (opts.color == DIM and "dim" or "") .. (plate and "plate" or "")
+				opts.amount = v
+				opts.render = function(total, count) return withIcon(mergedText(nil, total, count), shownIcon, true) end
 			end
 		end
 	elseif action and AVOIDED_T[action] then
+		if logged and not own then return end
 		text, opts = AVOIDED_T[action], { color = AVOID, scale = 0.85 }
 	elseif action == nil then
+		if logged and not own then return end
 		text, opts = number(amount), { color = DIM }
 	end
 	if text then add(lane, text, opts) end
@@ -478,18 +618,24 @@ local function curveWarning(key, text, color, below, pctFn, ...)
 			return c
 		end)
 		if not ok then warnings[key] = false return end
-		local fs = lanes.notices:CreateFontString(nil, "OVERLAY")
-		fs:SetFont(A.FONT_TITLE, ct.size or 20, "OUTLINE")
+		local fs = lanes.notices.frame:CreateFontString(nil, "OVERLAY")
+		fs:SetFont(A.FONT_TITLE, A.FS(ct.size or 20), "OUTLINE")
 		fs:SetTextColor(color[1], color[2], color[3])
 		fs:SetText(text)
-		fs:SetPoint("BOTTOM", lanes.notices, "BOTTOM", 0, key == "health" and 0 or -(ct.size or 20) - 4)
+		fs:SetPoint("BOTTOM", lanes.notices.frame, "BOTTOM", 0, key == "health" and 0 or -(ct.size or 20) - 4)
 		fs:SetAlpha(0)
 		w = { fs = fs, curve = curve }
 		warnings[key] = w
 	end
-	local ok, a = pcall(pctFn, "player", false, w.curve)
-	if not ok and key == "mana" then ok, a = pcall(pctFn, "player", 0, false, w.curve) end
-	if ok and a ~= nil then pcall(w.fs.SetAlpha, w.fs, a) else w.fs:SetAlpha(0) end
+	-- UnitHealthPercent(unit, usePredicted, curve); UnitPowerPercent(unit, powerType, usePredicted, curve)
+	local ok, a
+	if key == "mana" then ok, a = pcall(pctFn, "player", 0, false, w.curve)
+	else ok, a = pcall(pctFn, "player", false, w.curve) end
+	if not ok or a == nil then w.fs:SetAlpha(0) return end
+	-- a readable number that isn't the curve's 0 or 1 means the curve wasn't applied: don't trust it
+	local plainA = plain(a)
+	if plainA ~= nil and plainA ~= 0 and plainA ~= 1 then w.fs:SetAlpha(0) return end
+	pcall(w.fs.SetAlpha, w.fs, a)
 end
 local function hideWarnings()
 	for _, w in pairs(warnings) do if w then w.fs:SetAlpha(0) end end
@@ -702,24 +848,39 @@ local function setup()
 		if A.db.ct[k] == nil then A.db.ct[k] = v end
 	end
 	ct = A.db.ct
-	-- with Blizzard's numbers hidden, the outgoing lane is the only place your
-	-- hits show: switched on once for settings saved before that
-	if not ct.v2 then ct.v2, ct.outgoing = true, true end
 end
 
 local P = "Combat text"
-A.Tunable(P, "ct.dur",  "Time on screen", 17, 8, 40, 1, { fmt = function(v) return format("%.1f s", v / 10) end })
-A.Tunable(P, "ct.rise", "Rise distance", 170, 60, 400, 10, { fmt = A.PX })
-A.Tunable(P, "ct.max",  "Lines at once, per lane", 14, 4, 30, 1)
-A.Tunable(P, "ct.crit", "Crit size", 135, 100, 200, 5, { fmt = A.PCT })
-
-A.Module("combattext", function()
-	setup()
+-- the fine-tuning values, read again; lanes already made take them at once
+local function applyTune()
 	DUR, MAX = A.Tune("ct.dur") / 10, A.Tune("ct.max")
+	CRIT_SCALE = A.Tune("ct.crit") / 100
+	MERGE = A.Tune("ct.merge") / 10
 	for _, key in ipairs({ "incoming", "outgoing" }) do
 		LANES[key].h = A.Tune("ct.rise")
 	end
-	CRIT_SCALE = A.Tune("ct.crit") / 100
+	for _, lane in pairs(lanes) do
+		local spec = lane.spec
+		lane.dur = spec.dur or DUR
+		lane.speed = (spec.h - 20) / lane.dur
+		lane.frame:SetSize(spec.w, spec.h)
+	end
+end
+local function liveTune()
+	applyTune()
+	if next(lanes) then A.PreviewCombatText() end   -- see the change
+end
+local tenths = function(v) return format("%.1f s", v / 10) end
+A.Tunable(P, "ct.dur",   "Time on screen", 17, 8, 40, 1, { fmt = tenths, live = liveTune })
+A.Tunable(P, "ct.rise",  "Rise distance", 170, 60, 400, 10, { fmt = A.PX, live = liveTune })
+A.Tunable(P, "ct.max",   "Lines at once, per lane", 14, 4, 30, 1, { live = liveTune })
+A.Tunable(P, "ct.crit",  "Crit size", 135, 100, 200, 5, { fmt = A.PCT, live = liveTune })
+A.Tunable(P, "ct.merge", "Merge like hits within", 5, 0, 20, 1, { live = liveTune,
+	fmt = function(v) return v == 0 and "off" or tenths(v) end })
+
+A.Module("combattext", function()
+	setup()
+	applyTune()
 
 	-- OxUI's lettering for the game's damage numbers over enemies (read by the
 	-- client when the world loads, so it shows after logging in again)
@@ -736,13 +897,58 @@ A.Module("combattext", function()
 	local cev = CreateFrame("Frame")
 	pcall(cev.RegisterUnitEvent, cev, "UNIT_SPELLCAST_SUCCEEDED", "player")
 	cev:SetScript("OnEvent", function(_, _, _, _, spellID)
-		if ct.iconsIn or ct.iconsOut then pcall(remember, spellID) end
+		pcall(remember, spellID)   -- also spots next-swing strikes, icons or not
 	end)
 	local tev = CreateFrame("Frame")
 	if ct.outgoing then
-		pcall(tev.RegisterUnitEvent, tev, "UNIT_COMBAT", "target")
-		tev:SetScript("OnEvent", function(_, _, _, action, flag, amount, school)
-			outgoing(action, flag, amount, school)
+		A.CombatLog.Start()
+		A.CombatLog.onKill = function()
+			if ct.notices then notice("Killing Blow", CRIT, 0.9) end
+		end
+		tev:RegisterEvent("UNIT_COMBAT")
+		-- reports are held a moment: a next-swing strike's placeholder is told
+		-- from its real hit, and each hit waits for its log line
+		local batch = {}
+		local function flush()
+			local list = batch
+			batch = {}
+			if GetTime() - queuedAt < 0.5 then
+				local phys = {}
+				for i, r in ipairs(list) do
+					local s = plain(r[4])
+					if not r.plate and plain(r[1]) == "WOUND" and (s == nil or s == 1) then phys[#phys + 1] = i end
+				end
+				if #phys >= 2 then
+					table.remove(list, phys[1])   -- the placeholder comes first
+					queuedAt = 0
+				end
+			end
+			local logged = A.CombatLog.Active()
+			for _, r in ipairs(list) do
+				local line
+				if logged then
+					local class = (plain(r[1]) == "WOUND" and plain(r[3]) ~= 0) and "damage" or "miss"
+					line = A.CombatLog.Claim(r.at, class)
+				end
+				outgoing(r[1], r[2], r[3], r[4], line, r.plate)
+			end
+		end
+		tev:SetScript("OnEvent", function(_, _, unit, action, flag, amount, school)
+			local plate
+			if unit == "target" then
+				plate = false
+			elseif type(unit) == "string" and unit:find("^nameplate") and A.CombatLog.Active() then
+				-- the target's own report covers it (unknown: skip, no doubles)
+				local ok, same = pcall(UnitIsUnit, unit, "target")
+				if not ok or plain(same) ~= false then return end
+				local okE, enemy = pcall(UnitCanAttack, "player", unit)
+				if not okE or plain(enemy) ~= true then return end
+				plate = true
+			else
+				return
+			end
+			if #batch == 0 then C_Timer.After(A.CombatLog.Active() and 0.15 or 0, flush) end
+			batch[#batch + 1] = { action, flag, amount, school, at = GetTime(), plate = plate }
 		end)
 	end
 	if ct.notices then

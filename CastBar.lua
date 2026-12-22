@@ -19,6 +19,7 @@ local FAIL    = { 0.78, 0.20, 0.16 }
 local holder, bar, spark, icon, name, timer
 local state = {}   -- s, e (ms), channel, castID, fading
 local preview = false
+local demo             -- the running sample cast (Preview button); a real cast ends it
 
 ---------------------------------------------------------------------------
 -- Build
@@ -51,7 +52,7 @@ local function build()
 	over:SetFrameLevel(bar:GetFrameLevel() + 6)
 
 	name = over:CreateFontString(nil, "OVERLAY")
-	name:SetFont(A.FONT_BODY, A.Tune("cb.font"), "OUTLINE")
+	name:SetFont(A.FONT_BODY, A.FS(A.Tune("cb.font")), "OUTLINE")
 	name:SetPoint("LEFT", 6, 0)
 	name:SetPoint("RIGHT", -44, 0)
 	name:SetJustifyH("LEFT")
@@ -59,7 +60,7 @@ local function build()
 	name:SetTextColor(1, 0.95, 0.85)
 
 	timer = over:CreateFontString(nil, "OVERLAY")
-	timer:SetFont(A.FONT_BODY, math.max(7, A.Tune("cb.font") - 1), "OUTLINE")
+	timer:SetFont(A.FONT_BODY, A.FS(math.max(7, A.Tune("cb.font") - 1)), "OUTLINE")
 	timer:SetPoint("RIGHT", -6, 0)
 	timer:SetTextColor(0.93, 0.88, 0.78)
 
@@ -76,6 +77,7 @@ local function build()
 		icon:SetPoint("RIGHT", holder, "LEFT", -8, 0)
 	end
 	edge:SetFrameLevel(bar:GetFrameLevel() + 3)
+	holder.oxEdge = edge
 	local ie = A.Frame(holder, 10, true)
 	ie:SetPoint("TOPLEFT", icon, "TOPLEFT", -4, 4)
 	ie:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 4, -4)
@@ -196,6 +198,7 @@ local function begin(channel)
 		end
 	end)
 	if not ok or not n then return false end
+	demo = nil
 	if UIFrameFadeRemoveFrame then UIFrameFadeRemoveFrame(holder) end
 	-- same cast again (pushed back, updated): keep its label, the tooltip may be gone by now
 	local okS, same = pcall(function()
@@ -301,9 +304,50 @@ local function previewOff()
 	if not (begin(false) or begin(true)) then holder:Hide() end
 end
 
-A.Tunable("Cast bar", "cb.w", "Width", 260, 140, 500, 4, { fmt = A.PX })
-A.Tunable("Cast bar", "cb.h", "Height", 16, 8, 36, 1, { fmt = A.PX })
-A.Tunable("Cast bar", "cb.font", "Text size", 11, 7, 18, 1)
+-- Preview button: a cast that succeeds, a channel, a cast that is interrupted.
+function A.PreviewCastBar()
+	if not holder or preview or demo then return end
+	if holder:IsShown() and not state.fading then return end   -- busy with a real cast
+	local me = {}
+	demo = me
+	local function run(label, tex, secs, channel, stopAfter, success)
+		if demo ~= me or preview then return end
+		if UIFrameFadeRemoveFrame then UIFrameFadeRemoveFrame(holder) end
+		local now = GetTime() * 1000
+		state.s, state.e, state.channel, state.fading = now, now + secs * 1000, channel, false
+		state.castID, state.label, state.labelCast = nil, label, nil
+		name:SetText(label)
+		icon:SetTexture("Interface\\Icons\\" .. tex)
+		color(channel and CHANNEL or CAST)
+		spark:Show()
+		holder:SetAlpha(1)
+		holder:Show()
+		C_Timer.After(stopAfter, function()
+			if demo == me and not preview then finish(success, INTERRUPTED) end
+		end)
+	end
+	run("Fireball", "Spell_Fire_FlameBolt", 2.5, false, 2.5, true)
+	C_Timer.After(3.2, function() run("Blizzard", "Spell_Frost_IceStorm", 3, true, 3, true) end)
+	C_Timer.After(6.9, function() run("Hearthstone", "INV_Misc_Rune_01", 3, false, 1.5, false) end)
+	C_Timer.After(9.4, function() if demo == me then demo = nil end end)
+end
+
+-- width, height and text size apply at once (the iron casing is redrawn for the height)
+local function resize()
+	if not holder or InCombatLockdown() then return end
+	W, H = A.Tune("cb.w"), A.Tune("cb.h")
+	holder:SetSize(W, H)
+	spark:SetSize(20, H * 2.2)
+	icon:SetSize(H + 8, H + 8)
+	if holder.oxEdge and holder.oxEdge.SetBarHeight then holder.oxEdge.SetBarHeight(H) end
+	name:SetFont(A.FONT_BODY, A.FS(A.Tune("cb.font")), "OUTLINE")
+	timer:SetFont(A.FONT_BODY, A.FS(math.max(7, A.Tune("cb.font") - 1)), "OUTLINE")
+	if A.PlaceCastSlot then A.PlaceCastSlot() end   -- inside the cooldown panel: stay centered
+	place()
+end
+A.Tunable("Cast bar", "cb.w", "Width", 260, 140, 500, 4, { fmt = A.PX, live = resize })
+A.Tunable("Cast bar", "cb.h", "Height", 16, 8, 36, 1, { fmt = A.PX, live = resize })
+A.Tunable("Cast bar", "cb.font", "Text size", 11, 7, 18, 1, { live = resize })
 
 A.Module("castbar", function()
 	W, H = A.Tune("cb.w"), A.Tune("cb.h")
@@ -314,8 +358,6 @@ A.Module("castbar", function()
 		end
 	end
 	build()
-	-- earlier versions saved a spot far above the bars; start fresh once
-	if not A.db.castbarV2 then A.db.pos.castbar = nil; A.db.castbarV2 = true end
 	place()
 	holder:SetScript("OnUpdate", onUpdate)
 

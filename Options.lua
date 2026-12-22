@@ -61,6 +61,67 @@ local function button(parent, text, width, onClick)
 	return b
 end
 
+-- A box of text over the settings window: export (selected, ready to copy)
+-- or import (paste, then Import).
+local textBox
+local function showTextBox(title, text, onAccept)
+	if not textBox then
+		local f = CreateFrame("Frame", nil, UIParent)
+		f:SetSize(460, 260)
+		f:SetPoint("CENTER", 0, 40)
+		f:SetFrameStrata("FULLSCREEN_DIALOG")
+		f:EnableMouse(true)
+		A.Panel(f, 1):SetAllPoints()
+		A.Wrap(f, f, 14)
+		f.title = f:CreateFontString(nil, "OVERLAY")
+		f.title:SetFont(A.FONT_TITLE, 14, "")
+		f.title:SetPoint("TOPLEFT", 16, -14)
+		f.title:SetTextColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
+		local sf = CreateFrame("ScrollFrame", nil, f)
+		sf:SetPoint("TOPLEFT", 16, -40)
+		sf:SetPoint("BOTTOMRIGHT", -16, 48)
+		local well = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+		well:SetPoint("TOPLEFT", sf, -4, 4); well:SetPoint("BOTTOMRIGHT", sf, 4, -4)
+		well:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
+		local eb = CreateFrame("EditBox", nil, sf)
+		eb:SetMultiLine(true)
+		eb:SetAutoFocus(false)
+		eb:SetFont(A.FONT_BODY, 11, "")
+		eb:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])
+		eb:SetWidth(420)
+		eb:SetScript("OnEscapePressed", function() f:Hide() end)
+		sf:SetScrollChild(eb)
+		sf:EnableMouseWheel(true)
+		sf:SetScript("OnMouseWheel", function(self, d)
+			local max = math.max(0, eb:GetHeight() - self:GetHeight())
+			self:SetVerticalScroll(math.max(0, math.min(max, self:GetVerticalScroll() - d * 30)))
+		end)
+		sf:SetScript("OnMouseDown", function() eb:SetFocus() end)
+		f.eb = eb
+		f.ok = button(f, "", 130, function() if f.accept then f.accept(eb:GetText()) end end)
+		f.ok:SetPoint("BOTTOMRIGHT", -150, 12)
+		local close = button(f, "Close", 120, function() f:Hide() end)
+		close:SetPoint("BOTTOMRIGHT", -16, 12)
+		f.msg = f:CreateFontString(nil, "OVERLAY")
+		f.msg:SetFont(A.FONT_BODY, 11, "")
+		f.msg:SetPoint("BOTTOMLEFT", 16, 18)
+		f.msg:SetPoint("RIGHT", f.ok, "LEFT", -8, 0)
+		f.msg:SetJustifyH("LEFT")
+		textBox = f
+	end
+	local f = textBox
+	f.title:SetText(title)
+	f.msg:SetText("")
+	f.eb:SetText(text or "")
+	f.accept = onAccept
+	f.ok:SetShown(onAccept ~= nil)
+	if f.ok.label then f.ok.label:SetText(onAccept and "Import" or "") end
+	f:Show()
+	f.eb:SetFocus()
+	if text and text ~= "" then f.eb:HighlightText() end
+	return f
+end
+
 local checks = {}
 local refreshAll   -- every widget and sidebar mark, after any change (defined with the window)
 local function check(parent, text, get, set, note)
@@ -111,7 +172,9 @@ end
 ---------------------------------------------------------------------------
 local sliders = {}
 -- With `onRelease`, set() runs once when the mouse lets go, not on every step.
-local function slider(parent, text, lo, hi, step, get, set, fmt, onRelease)
+-- default: when given, a changed value shows amber with a dot, an unchanged one
+-- muted, and right-click puts the default back
+local function slider(parent, text, lo, hi, step, get, set, fmt, onRelease, default)
 	local holder = CreateFrame("Frame", nil, parent)
 	holder:SetSize(300, 40)
 	local label = holder:CreateFontString(nil, "OVERLAY")
@@ -150,7 +213,16 @@ local function slider(parent, text, lo, hi, step, get, set, fmt, onRelease)
 	sl:SetThumbTexture(thumb)
 
 	local function show(v)
-		value:SetText(fmt and fmt(v) or tostring(v))
+		local t = fmt and fmt(v) or tostring(v)
+		if default ~= nil and v == default then
+			value:SetText(t)
+			value:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3], 0.55)
+		elseif default ~= nil then
+			value:SetText("|cffffb84d\226\128\162|r " .. t)   -- a dot: changed from the default
+			value:SetTextColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
+		else
+			value:SetText(t)
+		end
 		local w = sl:GetWidth()
 		fill:SetWidth(math.max(1, w * (v - lo) / (hi - lo)))
 	end
@@ -162,9 +234,26 @@ local function slider(parent, text, lo, hi, step, get, set, fmt, onRelease)
 		if not quiet and not onRelease then set(v) end
 	end)
 	if onRelease then
-		sl:SetScript("OnMouseUp", function()
+		sl:SetScript("OnMouseUp", function(_, btn)
+			if btn == "RightButton" then return end
 			if last and last ~= get() then set(last) end
 		end)
+	end
+	if default ~= nil then
+		-- right-click: back to the default
+		sl:HookScript("OnMouseUp", function(_, btn)
+			if btn ~= "RightButton" or get() == default then return end
+			set(default)
+			holder.refresh()
+		end)
+		sl:HookScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:SetText(text, 1, 1, 1)
+			GameTooltip:AddLine("Default: " .. (fmt and fmt(default) or tostring(default)) .. ". Right-click to reset.",
+				A.C.text[1], A.C.text[2], A.C.text[3], true)
+			GameTooltip:Show()
+		end)
+		sl:HookScript("OnLeave", GameTooltip_Hide)
 	end
 	holder.refresh = function()
 		quiet = true
@@ -242,6 +331,16 @@ local function choice(parent, text, options, get, set)
 		fs:SetPoint("LEFT", 8, 0)
 		fs:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])
 		fs:SetText(o[2])
+		-- o[3]: color swatches drawn at the right of the row
+		for k, c in ipairs(o[3] or {}) do
+			local sw = row:CreateTexture(nil, "ARTWORK")
+			sw:SetSize(12, 12)
+			sw:SetPoint("RIGHT", -8 - (#o[3] - k) * 14, 0)
+			sw:SetColorTexture(c[1], c[2], c[3], 1)
+			local edge = row:CreateTexture(nil, "BORDER")
+			edge:SetPoint("TOPLEFT", sw, -1, 1); edge:SetPoint("BOTTOMRIGHT", sw, 1, -1)
+			edge:SetColorTexture(0, 0, 0, 1)
+		end
 		local hl = row:CreateTexture(nil, "HIGHLIGHT")
 		hl:SetAllPoints()
 		hl:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.18)
@@ -271,6 +370,11 @@ end
 local function resetPositions()
 	if InCombatLockdown() then return end
 	if A.MoveMode then A.MoveMode("reset") end
+end
+
+local function lootRefresh() if A.db.modules.loot ~= false then A.LootRefresh() end end
+local function lootTest(what)
+	if A.db.modules.loot ~= false then A.LootTest(what) else A.Print("the loot part is off") end
 end
 
 local function npRefresh() if A.NameplatesRefresh then A.NameplatesRefresh() end end
@@ -303,7 +407,63 @@ GROUPS = {
 		return items
 	end },
 	{ name = "General", items = {
-		{ "button", "Show hidden frames", function() wipe(A.db.hidden); markReload() end },
+		{ "slider", "Text size", 80, 140, 5, function() return A.db.textScale or 100 end,
+			function(v) A.db.textScale = (v ~= 100) and v or nil; markReload() end, A.PCT, true, 100 },
+		{ "heading", "Profile" },
+		{ "choice", "This character uses", function()
+			local o = {}
+			for _, n in ipairs(A.ProfileList()) do o[#o + 1] = { n, n } end
+			return o
+		end, function() return A.CurrentProfile() end, function(v) A.UseProfile(v); markReload() end },
+		{ "button", "New profile", function()
+			showTextBox("New profile", "", function(text)
+				local name = (text or ""):gsub("[\r\n]", ""):gsub("^%s+", ""):gsub("%s+$", "")
+				local ok, why = A.UseProfile(name)
+				if ok then
+					textBox.msg:SetText("\"" .. name .. "\" made from your current settings. Reload to use it.")
+					markReload()
+				else
+					textBox.msg:SetText("|cffd04030" .. tostring(why) .. "|r")
+				end
+			end).msg:SetText("Type a name, then Create.")
+			if textBox.ok.label then textBox.ok.label:SetText("Create") end
+		end, nil, "A new set of settings for this character (a healer alt with other frame sizes), starting as a copy of the current one." },
+		{ "button", "Delete profile", function()
+			local others = {}
+			for _, n in ipairs(A.ProfileList()) do
+				if n ~= "Default" and n ~= A.CurrentProfile() then others[#others + 1] = n end
+			end
+			showTextBox("Delete profile", "", function(text)
+				local name = (text or ""):gsub("[\r\n]", ""):gsub("^%s+", ""):gsub("%s+$", "")
+				local ok, why = A.DeleteProfile(name)
+				textBox.msg:SetText(ok and ("\"" .. name .. "\" deleted.") or ("|cffd04030" .. tostring(why) .. "|r"))
+			end).msg:SetText(#others > 0 and ("Type one: " .. table.concat(others, ", ")) or "No other profiles to delete.")
+			if textBox.ok.label then textBox.ok.label:SetText("Delete") end
+		end, nil, "Characters still using it go back to Default." },
+		{ "heading", "Settings" },
+		{ "button", "Export settings", function()
+			local f = showTextBox("Export settings", A.ExportSettings())
+			f.msg:SetText("Ctrl+C to copy.")
+		end, nil, "A text string of all your OxUI settings, to keep or paste on another account." },
+		{ "button", "Import settings", function()
+			showTextBox("Import settings", "", function(text)
+				local ok, why = A.ImportSettings(text)
+				if ok then
+					textBox.msg:SetText("Imported. Reload to apply.")
+					markReload()
+				else
+					textBox.msg:SetText("|cffd04030" .. tostring(why) .. "|r")
+				end
+			end).msg:SetText("Paste a string, then Import.")
+		end, nil, "Replaces your OxUI settings with a pasted export string (after a reload)." },
+		{ "button", "Show hidden frames", function()
+			local later = false
+			for path in pairs(A.db.hidden) do
+				if not A.UnhidePath(path) then later = true end
+			end
+			wipe(A.db.hidden)
+			if later then markReload() end
+		end },
 	} },
 	{ name = "Hide anything", items = function()   -- built when the window opens (needs saved settings)
 		local items = {
@@ -316,14 +476,15 @@ GROUPS = {
 					e.get or function() return A.Hidden(e.key) end,
 					function(v)
 						if e.set then e.set(v) else A.db.hide[e.key] = v and true or false end
-						if e.key == "daynight" and not v then wipe(A.db.dayNightPaths) end
 						if v and e.frames then
 							A.ApplyHides()   -- gone right away
-						elseif e.key == "errors" then
-							A.ApplyHides()   -- an event switch, no reload needed
-						else
-							markReload()     -- coming back, or read by its part at load
+						elseif e.frames then
+							if not A.UnhideEntry(e.key) then markReload() end   -- back right away if it can be
+						elseif not A.RefreshFlag(e.key) then
+							markReload()     -- its part only reads it at load
 						end
+						-- the disc's remembered spots are forgotten once it's shown (after bringing them back)
+						if e.key == "daynight" and not v then wipe(A.db.dayNightPaths) end
 					end, e.tip }
 			end
 		end
@@ -334,8 +495,16 @@ GROUPS = {
 			any = true
 			items[#items + 1] = { "check", path,
 				function() return A.db.hidden[path] == true end,
-				function(v) A.db.hidden[path] = v or nil; markReload() end,
-				"Untick to bring it back (after a reload)." }
+				function(v)
+					A.db.hidden[path] = v or nil
+					if v then
+						local f = A.Resolve(path)
+						if type(f) == "table" and f.GetObjectType then A.Retire(f) end
+					elseif not A.UnhidePath(path) then
+						markReload()
+					end
+				end,
+				"Untick to bring it back." }
 		end
 		if not any then items[#items + 1] = { "note", "Nothing hidden with /ox hide yet." } end
 		return items
@@ -343,7 +512,7 @@ GROUPS = {
 	{ name = "Style", items = {
 		{ "choice", "Look", function()
 			local o = {}
-			for _, st in ipairs(A.STYLES) do o[#o + 1] = { st.key, st.name } end
+			for _, st in ipairs(A.STYLES) do o[#o + 1] = { st.key, st.name, A.StyleSwatch(st.key) } end
 			return o
 		end, function() return A.Style() end, function(v) A.db.style = v; markReload() end },
 	} },
@@ -368,6 +537,9 @@ GROUPS = {
 		end, nil, "Puts your Edit Mode layout back the way it was before OxUI first changed it." },
 	} },
 	{ name = "Cast bar", part = "castbar", items = {
+		{ "button", "Preview", function()
+			if A.db.modules.castbar ~= false then A.PreviewCastBar() else A.Print("the cast bar is off") end
+		end },
 		{ "button", "Move frames", toggleMove, true },
 		{ "button", "Reset positions", resetPositions },
 	} },
@@ -390,15 +562,23 @@ GROUPS = {
 		{ "check", "Party frames", function() return A.db.partyFrames ~= false end,
 			function(v) A.db.partyFrames = v; markReload() end,
 			"Your group in the same look, stacked on the left, with their debuffs and a fade when out of range. Hidden in raids. Off: Blizzard's party frames. Takes effect after reloading the UI." },
+		{ "button", "Preview", function()
+			if A.db.modules.unitframes ~= false then A.PreviewUnitFrames() else A.Print("the unit frames are off") end
+		end, nil, "Made-up target, pet and party members, where those frames sit. Not in combat." },
 		{ "button", "Move frames", toggleMove, true },
 		{ "button", "Reset positions", resetPositions },
 	} },
-	{ name = "Nameplates", part = "nameplates", label = "Enemy nameplates in the OxUI look", items = {
+	{ name = "Nameplates", part = "nameplates", label = "Nameplates in the OxUI look", items = {
+		{ "button", "Preview", function() A.PreviewNameplates() end },
+		{ "choice", "Friendly units", function()
+			return { { "name", "Name only" }, { "full", "Full plate" }, { "blizzard", "Blizzard's" } }
+		end, function() return A.db.np.friendlyMode or "name" end,
+			function(v) A.db.np.friendlyMode = v; if A.NameplatesReadd then A.NameplatesReadd() end end },
 		{ "slider", "Width", 80, 200, 4, function() return A.db.np.width end,
 			function(v) A.db.np.width = v; npRefresh() end },
 		{ "slider", "Health bar height", 6, 20, 1, function() return A.db.np.height end,
 			function(v) A.db.np.height = v; npRefresh() end },
-		{ "slider", "Name size", 7, 16, 1, function() return A.db.np.nameSize end,
+		{ "slider", "Name size", 7, 24, 1, function() return A.db.np.nameSize end,
 			function(v) A.db.np.nameSize = v; npRefresh() end },
 		{ "choice", "Text on the health bar", function()
 			return { { "percent", "Percent" }, { "value", "Health" }, { "both", "Both" }, { "none", "None" } }
@@ -409,9 +589,13 @@ GROUPS = {
 			function(v) A.db.np.fade = v; npRefresh() end, function(v) return v == 100 and "no fading" or (v .. "% opacity") end },
 		{ "slider", "Your target's plate", 100, 150, 5, function() return A.db.np.targetScale end,
 			function(v) A.db.np.targetScale = v; npRefresh() end, function(v) return v .. "% size" end },
+		{ "slider", "Friendly name size (name only)", 8, 28, 1, function() return A.db.np.friendNameSize or 12 end,
+			function(v) A.db.np.friendNameSize = v; npRefresh() end },
+		{ "check", "Players' full names (first and last)", function() return A.db.np.fullNames ~= false end,
+			function(v) A.db.np.fullNames = v; npRefresh() end },
 		{ "check", "Level and elite / rare mark", function() return A.db.np.level end,
 			function(v) A.db.np.level = v; npRefresh() end },
-		{ "check", "Class colors for enemy players", function() return A.db.np.classColors end,
+		{ "check", "Class colors for players", function() return A.db.np.classColors end,
 			function(v) A.db.np.classColors = v; npRefresh() end },
 		{ "check", "Cast bar", function() return A.db.np.cast end,
 			function(v) A.db.np.cast = v; npRefresh() end },
@@ -456,12 +640,31 @@ GROUPS = {
 		{ "button", "Preview", function() if A.PreviewCombatText then A.PreviewCombatText() end end },
 		{ "button", "Move frames", toggleMove, true },
 	} },
-	{ name = "Highlighter", part = "gather", label = "Highlight herbs and ores", items = {
+	{ name = "Highlighter", part = "gather", label = "Highlight herbs, ores and quest objects", items = {
+		{ "check", "Quest objects", function() return A.db.gatherQuest ~= false end,
+			function(v) A.db.gatherQuest = v; if A.GatherRefresh then A.GatherRefresh() end end,
+			"Things on the ground that an unfinished quest of yours needs." },
+		{ "choice", "Quest object icon", function()
+			local o = {}
+			for _, i in ipairs(A.GATHER_QUEST_ICONS) do
+				o[#o + 1] = { i[1], "|TInterface\\Icons\\" .. i[1] .. ":16:16:0:0:64:64:5:59:5:59|t  " .. i[2] }
+			end
+			return o
+		end, function() return A.GatherQuestIcon() end,
+			function(v) A.db.gatherQuestIcon = v; if A.GatherResize then A.GatherResize() end end },
 		{ "slider", "Reach", 5, 15, 1, function() return A.db.gatherRange or 15 end,
 			function(v) A.db.gatherRange = v; if A.SetGatherRange then A.SetGatherRange(v) end end,
 			function(v) return v .. " yd" end },
 		{ "slider", "Icon size", 100, 250, 10, function() return A.db.gatherSize or 100 end,
-			function(v) A.db.gatherSize = v end, function(v) return v .. "%" end },
+			function(v) A.db.gatherSize = v; if A.GatherResize then A.GatherResize() end end, function(v) return v .. "%" end },
+		{ "button", "Preview", function()
+			if A.db.modules.gather ~= false then A.PreviewGather() else A.Print("the highlighter is off") end
+		end },
+	} },
+	{ name = "Bug grabber", part = "luaerrors", label = "Catch Lua errors", items = {
+		{ "button", "Show errors", function() A.ShowErrors("full") end, nil,
+			"Prints the error log to chat (also /ox errors full)." },
+		{ "button", "Clear error log", function() A.ClearErrors() end },
 	} },
 	{ name = "Integrations", part = "skins", label = "Restyle other addons", items = function()
 		local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
@@ -495,6 +698,40 @@ GROUPS = {
 	{ name = "XP bar", part = "xpbar", items = {} },
 	{ name = "Level-up banner", part = "levelup", items = {
 		{ "button", "Preview", function() if A.PreviewLevelUp then A.PreviewLevelUp() end end },
+	} },
+	{ name = "Loot", part = "loot", label = "Loot window, feed and rolls", items = {
+		{ "heading", "Loot window" },
+		{ "check", "Loot window in the OxUI look", function() return A.db.loot.window end,
+			function(v) A.db.loot.window = v; lootRefresh() end },
+		{ "check", "Open at the cursor", function() return A.db.loot.cursor end,
+			function(v) A.db.loot.cursor = v end, "Off: always at the same spot, which you can move." },
+		{ "check", "Keep it closed while auto-looting", function() return A.db.loot.quietAuto end,
+			function(v) A.db.loot.quietAuto = v end, "It still opens when something stays behind (full bags, for one)." },
+		{ "button", "Preview", function() lootTest("window") end },
+		{ "heading", "Loot feed" },
+		{ "check", "Show what you loot", function() return A.db.loot.feed end,
+			function(v) A.db.loot.feed = v; lootRefresh() end },
+		{ "slider", "Fades away after", 2, 60, 1, function() return A.db.loot.feedTime end,
+			function(v) A.db.loot.feedTime = v end, function(v) return v .. " s" end },
+		{ "check", "Money", function() return A.db.loot.feedMoney end,
+			function(v) A.db.loot.feedMoney = v end },
+		{ "choice", "Items shown", function()
+			return { { 0, "Everything" }, { 1, "Common and better" }, { 2, "Uncommon and better" }, { 3, "Rare and better" } }
+		end, function() return A.db.loot.feedQuality end, function(v) A.db.loot.feedQuality = v end },
+		{ "choice", "Price", function()
+			return { { "auction", "Auction, else vendor" }, { "vendor", "Vendor" }, { "none", "None" } }
+		end, function() return A.db.loot.feedPrice end, function(v) A.db.loot.feedPrice = v; lootRefresh() end },
+		{ "button", "Preview", function() lootTest("feed") end },
+		{ "heading", "Group rolls" },
+		{ "check", "Roll cards", function() return A.db.loot.rolls end,
+			function(v) A.db.loot.rolls = v; lootRefresh() end,
+			"Replaces Blizzard's roll windows: Need, Greed and Pass, with everyone's choice and number listed under the item." },
+		{ "slider", "Result stays for", 3, 60, 1, function() return A.db.loot.rollTime end,
+			function(v) A.db.loot.rollTime = v end, function(v) return v .. " s" end },
+		{ "button", "Preview", function() lootTest("rolls") end, nil,
+			"Two made-up rolls, in a party of 5 and a raid of 20. Use the buttons as in a real one." },
+		{ "heading", "Positions" },
+		{ "button", "Move frames", toggleMove, true },
 	} },
 	{ name = "Chat", part = "chat", items = {
 		{ "check", "Hide chat", function() return A.char.chatHidden end,
@@ -532,6 +769,7 @@ end)
 local pages, tabs = {}, {}
 
 local current = 1
+local scrollToMatch   -- set by the search box
 local function selectGroup(i)
 	current = i
 	for j, p in ipairs(pages) do
@@ -541,6 +779,7 @@ local function selectGroup(i)
 		tabs[j].text:SetTextColor(unpack(i == j and { 1, 0.86, 0.5 } or { 0.85, 0.82, 0.74 }))
 	end
 	A.char.optionsGroup = GROUPS[i] and GROUPS[i].name
+	if scrollToMatch then scrollToMatch(i) end
 end
 
 local function buildPage(parent, g)
@@ -559,13 +798,18 @@ local function buildPage(parent, g)
 		local max = math.max(0, page:GetHeight() - self:GetHeight())
 		self:SetVerticalScroll(math.max(0, math.min(max, self:GetVerticalScroll() - delta * 40)))
 	end)
+	-- search: bring an option into view (its offset from the top of the page)
+	function holder.scrollTo(top)
+		local max = math.max(0, page:GetHeight() - scroll:GetHeight())
+		scroll:SetVerticalScroll(math.max(0, math.min(max, top - 30)))
+	end
 	local h = heading(page, g.name)
 	h:SetPoint("TOPLEFT")
 	local y = -30
 	-- what the search box looks through: { widget, lowercased text }
 	holder.found = {}
 	local function put(w, height, text)
-		if text then holder.found[#holder.found + 1] = { w = w, text = text:lower() } end
+		if text then holder.found[#holder.found + 1] = { w = w, text = text:lower(), y = -y } end
 		w:SetPoint("TOPLEFT", 0, y)
 		y = y - height
 		page:SetHeight(-y + 10)
@@ -586,7 +830,7 @@ local function buildPage(parent, g)
 		if kind == "check" then
 			put(check(page, it[2], it[3], it[4], it[5]), 26, text)
 		elseif kind == "slider" then
-			put(slider(page, it[2], it[3], it[4], it[5], it[6], it[7], it[8], it[9]), 48, text)
+			put(slider(page, it[2], it[3], it[4], it[5], it[6], it[7], it[8], it[9], it[10]), 48, text)
 		elseif kind == "button" then
 			local b = button(page, it[2], 170, it[3])
 			if it[4] then moveButtons[#moveButtons + 1] = b end
@@ -622,8 +866,8 @@ local function buildPage(parent, g)
 				function() return A.Tune(key) end,
 				function(v)
 					A.SetTune(key, v)
-					if t.live then pcall(t.live, v) else markReload() end
-				end, t.fmt, true)
+					if not A.ApplyTune(t, v) then markReload() end
+				end, t.fmt, true, t.default)
 			tsliders[#tsliders + 1] = w
 			put(w, 48, t.label)
 		end
@@ -631,7 +875,7 @@ local function buildPage(parent, g)
 			local reload = false
 			for _, t in ipairs(tun) do
 				A.SetTune(t.key, t.default)
-				if t.live then pcall(t.live, t.default) else reload = true end
+				if not A.ApplyTune(t, t.default) then reload = true end
 			end
 			if reload then markReload() end
 			for _, w in ipairs(tsliders) do if w.refresh then w.refresh() end end
@@ -739,6 +983,15 @@ local function build()
 	-- Search: the sidebar keeps only pages with a match (page name, option
 	-- names, tooltips) and matching options on the page get an amber wash.
 	local query = ""
+	-- the open page scrolls to its first matching option
+	function scrollToMatch(i)
+		local p = pages[i]
+		if not p or not p.scrollTo then return end
+		if query == "" or GROUPS[i].name:lower():find(query, 1, true) then p.scrollTo(0) return end
+		for _, f in ipairs(p.found) do
+			if f.text:find(query, 1, true) then p.scrollTo(f.y) return end
+		end
+	end
 	local function matches(i)
 		if query == "" then return true end
 		local g = GROUPS[i]
@@ -783,6 +1036,7 @@ local function build()
 		scroll:SetVerticalScroll(0)
 		if first and not matches(current) then selectGroup(first) end
 		for j, p in ipairs(pages) do p:SetShown(j == current and tabs[j]:IsShown()) end
+		scrollToMatch(current)
 	end
 
 	local search = CreateFrame("EditBox", nil, side)

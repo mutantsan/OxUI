@@ -30,14 +30,14 @@ local btnFont, btnFontOff, btnFontHi
 local function buttonFonts()
 	if btnFont then return end
 	btnFont = CreateFont("OxUISkinButtonFont")
-	btnFont:SetFont(A.FONT_BODY, 11, "")
+	btnFont:SetFont(A.FONT_BODY, A.FS(11), "")
 	local ink = A.Flat() and A.C.text or A.C.ink
 	btnFont:SetTextColor(ink[1], ink[2], ink[3])
 	btnFontHi = CreateFont("OxUISkinButtonFontHi")
-	btnFontHi:SetFont(A.FONT_BODY, 11, "")
+	btnFontHi:SetFont(A.FONT_BODY, A.FS(11), "")
 	btnFontHi:SetTextColor(ink[1], ink[2], ink[3])
 	btnFontOff = CreateFont("OxUISkinButtonFontOff")
-	btnFontOff:SetFont(A.FONT_BODY, 11, "")
+	btnFontOff:SetFont(A.FONT_BODY, A.FS(11), "")
 	btnFontOff:SetTextColor(ink[1], ink[2], ink[3], 0.4)
 end
 
@@ -101,7 +101,7 @@ local function skinEdit(e)
 	edge:SetFrameLevel(math.max(0, e:GetFrameLevel() - 1))
 	e.oxEdge = edge
 	local _, size = e:GetFont()
-	e:SetFont(A.FONT_BODY, size or 12, "")
+	e:SetFont(A.FONT_BODY, A.FS(size or 12), "")
 	e:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])
 	-- focused: accent edge
 	e:HookScript("OnEditFocusGained", function() edge:SetBackdropBorderColor(A.C.amber[1], A.C.amber[2], A.C.amber[3], 1) end)
@@ -193,7 +193,7 @@ local function fonts(f)
 		if r:IsObjectType("FontString") and not r.oxFont then
 			r.oxFont = true
 			local _, size, flags = r:GetFont()
-			if size then r:SetFont(A.FONT_BODY, size, flags or "") end
+			if size then r:SetFont(A.FONT_BODY, A.FS(size), flags or "") end
 		end
 	end
 end
@@ -245,7 +245,7 @@ local function skinWindow(f, titleHeight)
 	if tc then tc:SetFrameLevel(strip:GetFrameLevel() + 2) end
 	local title = (tc and tc.TitleText) or f.TitleText
 	if title then
-		title:SetFont(A.FONT_TITLE, 16, "")
+		title:SetFont(A.FONT_TITLE, A.FS(16), "")
 		A.Ink(title)
 		title.oxFont = true
 	end
@@ -335,7 +335,7 @@ local function skinTab(t)
 	local fs = t.GetFontString and t:GetFontString() or t.Text
 	if fs then
 		local _, size = fs:GetFont()
-		fs:SetFont(A.FONT_BODY, size or 11, "")
+		fs:SetFont(A.FONT_BODY, A.FS(size or 11), "")
 	end
 	t.oxSelected = t.isSelected or (t.IsEnabled and not t:IsEnabled()) or false
 	t:HookScript("OnShow", function() hideTabArt(t); paintTab(t) end)
@@ -432,7 +432,7 @@ local function skinBagWindow(f)
 	if tc then tc:SetFrameLevel(strip:GetFrameLevel() + 2) end
 	local title = (tc and tc.TitleText) or f.TitleText
 	if title then
-		title:SetFont(A.FONT_TITLE, 15, "")
+		title:SetFont(A.FONT_TITLE, A.FS(15), "")
 		A.Ink(title)
 	end
 	if f.CloseButton then
@@ -459,7 +459,7 @@ local function labelFont(r, amber)
 	local fs = (r.IsObjectType and r:IsObjectType("FontString") and r) or (r.GetFontString and r:GetFontString()) or r.Text or r.Label
 	if not fs or not fs.GetFont then return end
 	local _, size, flags = fs:GetFont()
-	fs:SetFont(A.FONT_BODY, size or 12, flags or "")
+	fs:SetFont(A.FONT_BODY, A.FS(size or 12), flags or "")
 	if amber then fs:SetTextColor(A.C.amber[1], A.C.amber[2], A.C.amber[3]) end
 end
 
@@ -507,6 +507,75 @@ A.RegisterSkin("Baganator", function()
 end, "Its bags and bank, on Baganator's \"Blizzard\" skin (pick that one in Baganator's settings).")
 
 ---------------------------------------------------------------------------
+-- RestedXP guides: given an "OxUI" theme through its own theme system, built
+-- from the current OxUI palette (any style), so its guide window, arrow and
+-- step list follow the look. Picked for you once, while you're on its default
+-- theme; choose another in RestedXP's settings and OxUI leaves it alone.
+---------------------------------------------------------------------------
+A.RegisterSkin("RXPGuides", function()
+	local tries = 0
+	local function setup()
+		-- the real addon object (the RXPGuides global is only a small public table)
+		local ace = LibStub and LibStub("AceAddon-3.0", true)
+		local okA, rxp = false, nil
+		if ace then okA, rxp = pcall(ace.GetAddon, ace, "RXPGuides", true) end
+		if not okA then rxp = nil end
+		local ready = rxp and rxp.RegisterTheme and rxp.settings and rxp.settings.profile and rxp.RXPFrame
+		if not ready then
+			tries = tries + 1
+			if tries < 40 then
+				C_Timer.After(0.5, setup)
+			else
+				A.LogError("skin RXPGuides", "RestedXP never became ready (addon " .. tostring(rxp ~= nil) .. ")")
+			end
+			return
+		end
+		local C = A.C
+		local function rgba(c, a) return { c[1], c[2], c[3], a or 1 } end
+		local function hexOf(c) return ("|cFF%02X%02X%02X"):format(c[1] * 255, c[2] * 255, c[3] * 255) end
+		local accent = A.Flat() and C.active or C.amber
+		local tex = "Interface/AddOns/RXPGuides/Textures/DarkMode/"   -- neutral greys: tint well
+		local theme = {
+			name = "OxUI",
+			displayName = "OxUI",
+			author = "OxUI",
+			version = 2,
+			background = rgba(C.umber),
+			bottomFrameBG = rgba(C.slot or C.trough),
+			bottomFrameHighlight = rgba(accent),
+			mapPins = rgba(accent),
+			tooltip = hexOf(accent),
+			texturePath = tex,
+			headerTexture = "rxp-banner",
+			font = A.FONT_BODY,
+			textColor = { C.text[1], C.text[2], C.text[3] },
+			applicable = true,
+			bgTextures = { edge = A.WHITE, bottom = A.WHITE },
+			edges = { edge = tex .. "rxp-borders", guideName = tex .. "rxp-borders" },
+		}
+		rxp:RegisterTheme(theme)
+		local prof = rxp.settings.profile
+		if not A.db.rxpThemeSet and (prof.activeTheme == nil or rxp:UsesDefaultTheme()) then
+			prof.activeTheme = "OxUI"
+		end
+		A.db.rxpThemeSet = true
+		if prof.activeTheme ~= "OxUI" then return end
+		-- show it now (RestedXP's own reload only runs with its live-reload setting on)
+		pcall(rxp.LoadActiveTheme, rxp)
+		if rxp.RenderFrame then pcall(rxp.RenderFrame, "themeReload") end
+		if rxp.SetupArrow then pcall(rxp.SetupArrow) end
+		local v2 = rxp.v2
+		if v2 and v2.IsGuideWindowEnabled and select(2, pcall(v2.IsGuideWindowEnabled, v2)) then
+			pcall(v2.UpdateGuideWindow, v2)
+			local okW, win = pcall(v2.GetGuideWindow, v2)
+			if okW and win and win.UpdateTheme then pcall(win.UpdateTheme, win, {}) end
+			if v2.UpdateActiveStepTheme then pcall(v2.UpdateActiveStepTheme, v2) end
+		end
+	end
+	setup()
+end, "Its guide window, step list and arrow, through an \"OxUI\" theme in RestedXP's own theme list.")
+
+---------------------------------------------------------------------------
 A.Module("skins", function()
 	local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
 	local done = {}
@@ -516,7 +585,10 @@ A.Module("skins", function()
 		if not loaded(name) then return end
 		done[name] = true
 		local ok, err = pcall(skins[name])
-		if not ok then A.Print("skin for " .. name .. " failed: " .. tostring(err)) end
+		if not ok then
+			A.LogError("skin " .. name, err)
+			A.Print("skin for " .. name .. " failed: " .. tostring(err) .. " (/ox errors)")
+		end
 	end
 	for name in pairs(skins) do try(name) end
 	local ev = CreateFrame("Frame")

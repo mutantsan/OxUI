@@ -168,6 +168,7 @@ local function build()
 		edge = A.Wrap(bar, bar, 12)
 	end
 	edge:SetFrameLevel(ticks:GetFrameLevel() + 2)
+	bar.oxEdge = edge
 
 
 	bar:EnableMouse(true)
@@ -207,15 +208,33 @@ local function build()
 	end)
 end
 
-A.Tunable("XP bar", "xp.h", "Height", 12, 6, 30, 1, { fmt = A.PX })
-A.Tunable("XP bar", "xp.repH", "Reputation strip height (while leveling)", 6, 2, 15, 1, { fmt = A.PX })
+-- heights apply at once: the bar, the reputation strip and the iron casing
+local function resize()
+	if not bar then return end
+	H, REP_H = A.Tune("xp.h"), A.Tune("xp.repH")
+	bar:SetHeight(H)
+	repFill:SetHeight(REP_H)
+	if bar.oxEdge and bar.oxEdge.SetBarHeight then bar.oxEdge.SetBarHeight(H) end
+	update()
+	place()
+end
+A.Tunable("XP bar", "xp.h", "Height", 12, 6, 30, 1, { fmt = A.PX, live = resize })
+A.Tunable("XP bar", "xp.repH", "Reputation strip height (while leveling)", 6, 2, 15, 1, { fmt = A.PX, live = resize })
 
 A.Module("xpbar", function()
 	H, REP_H = A.Tune("xp.h"), A.Tune("xp.repH")
+	-- Blizzard's XP / reputation bars: hidden where they are, not re-parented.
+	-- Their code calls back into its parents (Edit Mode, the manager), and moved
+	-- under our hidden frame those calls hit nothing ("attempt to call a nil value").
 	for _, f in ipairs({ StatusTrackingBarManager, MainStatusTrackingBarContainer, SecondaryStatusTrackingBarContainer }) do
 		if f then
-			if f.UnregisterAllEvents then f:UnregisterAllEvents() end
-			A.Retire(f)
+			f:Hide()
+			f:SetAlpha(0)
+			if f.EnableMouse then f:EnableMouse(false) end
+			if not f.oxKeepHidden then
+				f.oxKeepHidden = true
+				hooksecurefunc(f, "Show", function(self) self:Hide() end)
+			end
 		end
 	end
 	build()
