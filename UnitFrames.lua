@@ -562,6 +562,7 @@ local function wire(f)
 	end)
 	f:HookScript("OnShow", updateAll)
 	f:SetScript("OnEnter", function(self)
+		if A.UnitTipsHidden() then return end
 		GameTooltip_SetDefaultAnchor(GameTooltip, self)
 		GameTooltip:SetUnit(self.unit)
 		GameTooltip:Show()
@@ -892,16 +893,12 @@ local function buildCastBar(f)
 	local cb = CreateFrame("StatusBar", nil, f)
 	cb:SetStatusBarTexture(A.BAR)
 	cb:SetHeight(14)
-	-- right under the frame, or under the aura row when the target has auras.
+	-- above the frame, clear of the raid mark (11px over the portrait): below are
+	-- the auras, and the class panel reaches under the frame.
 	-- Iron: icon at the frame's left edge, then the casing (its finials reach
 	-- ~27px past the bar), ending just inside the frame's right edge.
-	function cb.place(hasAuras)
-		local y = hasAuras and -(8 + AURA_SZ + 14) or -12
-		cb:ClearAllPoints()
-		cb:SetPoint("TOPLEFT", f, "BOTTOMLEFT", A.Iron() and 54 or 18, y)
-		cb:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", A.Iron() and -28 or 0, y)
-	end
-	cb.place(false)
+	cb:SetPoint("BOTTOMLEFT", f, "TOPLEFT", A.Iron() and 54 or 18, 14)
+	cb:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", A.Iron() and -28 or 0, 14)
 	f.castBar = cb
 	cb:SetMinMaxValues(0, 1)
 	local bg = cb:CreateTexture(nil, "BACKGROUND")
@@ -1074,7 +1071,6 @@ local function buildAuras(f)
 			local exists = UnitExists(unit)
 			harmRow.oxSetUnit(exists and filter == "HARMFUL" and unit or nil)
 			helpRow.oxSetUnit(exists and filter == "HELPFUL" and unit or nil)
-			if f.castBar then f.castBar.place(exists and MAX_AURAS > 0) end
 			return
 		end
 		local shown = 0
@@ -1107,7 +1103,6 @@ local function buildAuras(f)
 			end
 		end
 		for i = shown + 1, AURA_CAP do row.buttons[i]:Hide() end
-		if f.castBar then f.castBar.place(shown > 0) end
 	end
 
 	local ev = CreateFrame("Frame", nil, f)
@@ -1691,7 +1686,6 @@ local function paintSample(f, d)
 	end
 	if d.cast and f.castBar then
 		local cb = f.castBar
-		cb.place(MAX_AURAS > 0)
 		cb.text:SetText("Rushing Charge")
 		cb.icon:SetTexture("Interface\\Icons\\Ability_Warrior_Charge")
 		cb:SetStatusBarColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])

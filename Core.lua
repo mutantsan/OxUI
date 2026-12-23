@@ -319,7 +319,9 @@ local defaults = {
 	         feed = true, feedTime = 8, feedMoney = true, feedQuality = 0, -- loot feed (feedQuality: lowest shown)
 	         feedPrice = "auction",   -- or "vendor", "none"
 	         rolls = true, rollTime = 10,                                  -- roll cards (rollTime: result stays, s)
+	         rollHideAfter = "never", -- roll card goes away after your "pass", "greed" (or pass), "any" choice
 	         rollList = "hover" },    -- who rolled what: on "hover", or "always"
+	tip = { anchor = "fixed", hideCombat = false },   -- tooltips: "fixed" (Move frames) or "mouse"; unit ones hidden in combat
 	ct = {},            -- combat text (CombatText.lua fills its defaults)
 	upcoming = { show = "all", ahead = 0, price = true, total = true, chat = false, banner = true },   -- spell book tab (show: "all", "new", "ranks"; ahead: levels, 0 = all)
 	raidName = 10,      -- raid frames: name size

@@ -1068,6 +1068,10 @@ GROUPS = {
 		{ "check", "Roll cards", function() return A.db.loot.rolls end,
 			function(v) A.db.loot.rolls = v; lootRefresh() end,
 			"Replaces Blizzard's roll windows: Need, Greed and Pass, with everyone's choice and number." },
+		{ "choice", "Hide after", function()
+			return { { "never", "Never" }, { "pass", "Pass" }, { "greed", "Greed or pass" }, { "any", "Need, greed or pass" } }
+		end, function() return A.db.loot.rollHideAfter or "never" end,
+			function(v) A.db.loot.rollHideAfter = v; lootRefresh() end },
 		{ "choice", "Table of rolls", function()
 			return { { "hover", "Tooltip, on hover" }, { "always", "Inside the card" } }
 		end, function() return A.db.loot.rollList or "hover" end,
@@ -1092,6 +1096,12 @@ GROUPS = {
 		end },
 	} },
 	{ name = "Tooltips", part = "tooltip", items = {
+		{ "choice", "Position", function()
+			return { { "fixed", "Fixed spot" }, { "mouse", "At the mouse" } }
+		end, function() return A.db.tip.anchor end, function(v) A.db.tip.anchor = v end },
+		{ "check", "Hide unit tooltips in combat", function() return A.db.tip.hideCombat end,
+			function(v) A.db.tip.hideCombat = v end },
+		{ "button", "Move frames", toggleMove, true },
 		{ "button", "Preview", function()
 			if A.db.modules.tooltip ~= false then A.PreviewTooltips() else A.Print("the tooltips part is off") end
 		end },

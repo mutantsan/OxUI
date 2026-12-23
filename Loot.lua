@@ -723,9 +723,9 @@ local SHOW_END = 5   -- seconds it opens by itself when a roll of yours is decid
 local function tableCard()
 	local now, last = GetTime(), nil
 	for _, c in ipairs(cards) do
-		if c:IsMouseOver() then return c end
+		if not c.gone and c:IsMouseOver() then return c end
 		local me = c.people.me
-		if c.doneAt and c.winner and me and KIND[me.kind] and now - c.doneAt < SHOW_END
+		if not c.gone and c.doneAt and c.winner and me and KIND[me.kind] and now - c.doneAt < SHOW_END
 			and (not last or c.doneAt >= last.doneAt) then last = c end
 	end
 	return last
@@ -750,6 +750,24 @@ local function dropCard(c)
 	c.sim = nil
 	pool[#pool + 1] = c
 	layoutCards()
+end
+
+-- Out of sight once you have chosen. It stays in `cards` until the roll is surely
+-- over: what is still said about it must not land on another card of the same item.
+local function putAway(c)
+	c.gone = true
+	c:Hide()
+	C_Timer.After(math.max(0, c.endTime - GetTime()) + 12, function() dropCard(c) end)
+end
+
+-- "Hide after": does this choice put the card away? kind is nil while only known
+-- to be closed (time ran out, say); the chat line or the history tells soon after.
+local function hidesAfter(kind)
+	local after = cfg().rollHideAfter
+	if after == "any" then return true end
+	if after == "pass" then return kind == "pass" end
+	if after == "greed" then return kind ~= nil and kind ~= "need" and kind ~= "off" end
+	return false
 end
 
 local function cardLine(c, i)
@@ -1025,15 +1043,19 @@ function drawCard(c)
 	c.bar:SetShown(not c.doneAt)
 	c.close:SetShown(not c.open)   -- closing an open roll would hide the choice
 	c:SetHeight(y + 6)
+	-- not at the click: a bind confirmation may still be declined
+	if not c.gone and not choosing and hidesAfter(mine ~= "wait" and mine or c.clicked) then putAway(c) end
 	layoutCards()
 end
 
 function layoutCards()
 	local y = 0
 	for _, c in ipairs(cards) do
-		c:ClearAllPoints()
-		c:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, -y)
-		y = y + c:GetHeight() + 10
+		if not c.gone then
+			c:ClearAllPoints()
+			c:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, -y)
+			y = y + c:GetHeight() + 10
+		end
 	end
 end
 
@@ -1052,7 +1074,7 @@ local function startRoll(id, seconds, link, info, sim)
 	c.texture, c.title, c.count, c.quality = info.icon, info.title, info.count, info.quality
 	c.duration = math.max(1, seconds)
 	c.endTime = GetTime() + c.duration
-	c.people, c.open = {}, true
+	c.people, c.open, c.gone = {}, true, nil
 	c.groupSize = sim and sim.size or GetNumGroupMembers()
 	c.clicked, c.history, c.doneAt, c.expires, c.allPassed = nil, nil, nil, nil, nil
 	c.seen = 1

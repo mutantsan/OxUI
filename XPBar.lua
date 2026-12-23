@@ -2,7 +2,8 @@
 -- bar centered under the main action bar.
 --   * experience in steel blue inside a forged casing, rested XP as a paler run ahead of it
 --   * tick marks every 10%, fill glides instead of jumping
---   * hover: a tooltip with level, numbers, percent, to go, rested, reputation
+--   * hover: a tooltip with level, numbers, percent, to go, rested, reputation,
+--     and this session: experience gained, per hour, time to the next level
 --   * while leveling, a watched reputation ("Show as Experience Bar") runs as a
 --     strip in the bottom half of the same trough, in its standing's color
 --   * at max level (or XP off) it shows the watched reputation instead
@@ -30,6 +31,45 @@ end
 
 local info = {}   -- what the tooltip shows, filled by update()
 
+-- This session: from login to logout, kept over a /reload (OxUICharDB.xpSession).
+local session
+local function startSession(login)
+	local s = A.char.xpSession
+	if login or type(s) ~= "table" then
+		s = { start = time(), gained = 0, levels = 0 }
+		A.char.xpSession = s
+	end
+	session = s
+end
+
+local function sample()
+	local cur, max = UnitXP("player"), UnitXPMax("player")
+	if not session or max <= 0 then return end
+	local was, wasMax = session.cur, session.max
+	if was and (cur < was or max ~= wasMax) then   -- a new level: the rest of the old one, and this one so far
+		session.gained = session.gained + math.max(0, wasMax - was) + cur
+		session.levels = session.levels + 1
+	elseif was then
+		session.gained = session.gained + cur - was
+	end
+	session.cur, session.max = cur, max
+end
+
+-- a moment later: at a new level the numbers don't all change at once
+local waiting
+local function track()
+	if waiting then return end
+	waiting = true
+	C_Timer.After(0.5, function() waiting = nil; sample() end)
+end
+
+local function span(sec)
+	local m = math.floor(sec / 60 + 0.5)
+	if m < 1 then return "under 1m" end
+	if m < 60 then return m .. "m" end
+	return format("%dh %02dm", math.floor(m / 60), m % 60)
+end
+
 -- Watched faction: name, standing label, value and span within the standing, color.
 local function watched()
 	local data = C_Reputation and C_Reputation.GetWatchedFactionData and C_Reputation.GetWatchedFactionData()
@@ -56,6 +96,7 @@ local function update()
 	if not maxLevel() then
 		local cur, max = UnitXP("player"), UnitXPMax("player")
 		local rest = GetXPExhaustion() or 0
+		track()
 		if max <= 0 then max = 1 end
 		fill:SetStatusBarColor(XP_COLOR[1], XP_COLOR[2], XP_COLOR[3])
 		fill:SetMinMaxValues(0, max)
@@ -190,6 +231,19 @@ local function build()
 				tt:AddDoubleLine("Rested", fmt(x.rest) .. "  (" .. pct(x.rest, x.max) .. ")",
 					dim[1], dim[2], dim[3], RESTED[1], RESTED[2], RESTED[3])
 			end
+			if session then
+				local played = math.max(0, time() - session.start)
+				local function row(label, value) tt:AddDoubleLine(label, value, dim[1], dim[2], dim[3], 1, 1, 1) end
+				tt:AddLine(" ")
+				tt:AddDoubleLine("This session", span(played), acc[1], acc[2], acc[3], 1, 1, 1)
+				row("Gained", fmt(session.gained))
+				if session.levels > 0 then row("Levels", "+" .. session.levels) end
+				if session.gained > 0 and played >= 60 then   -- before a minute the rate means nothing
+					local rate = session.gained / played
+					row("Per hour", fmt(math.floor(rate * 3600 + 0.5)))
+					row("Next level in", span((x.max - x.cur) / rate))
+				end
+			end
 		end
 		local r = info.rep
 		if r then
@@ -295,7 +349,8 @@ A.Module("xpbar", function()
 	                     "PLAYER_REGEN_ENABLED" }) do
 		pcall(ev.RegisterEvent, ev, e)
 	end
-	ev:SetScript("OnEvent", function(_, e)
+	ev:SetScript("OnEvent", function(_, e, login)
+		if e == "PLAYER_ENTERING_WORLD" and (login or not session) then startSession(login) end
 		if e == "PLAYER_ENTERING_WORLD" or e == "EDIT_MODE_LAYOUTS_UPDATED" or e == "PLAYER_REGEN_ENABLED" then
 			place()
 			C_Timer.After(1, place)

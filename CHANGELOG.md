@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Unit tooltips: names in class or reaction color, the level in its difficulty color, a colored Elite, Rare or Boss mark, a dimmer guild, "Targeting: X" (red when it is you) and health in numbers on the bar, which is a little taller for it.
+- Item tooltips: the frame takes the item's quality color (uncommon and better), the icon stands beside the name, and how many you have and the vendor price are added, unless Syndicator, Auctionator, TradeSkillMaster or the game already shows them.
+- Tooltips: "Position" is a fixed spot, moved with Move frames, or at the mouse. "Hide unit tooltips in combat" is new, off by default.
+- With Leatrix Plus's "Enhance tooltip" on, OxUI leaves unit tooltips and their position to it.
+- Loot rolls: "Hide after" puts a roll card away once you pass, greed or pass, or make any choice, instead of keeping it until everyone has chosen. Never by default.
+- Target frame: the cast bar sits above the frame, no longer over the class panel, and stays put when debuffs come and go.
+- XP bar: its tooltip shows this session: time, experience gained, levels, experience per hour and time to the next level. A reload doesn't reset it.
+
 ## 0.4.0
 
 - Names in Cyrillic, Korean and Chinese letters show properly on unit, party and raid frames, nameplates and loot rolls, instead of boxes.
