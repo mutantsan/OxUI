@@ -38,9 +38,7 @@ local DEFAULT_POS = {
 	tot    = { "CENTER", "UIParent", "CENTER", 450, -207 },
 	-- left of center, its debuff column clear of the player frame (which ends at x -370)
 	party  = { "TOPRIGHT", "UIParent", "CENTER", -510, 60 },
-	-- under the player; lower for classes with combo gems in between
-	pet    = { "TOPLEFT", "OxUI_player", "BOTTOMLEFT", 0,
-	           (select(2, UnitClass("player")) == "ROGUE" or select(2, UnitClass("player")) == "DRUID") and -40 or -16 },
+	pet    = { "TOPLEFT", "OxUI_player", "BOTTOMLEFT", 0, -16 },   -- under the player
 }
 
 local frames = {}
@@ -573,7 +571,7 @@ end
 ---------------------------------------------------------------------------
 -- Player extras: combat icon, combo point gems
 ---------------------------------------------------------------------------
--- Combo points: faceted amber gems centered under the player frame. They light
+-- Combo points: faceted amber gems centered above the player frame. They light
 -- only while you have a living target: in this world the points sit on the
 -- target, and a killing blow would otherwise leave one lit on the corpse.
 local GEM, STEP = 16, 26          -- diamond side (it shows ~23px wide when turned), spacing
@@ -582,7 +580,7 @@ local comboHolder                  -- the built gem row, for live resizing
 local function buildCombo(f)
 	local holder = CreateFrame("Frame", nil, f)
 	holder:SetSize(10, 26)
-	holder:SetPoint("TOP", f, "BOTTOM", 0, -8)
+	holder:SetPoint("BOTTOM", f, "TOP", 0, 4)   -- below it is the consumables row
 	holder.gems = {}
 
 	-- each diamond remembers how much smaller than GEM it is, so a new gem size

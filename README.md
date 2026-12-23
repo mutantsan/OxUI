@@ -10,8 +10,8 @@ steel-blue bars. Or one of the flat themes, if you'd rather. Every part can be s
 Type `/ox` (or open OxUI from the addon compartment) for the settings window.
 
 **Move frames** (bottom left of the settings) shows a handle on everything that can move:
-unit frames, party, class panel, cast bar, action bars, minimap, XP bar, chat, quest tracker, buffs, debuffs and
-consumables. Dragging snaps to a grid; hold **Shift** to place freely. Right-click a handle to put that
+unit frames, party, class panel, cast bar, action bars, minimap, XP bar, chat, quest tracker, quest timers,
+buffs, debuffs and consumables. Dragging snaps to a grid; hold **Shift** to place freely. Right-click a handle to put that
 one thing back. Move mode locks itself when combat starts.
 
 ## What it changes

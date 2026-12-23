@@ -415,6 +415,7 @@ local function build()
 
 	-- Gold frame around everything
 	border = A.Frame(Minimap, 16)
+	A.MinimapEdge = border   -- the quest timers dock under it
 	border:SetPoint("TOPLEFT", header, "TOPLEFT", -OUT, OUT)
 	border:SetPoint("BOTTOMRIGHT", footer, "BOTTOMRIGHT", OUT, -OUT)  -- re-anchored below the micro menu
 	border:SetBackdropBorderColor(A.C.gold[1], A.C.gold[2], A.C.gold[3], 1)

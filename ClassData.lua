@@ -7,8 +7,10 @@ local I = "Interface\\Icons\\"
 
 -- Per class:
 --   stance      show the active stance / aura / form first in the top row
+--   stanceSpell name pattern of its spells: any of them stands for the whole reminder
 --   stanceNeed  glow when no form is up (paladin aura, warrior stance)
 --   blessings   paladin: blessings on you (special: up to 3, remembered)
+--   poisons     rogue: what is on each weapon
 --   groups      self-buffs: match = name patterns, cast = spells to remind with
 --               (first known; the last one you had wins)
 --   totems      shaman: the four totem slots
@@ -68,7 +70,7 @@ A.FOOD = {
 
 A.CLASS = {
 	PALADIN = {
-		stance = true, stanceNeed = true,
+		stance = true, stanceSpell = " Aura$", stanceNeed = true,
 		blessings = { "Might", "Kings", "Wisdom", "Salvation", "Light", "Sanctuary" },
 		bar = { match = { "^Seal of " }, strip = "^Seal of ", sample = "Righteousness", icon = I .. "Spell_Holy_RighteousnessAura", pulse = true },
 		cds = {
@@ -81,7 +83,7 @@ A.CLASS = {
 		},
 	},
 	WARRIOR = {
-		stance = true, stanceNeed = true,
+		stance = true, stanceSpell = " Stance$", stanceNeed = true,
 		bar = { match = { "^Battle Shout$" }, sample = "Battle Shout", icon = I .. "Ability_Warrior_BattleShout", pulse = true },
 		cds = {
 			"Overpower", "Revenge", "Shield Slam", "Mortal Strike", "Bloodthirst", "Whirlwind",
@@ -93,6 +95,7 @@ A.CLASS = {
 		},
 	},
 	ROGUE = {
+		poisons = true,
 		bar = { match = { "^Slice and Dice$" }, sample = "Slice and Dice", icon = I .. "Ability_Rogue_SliceDice" },
 		cds = {
 			"Kick", "Gouge", "Kidney Shot", "Riposte", "Ghostly Strike", "Feint", "Distract",
@@ -154,7 +157,7 @@ A.CLASS = {
 		},
 	},
 	DRUID = {
-		stance = true, stanceNeed = false,   -- caster form is a normal state
+		stance = true, stanceSpell = " Form$", stanceNeed = false,   -- caster form is a normal state
 		groups = {
 			{ key = "motw", match = { "of the Wild$" }, cast = { "Mark of the Wild" } },
 		},

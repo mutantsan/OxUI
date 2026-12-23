@@ -1,7 +1,8 @@
 -- OxUI Cooldowns: a class panel above the action bars, under the unit frames.
 -- Top to bottom:
 --   * top row (small icons): stance / aura / form, paladin blessings, the
---     class's self-buffs (glowing reminder when one is missing), shaman totems
+--     class's self-buffs and the ones you added in the settings (glowing reminder
+--     when one is missing), shaman totems
 --   * main row: an icon and a bar for the class's key timer (seal, Slice and
 --     Dice, Battle Shout, weapon imbue), with the attack timer tucked under it.
 --     Classes without one get the attack timer as the main bar.
@@ -43,6 +44,9 @@ local CONS_ROW = 6  -- its icons per line
 
 local panel, lower, auraIcon, mainIcon, mainBar, mainName, mainTime, mainEdge, swing, swingText, castSlot
 local blessIcons, groupIcons, totemIcons = {}, {}, {}
+local poisonIcons = {}                  -- rogue: main hand, off hand
+local remindIcons, reminders = {}, {}   -- buffs you added yourself: icons, and what they stand for
+local topOrder, inTop = {}, {}          -- the top row's names, in order, and as a set
 local buttons, longButtons, allButtons = {}, {}, {}   -- short row, long row, both
 local conf, class
 local demo, demoIcons   -- Preview: when it started; draws its icons
@@ -239,6 +243,7 @@ end
 local function entryTip(e)
 	if e.kind == "slot" then pcall(GameTooltip.SetInventoryItem, GameTooltip, "player", e.slot)
 	elseif e.kind == "item" then pcall(GameTooltip.SetItemByID, GameTooltip, e.id)
+	elseif e.kind == "own" then GameTooltip:AddLine(e.label, 1, 1, 1)
 	else pcall(GameTooltip.SetSpellByID, GameTooltip, e.id) end
 end
 A.CooldownTip = entryTip
@@ -345,6 +350,17 @@ local function build()
 		end)
 	end
 	for i in ipairs(conf.groups or {}) do groupIcons[i] = topIcon(buffTooltip) end
+	for i = 1, conf.poisons and 2 or 0 do
+		local slot = i == 1 and 16 or 17
+		poisonIcons[i] = topIcon(function(self)
+			if self.missing then
+				GameTooltip:AddLine("Missing", 1, 0.7, 0.3)
+				GameTooltip:AddLine("Poison your " .. (i == 1 and "main hand" or "off hand"), 1, 1, 1)
+			else
+				pcall(GameTooltip.SetInventoryItem, GameTooltip, "player", slot)
+			end
+		end)
+	end
 	if conf.totems then
 		for i = 1, 4 do
 			local b = topIcon(function(self)
@@ -355,7 +371,7 @@ local function build()
 		end
 	end
 	C_Timer.NewTicker(5, function()
-		for _, list in ipairs({ blessIcons, groupIcons }) do
+		for _, list in ipairs({ blessIcons, groupIcons, poisonIcons, remindIcons }) do
 			for _, b in ipairs(list) do if b:IsShown() and b.expires then b.showTime() end end
 		end
 	end)
@@ -419,12 +435,13 @@ end
 -- Cooldowns
 ---------------------------------------------------------------------------
 -- gone: the panel's own entries you removed; kept so they aren't added again
-local ROWS = { "short", "long", "consume", "hidden", "gone" }
+local ROWS = { "short", "long", "consume", "remind", "hidden", "gone" }
 
 -- The rows hold names. A spell goes by its own; the rest:
 --   "item:ID"           an item you dropped in, shown even at none left
 --   "slot:13" / "14"    the trinket worn there, if it can be used
 --   "auto:heal" ...     the best one in your bags (A.AUTO_ITEMS)
+--   "own:stance", "own:blessing", "own:poison", "own:<group key>"   the class's own reminders
 
 -- the class's own list, and what every class gets after it
 local function defaults()
@@ -436,23 +453,94 @@ local function defaults()
 			if not (n == "auto:mana" and (cls == "WARRIOR" or cls == "ROGUE")) then long[#long + 1] = n end
 		end
 	end
-	return c.cds or {}, long
+	local own = {}
+	if c.stance then own[#own + 1] = "own:stance" end
+	if c.blessings then own[#own + 1] = "own:blessing" end
+	if c.poisons then own[#own + 1] = "own:poison" end
+	for _, g in ipairs(c.groups or {}) do own[#own + 1] = "own:" .. g.key end
+	return c.cds or {}, long, own
+end
+
+-- the icon of a stance / aura / form: the spell's own (the bar's is a generic glow while active)
+local function formIcon(i)
+	local icon, _, _, spellID = GetShapeshiftFormInfo(i)
+	if spellID then
+		local ok, t = pcall(C_Spell.GetSpellTexture, spellID)
+		if ok and t then return t end
+		if GetSpellTexture then
+			ok, t = pcall(GetSpellTexture, spellID)
+			if ok and t then return t end
+		end
+	end
+	return icon
+end
+
+-- One of the class's own reminders, for the settings; nil while you know no spell for it.
+local STANCE_LABEL = { PALADIN = "Aura", DRUID = "Form" }
+local function ownReminder(name, key)
+	local _, cls = UnitClass("player")
+	local c = CLASS[cls] or {}
+	local label, icon
+	if key == "stance" then
+		local n = c.stance and GetNumShapeshiftForms and GetNumShapeshiftForms() or 0
+		if n == 0 then return end
+		label, icon = STANCE_LABEL[cls] or "Stance", formIcon(1)
+		for i = 1, n do
+			local _, active = GetShapeshiftFormInfo(i)
+			if active then icon = formIcon(i) end
+		end
+	elseif key == "blessing" then
+		local list = {}
+		for i, b in ipairs(c.blessings or {}) do list[i] = "Blessing of " .. b end
+		local want
+		want, icon = firstKnown(list, A.char.lastBlessing)
+		label = want and "Blessing"
+	elseif key == "poison" then
+		if c.poisons and UnitLevel("player") >= 20 then   -- poisons start at 20
+			label, icon = "Poisons", C_Item.GetItemIconByID(A.char.lastPoison and A.char.lastPoison[16] or 6947)
+		end
+	else
+		for _, g in ipairs(c.groups or {}) do
+			if g.key == key then label, icon = firstKnown(g.cast, A.char.lastBuff and A.char.lastBuff[key]) end
+		end
+	end
+	return label and { name = name, kind = "own", id = name, icon = icon, label = label } or nil
+end
+
+-- The class's own reminder a spell belongs to: any aura is "own:stance", any of the
+-- listed blessings "own:blessing"... nil: none, the spell is reminded of by itself.
+local function ownFor(name)
+	local _, cls = UnitClass("player")
+	local c = CLASS[cls] or {}
+	if c.stanceSpell and name:find(c.stanceSpell) then return "own:stance" end
+	local which = name:match("Blessing of (%a+)$")
+	for _, b in ipairs(c.blessings or {}) do if b == which then return "own:blessing" end end
+	for _, g in ipairs(c.groups or {}) do if matches(name, g.match) then return "own:" .. g.key end end
 end
 
 -- This character's spell names by row: as picked in the settings, then the class's
 -- own ones not placed yet. Spells you don't know (yet) keep their place too.
 local function spellRows()
-	local short, long = defaults()
+	local short, long, own = defaults()
 	local saved = A.char.cdSpells or {}
 	local rows, seen = {}, {}
 	local function add(row, names)
 		for _, n in ipairs(names or {}) do
-			if not seen[n] then seen[n] = true; table.insert(rows[row], n) end
+			if row == "remind" then n = ownFor(n) or n end
+			-- the class's own reminders are never gone, only hidden: nothing else brings them back
+			local to = row == "gone" and n:find("^own:") and "hidden" or row
+			if not seen[n] then seen[n] = true; table.insert(rows[to], n) end
 		end
 	end
-	for _, r in ipairs(ROWS) do rows[r] = {}; add(r, saved[r]) end
+	for _, r in ipairs(ROWS) do rows[r] = {} end
+	for _, r in ipairs(ROWS) do add(r, saved[r]) end
 	add("short", short)
 	add("long", long)
+	-- the class's own reminders come before the ones you added
+	local at = 0
+	for _, n in ipairs(own) do
+		if not seen[n] then seen[n] = true; at = at + 1; table.insert(rows.remind, at, n) end
+	end
 	return rows
 end
 
@@ -487,6 +575,8 @@ local function resolve(name)
 		if id and not (issecretvalue and issecretvalue(id)) and itemSpell(id) then
 			return { name = name, kind = "slot", slot = slot, id = id, icon = GetInventoryItemTexture("player", slot) }
 		end
+	elseif how == "own" then
+		return ownReminder(name, what)
 	elseif how == "auto" then
 		for _, id in ipairs(A.AUTO_ITEMS[what] or {}) do
 			if (itemCount(id) or 0) > 0 then
@@ -544,6 +634,15 @@ local function rebuild()
 	y = fillRow(longButtons, rows.long, LONG_SZ, y)
 	bodyH = y > start and y - 6 or ICON
 	layoutCons(rows.consume)
+	-- drawn by updateTop
+	local mine = {}
+	topOrder = rows.remind
+	wipe(inTop)
+	for _, n in ipairs(topOrder) do
+		inTop[n] = true
+		if not n:find("^own:") then mine[#mine + 1] = n end
+	end
+	reminders = knownOf(mine)
 	A.PlaceCastSlot()   -- under the last row; sizes the panel too
 	if demo then demoIcons() end
 	if A.RefreshSpellPicker then A.RefreshSpellPicker() end
@@ -709,6 +808,28 @@ local FOOD_BUFFS = { "^Well Fed$", "^Increased %a+$", "^Mana Regeneration$", "^B
 -- "weapon": goes on a weapon; "food"; "buff": an elixir and such; nil: anything else,
 -- which is only there to click
 local kindOf = {}
+-- Eaten: the use spell is only the eating; the buff to look for is Well Fed.
+local function isEaten(id)
+	local ok, hit = pcall(function()
+		local name = C_Item.GetItemSpell(id)
+		return name == "Food" or name == "Food & Drink" or name == "Refreshment"
+	end)
+	return ok and hit
+end
+-- The use text in a tooltip comes with the spell's data, later than the item's.
+-- True while it's on its way (asked for once; the row is laid out again when it comes).
+local spellAsked = {}
+local function textLoading(id)
+	local spell = itemSpell(id)
+	if not (spell and C_Spell and C_Spell.IsSpellDataCached and C_Spell.RequestLoadSpellData) then return false end
+	local ok, cached = pcall(C_Spell.IsSpellDataCached, spell)
+	if not ok or cached then return false end
+	if not spellAsked[spell] then
+		itemsLoading, spellAsked[spell] = true, true
+		pcall(C_Spell.RequestLoadSpellData, spell)
+	end
+	return true
+end
 local function consKind(id)
 	if not weaponItem then
 		weaponItem, listedBuff = {}, {}
@@ -718,6 +839,8 @@ local function consKind(id)
 	end
 	if weaponItem[id] then return "weapon" end
 	if listedBuff[id] then return listedBuff[id] end
+	-- food you asked to be reminded of, whatever its tooltip says
+	if A.char.cdRemind and A.char.cdRemind[id] and isEaten(id) then return "food" end
 	if A.char.cdBuffItems and A.char.cdBuffItems[id] then return "buff" end   -- seen giving a long buff
 	if kindOf[id] ~= nil then return kindOf[id] or nil end
 	if C_Item.IsItemDataCachedByID and not C_Item.IsItemDataCachedByID(id) then itemSpell(id) return nil end
@@ -730,6 +853,7 @@ local function consKind(id)
 			local okT, hit = pcall(function() return line.leftText:lower():find("well fed", 1, true) end)
 			if okT and hit then kind = "food" break end
 		end
+		if not kind and textLoading(id) then return nil end   -- not a "no" yet
 	end
 	kindOf[id] = kind
 	return kind or nil
@@ -897,8 +1021,8 @@ function layoutCons(names)
 	consBar:SetShown(n > 0 or A.moving)
 end
 
--- Where you dragged it, else under the player frame's left edge (below the combo
--- points or the pet, for those who have them).
+-- Where you dragged it, else under the player frame's left edge (below the pet,
+-- for those who have one).
 local function placeCons()
 	if InCombatLockdown() then return end
 	consBar:ClearAllPoints()
@@ -911,7 +1035,7 @@ local function placeCons()
 	local l, b = pf and pf:GetLeft(), pf and pf:GetBottom()
 	if l and b then
 		local k = pf:GetEffectiveScale() / UIParent:GetEffectiveScale()
-		local down = (class == "HUNTER" or class == "WARLOCK") and 64 or (class == "ROGUE" or class == "DRUID") and 40 or 8
+		local down = (class == "HUNTER" or class == "WARLOCK") and 64 or 8
 		consBar:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l * k, b * k - down)
 	else
 		consBar:SetPoint("TOPLEFT", UIParent, "CENTER", -374, -236)
@@ -943,7 +1067,7 @@ end
 ---------------------------------------------------------------------------
 -- Top row
 ---------------------------------------------------------------------------
--- Left to right: stance, blessings, self-buffs, totems; the rest of the panel
+-- Left to right: stance, blessings, self-buffs as ordered in the settings, then totems; the rest of the panel
 -- sits under it, or at the top when the row is empty. The panel's bottom stays
 -- put, so nothing moves toward the action bars.
 local function layoutRow()
@@ -953,10 +1077,20 @@ local function layoutRow()
 		if prev then f:SetPoint("TOPLEFT", prev, "TOPRIGHT", 4, 0) else f:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, 0) end
 		prev = f
 	end
-	if auraIcon:IsShown() then put(auraIcon) end
-	for _, l in ipairs({ blessIcons, groupIcons, totemIcons }) do
-		for _, b in ipairs(l) do if b:IsShown() then put(b) end end
+	local function putAll(l, what)
+		for _, b in ipairs(l) do if b:IsShown() and (not what or b.what == what) then put(b) end end
 	end
+	for _, n in ipairs(topOrder) do
+		if n == "own:stance" then putAll({ auraIcon })
+		elseif n == "own:blessing" then putAll(blessIcons)
+		elseif n == "own:poison" then putAll(poisonIcons)
+		elseif n:find("^own:") then
+			for i, g in ipairs(conf.groups or {}) do
+				if n == "own:" .. g.key then putAll({ groupIcons[i] }) end
+			end
+		else putAll(remindIcons, n) end
+	end
+	putAll(totemIcons)
 	topH = prev and (TOP_SZ + 6) or 0
 	lower:ClearAllPoints()
 	lower:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -topH)
@@ -966,6 +1100,10 @@ end
 -- Blessings on you, by the names in conf.blessings (Greater ones count).
 local function updateBlessings()
 	if not conf.blessings then return end
+	if not inTop["own:blessing"] then
+		for _, b in ipairs(blessIcons) do b.setGlow(false); b:Hide() end
+		return
+	end
 	local found, unsure = {}, false
 	for i = 1, 40 do
 		if #found >= 3 then break end
@@ -1003,13 +1141,105 @@ local function updateGroups()
 	A.char.lastBuff = A.char.lastBuff or {}
 	for i, g in ipairs(conf.groups) do
 		local b = groupIcons[i]
-		local d, index = findBuff(g.match)
-		if d then
+		local on = inTop["own:" .. g.key]
+		local d, index
+		if on then d, index = findBuff(g.match) end
+		if not on then
+			b.setGlow(false)
+			b:Hide()
+		elseif d then
 			showBuff(b, d, index)
 			pcall(function() A.char.lastBuff[g.key] = d.name .. "" end)
 		elseif index ~= true then   -- index is "uncertain" here; keep the icon as it is
 			local want, icon = firstKnown(g.cast, A.char.lastBuff[g.key])
 			if want then showMissing(b, want, icon) else b:Hide() end
+		end
+	end
+end
+
+-- The poison on a weapon, by item ID: the longest poison name in its tooltip
+-- ("Instant Poison V" is also found in "Instant Poison VI"). nil: a stone, or can't tell.
+local function poisonOn(slot)
+	local ok, data = pcall(function() return C_TooltipInfo.GetInventoryItem("player", slot) end)
+	local best, len = nil, 0
+	for _, line in ipairs(ok and data and data.lines or {}) do
+		for _, fam in ipairs(A.WEAPON_FAMILIES) do
+			for _, id in ipairs(fam) do
+				pcall(function()
+					local name = C_Item.GetItemNameByID(id)
+					if name and #name > len and line.leftText:find(name, 1, true) then best, len = id, #name end
+				end)
+			end
+		end
+	end
+	return best
+end
+
+-- Rogue: one icon per weapon, glowing while nothing is on it. True when one came or went.
+local function updatePoisons()
+	if not conf.poisons then return end
+	local on = inTop["own:poison"] and UnitLevel("player") >= 20
+	local ok, main, mainMs, _, _, off, offMs = pcall(GetWeaponEnchantInfo)
+	A.char.lastPoison = A.char.lastPoison or {}
+	local last, changed = A.char.lastPoison, false
+	for i, b in ipairs(poisonIcons) do
+		local slot = i == 1 and 16 or 17
+		local has, ms = main, mainMs
+		if i == 2 then has, ms = off, offMs end
+		local item = GetInventoryItemID("player", slot)
+		local was = b:IsShown()
+		if not on then
+			b.setGlow(false)
+			b:Hide()
+		elseif ok and not (issecretvalue and (issecretvalue(item) or issecretvalue(has) or issecretvalue(ms))) then
+			local class, subclass
+			if item then class, subclass = select(6, C_Item.GetItemInfoInstant(item)) end
+			if class ~= 2 or subclass == 20 then   -- empty, a shield..., a fishing pole
+				b.setGlow(false)
+				b:Hide()
+			elseif has then
+				local ends = GetTime() + (ms or 0) / 1000
+				-- newly put on (or another weapon): the tooltip is read only then
+				if b.missing or not was or not b.expires or b.item ~= item or math.abs(ends - b.expires) > 3 then
+					local id = poisonOn(slot)
+					if id then last[slot] = id end
+					local left = ends - GetTime()
+					showBuff(b, { icon = id and C_Item.GetItemIconByID(id) or GetInventoryItemTexture("player", slot),
+						duration = left > 1800 and 3600 or 1800, expirationTime = ends }, nil)
+					b.item = item
+				end
+			else
+				showMissing(b, "poison", C_Item.GetItemIconByID(last[slot] or 6947))
+			end
+		end
+		if b:IsShown() ~= was then changed = true end
+	end
+	return changed
+end
+
+-- The buffs you added: the same, one icon per spell.
+local function updateReminders()
+	for i = 1, math.max(#reminders, #remindIcons) do
+		local s, b = reminders[i], remindIcons[i]
+		if s and not b then b = topIcon(buffTooltip); remindIcons[i] = b end
+		if s then
+			local d, index = findBuff({ "^" .. s.name:gsub("%p", "%%%0") .. "$" })
+			if d then showBuff(b, d, index)
+			elseif index ~= true then showMissing(b, s.name, s.icon)
+			elseif b.what ~= s.name then
+				-- can't be read right now, and the icon was another buff's: no claim either way
+				b.missing, b.auraIndex, b.expires = nil, nil, nil
+				b.icon:SetTexture(s.icon)
+				b.icon:SetDesaturated(false)
+				b.cd:Clear()
+				b.setGlow(false)
+				b:Show()
+			end
+			b.what = s.name
+		else
+			b.what = nil
+			b.setGlow(false)
+			b:Hide()
 		end
 	end
 end
@@ -1031,24 +1261,11 @@ local function updateTotems()
 	end
 end
 
--- Stance / aura / form: the active one on Blizzard's stance bar, with the
--- spell's own icon (the bar shows a generic "active" glow for it).
+-- Stance / aura / form: the active one on Blizzard's stance bar.
 local function updateAura()
 	if not conf.stance then return end
 	local n = GetNumShapeshiftForms and GetNumShapeshiftForms() or 0
-	if n == 0 then auraIcon:Hide() return end
-	local function formIcon(i)
-		local icon, _, _, spellID = GetShapeshiftFormInfo(i)
-		if spellID then
-			local ok, t = pcall(C_Spell.GetSpellTexture, spellID)
-			if ok and t then return t end
-			if GetSpellTexture then
-				ok, t = pcall(GetSpellTexture, spellID)
-				if ok and t then return t end
-			end
-		end
-		return icon
-	end
+	if n == 0 or not inTop["own:stance"] then auraIcon:Hide() return end
 	local active
 	for i = 1, n do
 		local _, isActive = GetShapeshiftFormInfo(i)
@@ -1063,7 +1280,7 @@ local function updateAura()
 end
 
 local function updateTop()
-	updateAura(); updateBlessings(); updateGroups(); updateTotems()
+	updateAura(); updateBlessings(); updateGroups(); updatePoisons(); updateReminders(); updateTotems()
 	layoutRow()
 end
 
@@ -1559,13 +1776,22 @@ end
 local function spellsChanged()
 	if not panel then return end   -- the part is off: kept for when it's on
 	rebuild()
+	updateTop()
 	updateCooldowns()
 	updateCons()
 	if A.PlaceCastBar then A.PlaceCastBar() end
 end
 
 -- The consumables row is for items only: its buttons are clicked to use them.
+-- Reminders are for spells that aren't attacks: those would glow forever.
 function A.CooldownFits(name, row)
+	if name:find("^own:") then return row == "remind" or row == "hidden" end
+	if row == "remind" then
+		if name:find("^%l+:") then return false end
+		local id = spellInfo(name)
+		local ok, bad = pcall(function() return C_Spell.IsSpellHarmful(id) and true or false end)
+		return not (ok and bad)
+	end
 	return row ~= "consume" or name:find("^item:") ~= nil or name:find("^auto:") ~= nil
 end
 
@@ -1580,7 +1806,13 @@ end
 -- Put a spell or item in a row, before another one (or last).
 function A.MoveCooldownSpell(name, row, before)
 	if name == before or not A.CooldownFits(name, row) then return end
-	local rows = without(name)
+	local own = row == "remind" and ownFor(name)
+	if own == before then before = nil end
+	local rows = without(own or name)
+	if own then
+		for i = #rows.hidden, 1, -1 do if rows.hidden[i] == name then table.remove(rows.hidden, i) end end
+		name = own
+	end
 	local at = #rows[row] + 1
 	for i, n in ipairs(rows[row]) do if n == before then at = i break end end
 	table.insert(rows[row], at, name)
@@ -1590,6 +1822,7 @@ end
 
 -- the row it belongs in by itself; nil: it was added by hand
 local function homeRow(name)
+	if name:find("^own:") then return "remind" end
 	local short, long = defaults()
 	for _, n in ipairs(short) do if n == name then return "short" end end
 	for _, n in ipairs(long) do if n == name then return "long" end end
@@ -1597,13 +1830,20 @@ end
 
 -- Shown -> hidden; hidden -> its own row, else by what it is.
 function A.ToggleCooldownSpell(name, row)
-	if row ~= "hidden" then return A.MoveCooldownSpell(name, "hidden") end
+	A.char.cdWas = A.char.cdWas or {}   -- hidden reminders: they go back there
+	if row ~= "hidden" then
+		A.char.cdWas[name] = row == "remind" and row or nil
+		return A.MoveCooldownSpell(name, "hidden")
+	end
+	if A.char.cdWas[name] then return A.MoveCooldownSpell(name, A.char.cdWas[name]) end
 	local id = tonumber(name:match("^item:(%d+)$"))
 	A.MoveCooldownSpell(name, homeRow(name) or (id and (consKind(id) and "consume" or "long")) or "short")
 end
 
 -- Dragged out of the window: removed. Back by dropping it in again, or Reset spells.
+-- The class's own reminders are only hidden.
 function A.RemoveCooldownSpell(name)
+	if name:find("^own:") then return A.MoveCooldownSpell(name, "hidden") end
 	if homeRow(name) then return A.MoveCooldownSpell(name, "gone") end
 	A.char.cdSpells = without(name)
 	spellsChanged()
@@ -1639,7 +1879,7 @@ function A.ToggleConsumableReminder(name)
 end
 
 function A.ResetCooldownSpells()
-	A.char.cdSpells, A.char.cdRemind = nil, nil
+	A.char.cdSpells, A.char.cdRemind, A.char.cdWas = nil, nil, nil
 	spellsChanged()
 end
 
@@ -1667,7 +1907,7 @@ local function liveTune()
 	for _, b in ipairs(longButtons) do b:SetSize(LONG_SZ, LONG_SZ) end
 	for _, b in ipairs(allButtons) do b.flash = nil end   -- made again at the new size
 	auraIcon:SetSize(TOP_SZ, TOP_SZ)
-	for _, l in ipairs({ blessIcons, groupIcons, totemIcons }) do
+	for _, l in ipairs({ blessIcons, groupIcons, poisonIcons, remindIcons, totemIcons }) do
 		for _, b in ipairs(l) do b:SetSize(TOP_SZ, TOP_SZ) end
 	end
 	swing:SetHeight(SWING_H)
@@ -1705,11 +1945,16 @@ A.Module("cooldowns", function()
 		if rowsDirty then
 			rowsDirty = false
 			rebuild()
+			updateTop()
 			cooldownsSoon()
 			updateCons()
 		end
 		con = con + el
-		if con > 1 or consSoon then con, consSoon = 0, false; updateCons() end   -- weapon coatings run out without an event
+		if con > 1 or consSoon then   -- weapon coatings run out without an event
+			con, consSoon = 0, false
+			updateCons()
+			if updatePoisons() then layoutRow() end
+		end
 		if cdDirty then updateCooldowns() end   -- once a frame, however many events came
 		if timerIdle then
 			idle = idle + el
@@ -1731,7 +1976,7 @@ A.Module("cooldowns", function()
 	local ev = CreateFrame("Frame")
 	for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB",
 	                     "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_USABLE", "BAG_UPDATE_COOLDOWN",
-	                     "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "ITEM_DATA_LOAD_RESULT",
+	                     "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "ITEM_DATA_LOAD_RESULT", "SPELL_DATA_LOAD_RESULT",
 	                     "PLAYER_TARGET_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
 	                     "PLAYER_ENTER_COMBAT", "PLAYER_LEAVE_COMBAT",
 	                     "START_AUTOREPEAT_SPELL", "STOP_AUTOREPEAT_SPELL", "PLAYER_TOTEM_UPDATE",
@@ -1774,7 +2019,7 @@ A.Module("cooldowns", function()
 			if consLater then A.CooldownsRelayout() end
 		end
 		if e == "BAG_UPDATE_DELAYED" or e == "PLAYER_EQUIPMENT_CHANGED" then return A.CooldownsRelayout() end
-		if e == "ITEM_DATA_LOAD_RESULT" then
+		if e == "ITEM_DATA_LOAD_RESULT" or e == "SPELL_DATA_LOAD_RESULT" then
 			if itemsLoading then itemsLoading = false; A.CooldownsRelayout() end
 			return
 		end
@@ -1798,7 +2043,8 @@ A.Module("cooldowns", function()
 			updateMain()
 		end
 		if e:find("SHAPESHIFT") or e == "PLAYER_ENTERING_WORLD" or e == "SPELLS_CHANGED"
-			or e == "UNIT_AURA" or e == "PLAYER_TOTEM_UPDATE" then
+			or e == "UNIT_AURA" or e == "PLAYER_TOTEM_UPDATE"
+			or e == "PLAYER_REGEN_ENABLED" then   -- buffs can be read again
 			updateTop()
 		end
 		cooldownsSoon()

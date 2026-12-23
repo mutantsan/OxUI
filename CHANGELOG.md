@@ -7,8 +7,14 @@
 - Tooltips: "Position" is a fixed spot, moved with Move frames, or at the mouse. "Hide unit tooltips in combat" is new, off by default.
 - With Leatrix Plus's "Enhance tooltip" on, OxUI leaves unit tooltips and their position to it.
 - Loot rolls: "Hide after" puts a roll card away once you pass, greed or pass, or make any choice, instead of keeping it until everyone has chosen. Never by default.
+- Class panel: "Reminders" in the Cooldowns settings: the stance or aura, blessing and self-buffs of the top row, to reorder or hide. Drop more of your own buffs there from the spell book; they glow while missing.
 - Target frame: the cast bar sits above the frame, no longer over the class panel, and stays put when debuffs come and go.
+- Hidden Blizzard frames that the game moves during combat are put away again when it ends, instead of in the middle of it.
+- Quest tracker: timed quests get a stopwatch and a bar that runs out, in place of the Quest Timers window. The quest and its objectives are on hover. It sits under the minimap and moves with Move frames.
 - XP bar: its tooltip shows this session: time, experience gained, levels, experience per hour and time to the next level. A reload doesn't reset it.
+- Consumables: food stops pulsing once you are Well Fed. Some foods were taken for an elixir and kept pulsing.
+- Combo points sit above the player frame, clear of the consumables row.
+- Class panel: rogues get a poison reminder for each weapon in the top row. It glows while nothing is on the weapon and shows the time left otherwise. It is under Reminders in the Cooldowns settings, to move or hide.
 
 ## 0.4.0
 

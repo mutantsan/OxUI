@@ -343,6 +343,19 @@ local defaults = {
 A.hider = CreateFrame("Frame")
 A.hider:Hide()
 
+-- Re-parented by Blizzard in combat: they go back when it ends. Any frame waits, not
+-- just protected ones: a frame can become protected after it was retired, and the
+-- hider itself is once a protected frame sits in it. They were hidden, so stay unseen.
+local strays = {}
+local strayWatch = CreateFrame("Frame")
+strayWatch:SetScript("OnEvent", function(self)
+	self:UnregisterEvent("PLAYER_REGEN_ENABLED")
+	for o in pairs(strays) do
+		strays[o] = nil
+		if o.oxRetired and o:GetParent() ~= A.hider then o:SetParent(A.hider) end
+	end
+end)
+
 -- Retired things stay retired: if Blizzard re-parents one later, it goes back.
 function A.Retire(obj)
 	if not obj then return end
@@ -360,7 +373,13 @@ function A.Retire(obj)
 		if not obj.oxHooked then
 			obj.oxHooked = true
 			hooksecurefunc(obj, "SetParent", function(o, p)
-				if o.oxRetired and p ~= A.hider and not (protected and InCombatLockdown()) then o:SetParent(A.hider) end
+				if not o.oxRetired or p == A.hider then return end
+				if InCombatLockdown() then
+					strays[o] = true
+					strayWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
+				else
+					o:SetParent(A.hider)
+				end
 			end)
 		end
 	end

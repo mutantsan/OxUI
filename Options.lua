@@ -427,8 +427,8 @@ local function choice(parent, text, getOptions, get, set)
 end
 
 ---------------------------------------------------------------------------
--- Spell picker for the class panel: four boxes (short row, long row,
--- consumables, hidden).
+-- Spell picker for the class panel: five boxes (short row, long row,
+-- consumables, reminders, hidden).
 -- Click hides or shows a spell, right-click sets a consumable's reminder (amber
 -- corner: on), dragging moves it, dragging it out of the window
 -- removes it; spells from the spell book and items from the bags can be dropped in.
@@ -437,7 +437,7 @@ end
 local function spellPicker(parent)
 	local WIDTH, HEIGHT, PAD, SPACE = 352, 70, 5, 4
 	local holder = CreateFrame("Frame", nil, parent)
-	holder:SetSize(WIDTH, 4 * (HEIGHT + 26))
+	holder:SetSize(WIDTH, 5 * (HEIGHT + 26))
 	local zones = {}
 	local dragged   -- { name, row } while an icon is on the cursor
 
@@ -584,7 +584,10 @@ local function spellPicker(parent)
 				GameTooltip:AddLine(on and "Glows when missing. Right-click: only when needed."
 					or "Only when needed. Right-click: glow when missing.", A.C.amber[1], A.C.amber[2], A.C.amber[3])
 			end
-			GameTooltip:AddLine("Drag it out of the window to remove it.", A.C.amber[1], A.C.amber[2], A.C.amber[3])
+			local own = self.spell.kind == "own"
+			if not (own and z.row == "hidden") then
+				GameTooltip:AddLine("Drag it out of the window to " .. (own and "hide" or "remove") .. " it.", A.C.amber[1], A.C.amber[2], A.C.amber[3])
+			end
 			GameTooltip:Show()
 		end)
 		b:SetScript("OnLeave", GameTooltip_Hide)
@@ -594,6 +597,7 @@ local function spellPicker(parent)
 	local DROP = "Spells from your spell book and items from your bags can be dropped here."
 	for i, def in ipairs({ { "short", "Short cooldowns", DROP }, { "long", "Long cooldowns", DROP },
 		{ "consume", "Consumables", "Drop elixirs, food, poisons, oils and stones here. Click them on their own bar to use them; they glow while missing on you or your weapon. Right-click one here to turn its glow on or off." },
+		{ "remind", "Reminders", "Drop your own buffs from the spell book here. They show in the panel's top row and glow while missing." },
 		{ "hidden", "Hidden", DROP } }) do
 		local z = CreateFrame("Frame", nil, holder)
 		z:SetSize(WIDTH, HEIGHT)
@@ -852,7 +856,7 @@ GROUPS = {
 			function(v) A.db.cdFlash = v end },
 		{ "button", "Preview", previewCooldowns },
 		{ "heading", "Spells and items" },
-		{ "spells", "Short cooldowns, long cooldowns, consumables, trinkets, potions, hidden spells" },
+		{ "spells", "Short cooldowns, long cooldowns, consumables, trinkets, potions, reminders, missing buffs, hidden spells" },
 		{ "button", "Reset spells", function() A.ResetCooldownSpells(); refreshAll() end, nil,
 			"This character's rows, back to how they were at first." },
 		{ "check", "Swap hands", function() return A.db.consSwap end,
