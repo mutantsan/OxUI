@@ -35,8 +35,10 @@ Settings window
 
 Changed
 
+- Tokyo Night is the default style. The style you use now stays.
 - Class panel: long cooldowns have the larger icons now. Sizes you set yourself stay.
 - Consumables start on top of the player frame, unless you moved them.
+- The loot feed starts further left, clear of a long quest tracker, unless you moved it.
 - Target frame: the cast bar sits above the frame and stays put.
 - Casts you can't interrupt are grey with a shield. An interrupted cast turns red and says who did it.
 - With Leatrix Plus's "Enhance tooltip" on, OxUI leaves unit tooltips and their position to it.
@@ -48,6 +50,12 @@ Fixed
 - Hidden Blizzard frames no longer come back after a fight.
 - Micro menu errors when one of its buttons hides.
 - Class panel: the attack timer no longer overlaps the buff bar above it.
+- New characters start with OxUI's action bars and a larger chat in the bottom left corner: OxUI makes them an "OxUI" Edit Mode layout, as Blizzard's presets can't be changed.
+- In that layout, Action Bars 6 to 8 stack above the others, and bars 5 and 4 sit left and right of them, once you switch them on.
+- The gryphons and the dividers between action buttons are gone.
+- A small dark square from Blizzard's empty micro menu no longer shows at the bottom of the screen.
+- Lined-up action bars stay clear of the experience bar.
+- The chat opens on the General tab the first time.
 
 ## 0.4.0
 

@@ -916,7 +916,7 @@ GROUPS = {
 			"One flash when a cooldown ends, not after the global cooldown." },
 		{ "button", "Line up bars", function()
 			if A.SetBarSize then A.SetBarSize(math.floor((A.db.barScale or 0.7) * 100 + 0.5)) end
-		end, "Stacks the bars again after you moved them in Edit Mode." },
+		end, "Stacks the bars again after you moved them in Edit Mode. In the OxUI layout, new bars join the stack by themselves." },
 		{ "button", "Restore Edit Mode", function()
 			if A.RestoreEditLayout then A.RestoreEditLayout() end
 		end, "Your Edit Mode layout from before OxUI changed it." },

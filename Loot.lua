@@ -448,7 +448,7 @@ local function buildFeed()
 	feed.tick:Hide()
 	feed.tick:SetScript("OnUpdate", tickFeed)
 	sizeFeed()
-	placeFeed = placer("lootfeed", feed, "RIGHT", "RIGHT", -16, 0)
+	placeFeed = placer("lootfeed", feed, "RIGHT", "RIGHT", -300, 0)   -- clear of a long quest tracker (280 wide)
 	placeFeed()
 	A.RegisterMover({ key = "lootfeed", label = "Loot feed", target = feed, place = placeFeed, point = "TOPRIGHT",
 		enabled = function() return cfg().feed end })

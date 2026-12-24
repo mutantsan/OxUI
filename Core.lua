@@ -37,7 +37,7 @@ A.C = {
 ---------------------------------------------------------------------------
 -- Styles: the whole look in one place. Chosen in the settings window (Style),
 -- applied once at load before any part builds, so a change needs a reload.
---   iron    forged iron frames, aged paper, charcoal (default)
+--   iron    forged iron frames, aged paper, charcoal
 --   gold    the same with thin gold frames
 -- Flat themes (after the editor color schemes): 1px borders (accent on main
 -- frames, muted on small ones), solid panels, a mono font, no art or shadows.
@@ -50,9 +50,9 @@ A.C = {
 --           cyan fills (an original cyberpunk-style palette)
 ---------------------------------------------------------------------------
 A.STYLES = {
+	{ key = "tokyo",   name = "Tokyo Night" },   -- the default
 	{ key = "iron",    name = "Forged iron" },
 	{ key = "gold",    name = "Gold" },
-	{ key = "tokyo",   name = "Tokyo Night" },
 	{ key = "nord",    name = "Nord" },
 	{ key = "onedark", name = "One Dark Pro" },
 	{ key = "bw",      name = "Black'n'White" },
@@ -181,7 +181,7 @@ local PALETTES = {
 	},
 }
 
-function A.Style() return (A.db and A.db.style) or "iron" end
+function A.Style() return (A.db and A.db.style) or "tokyo" end
 -- Iron casing art (bar finials etc.); gold and flat styles use plain frames.
 function A.Iron() return A.Style() == "iron" end
 -- Flat: 1px borders, no art, no shadows.
@@ -297,7 +297,7 @@ local defaults = {
 	minimapMenu = true, -- the ox on the minimap banner, opens the settings
 	coords  = true,     -- coordinates in the minimap footer
 	hideBags = true,    -- hide the bag buttons next to the micro menu
-	style = "iron",     -- look: "iron" (default), "gold", or a flat theme; see A.STYLES
+	style = "tokyo",    -- look: a flat theme, "iron" or "gold"; see A.STYLES
 	bloodHealth = true, -- crimson liquid health fills (reaction shown as a thin top strip)
 	barScale = 0.7,     -- action bar size (Edit Mode icon size, steps of 10)
 	showEmpty = true,   -- empty action slots drawn faded (false: invisible)

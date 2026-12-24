@@ -7,7 +7,8 @@
 --   * hover / pressed / checked are soft amber washes
 --   * short hotkeys (s1, c2, M4, WU); macro names hidden unless turned on
 --   * empty slots fade back to 30%
---   * the gryphons stay
+--   * the gryphons and dividers go too
+--   * a character on a Blizzard preset gets an Edit Mode layout of OxUI's own, once
 
 local _, A = ...
 
@@ -241,6 +242,17 @@ local function frameBar(bar)
 
 	fade(bar.BorderArt)
 	fade(bar.Background)
+	fade(bar.EndCaps)   -- gryphons / wyverns
+	-- the dividers between the main bar's buttons come from a pool, taken again on each update
+	if bar.UpdateDividers then
+		local function noDividers()
+			for _, pool in ipairs({ bar.HorizontalDividersPool or false, bar.VerticalDividersPool or false }) do
+				if pool then for d in pool:EnumerateActive() do fade(d) end end
+			end
+		end
+		hooksecurefunc(bar, "UpdateDividers", noDividers)
+		noDividers()
+	end
 	if bar.ActionBarPageNumber and bar.ActionBarPageNumber.Text then
 		bar.ActionBarPageNumber.Text:SetFont(A.FONT_TITLE, A.FS(13), "OUTLINE")
 	end
@@ -434,9 +446,17 @@ end
 --     which side they are on now, bottom-aligned with it, outward in order
 --   * the stance bar (paladin auras, forms, stances) sits on top of the stack
 --     at its left edge, the pet bar on top at its right edge
--- Only the bars along the bottom of the screen take part.
+-- Only the bars along the bottom of the screen take part. In OxUI's own layout, so do
+-- the others while they are where Blizzard starts them (JOIN).
 ---------------------------------------------------------------------------
 local ROW_GAP, SIDE_GAP = 3, 6
+local OWN = "OxUI"   -- the name of that layout
+
+-- Action Bars 6, 7 and 8 become more rows, 5 and 4 the blocks left and right of them.
+local JOIN = { MultiBar5 = "row", MultiBar6 = "row", MultiBar7 = "row", MultiBarLeft = "left", MultiBarRight = "right" }
+local function joins(bar, sys, layout)
+	return layout.layoutName == OWN and sys.isInDefaultPosition and JOIN[bar:GetName() or ""] or nil
+end
 
 function A.LineUpBars(quiet)
 	local function fail(msg) if not quiet then A.Print(msg) end return false end
@@ -459,10 +479,23 @@ function A.LineUpBars(quiet)
 		if bar and bar:IsShown() then
 			local l, b, w, h = rectOf(bar)
 			local inBlock = A.db.barBlock and bar:GetName() and A.db.barBlock[bar:GetName()]
-			if l and (b < UIParent:GetHeight() * 0.35 or inBlock) then
-				local e = { bar = bar, l = l, b = b, w = w, h = h, cx = l + w / 2 }
-				sysOf[bar] = sys
-				if not TOP[bar] then
+			local join = joins(bar, sys, layout)
+			if l and (b < UIParent:GetHeight() * 0.35 or inBlock or join) then
+				local e = { bar = bar, l = l, b = b, w = w, h = h, cx = l + w / 2, index = sys.systemIndex, new = sys.isInDefaultPosition }
+				if join and not TOP[bar] then
+					sysOf[bar] = sys
+					if join == "row" then
+						rows[#rows + 1] = e
+					else
+						e.cx = join == "left" and -1e5 or 1e5
+						blocks[#blocks + 1] = e
+					end
+				elseif not TOP[bar] and h > w * 2 and sys.isInDefaultPosition then
+					-- a column still at the screen's edge: not part of this
+				elseif TOP[bar] then
+					sysOf[bar] = sys
+				else
+					sysOf[bar] = sys
 					if w >= h * 2 then rows[#rows + 1] = e else blocks[#blocks + 1] = e end
 					minB = math.min(minB or b, b)
 					if w >= h * 2 then sumX, n = sumX + e.cx, n + 1 end
@@ -470,7 +503,7 @@ function A.LineUpBars(quiet)
 			end
 		end
 	end
-	if #rows == 0 then return fail("no action bars along the bottom to line up") end
+	if #rows == 0 or not minB or n == 0 then return fail("no action bars along the bottom to line up") end
 
 	-- rows: main bar first, then by current height on screen
 	local main = MainActionBar or MainMenuBar
@@ -478,7 +511,21 @@ function A.LineUpBars(quiet)
 		if x.bar == main then return true elseif y.bar == main then return false end
 		return x.b < y.b
 	end)
+	-- in OxUI's layout a bar not placed yet goes above the lower-numbered ones
+	if layout.layoutName == OWN then
+		local old, new = {}, {}
+		for _, r in ipairs(rows) do table.insert((r.new and r.bar ~= main) and new or old, r) end
+		table.sort(new, function(x, y) return x.index < y.index end)
+		for _, r in ipairs(new) do
+			local at = 1
+			for i, o in ipairs(old) do if o.index < r.index then at = i + 1 end end
+			table.insert(old, at, r)
+		end
+		rows = old
+	end
 	local cx = sumX / n
+	-- clear of the experience bar below
+	minB = math.max(minB, A.XPBarTop and A.XPBarTop() or 0)
 	local y, stackW = minB, 0
 	local placed = {}
 	for _, r in ipairs(rows) do
@@ -690,6 +737,151 @@ function A.SetBarSize(pct, quiet)
 	return true
 end
 
+---------------------------------------------------------------------------
+-- OxUI's own layout. Blizzard's presets can't be changed, and a new character
+-- starts on one: it gets a copy of the preset, without the bar art and with a
+-- larger chat in the corner. Once per character; picking another layout in Edit Mode later stays.
+---------------------------------------------------------------------------
+local function setSetting(sys, setting, value)
+	for _, st in ipairs(sys.settings or {}) do
+		if st.setting == setting then st.value = value end
+	end
+end
+
+-- Bars 4 and 5 as blocks of three columns, as tall as four rows. True if that changed them.
+local SIDE_ROWS = 3
+local function shapeSide(sys)
+	local E = Enum.EditModeActionBarSetting
+	if not E then return false end
+	for _, st in ipairs(sys.settings or {}) do
+		if st.setting == E.NumRows and st.value ~= SIDE_ROWS then
+			setSetting(sys, E.Orientation, 1)
+			setSetting(sys, E.NumRows, SIDE_ROWS)
+			setSetting(sys, E.IconPadding, 4)
+			return true
+		end
+	end
+	return false
+end
+
+local function dressLayout(layout)
+	local S, E = Enum.EditModeSystem or {}, Enum
+	local pct = math.floor((A.db.barScale or 0.7) * 10 + 0.5) * 10
+	for _, sys in ipairs(layout.systems or {}) do
+		if sys.system == SYS_ACTIONBAR then
+			for _, st in ipairs(sys.settings or {}) do
+				if st.setting == SET_ICONSIZE then st.value = fromPct(st.value, pct) end
+			end
+			if E.EditModeActionBarSetting then setSetting(sys, E.EditModeActionBarSetting.HideBarArt, 1) end
+			for _, bar in ipairs({ MultiBarLeft or false, MultiBarRight or false }) do
+				if bar and bar.systemIndex == sys.systemIndex then shapeSide(sys) end
+			end
+		elseif S.MainActionBarEndCap and sys.system == S.MainActionBarEndCap then
+			if E.EditModeMainActionBarEndCapSetting then setSetting(sys, E.EditModeMainActionBarEndCapSetting.Hidden, 1) end
+		elseif S.ChatFrame and sys.system == S.ChatFrame and A.db.modules.chat ~= false then
+			local c = E.EditModeChatFrameSetting
+			if c then
+				setSetting(sys, c.WidthHundreds, 5); setSetting(sys, c.WidthTensAndOnes, 20)
+				setSetting(sys, c.HeightHundreds, 3); setSetting(sys, c.HeightTensAndOnes, 15)
+			end
+			-- the bottom left corner, with room for the side buttons and the input box
+			sys.anchorInfo = { point = "BOTTOMLEFT", relativeTo = "UIParent", relativePoint = "BOTTOMLEFT", offsetX = 40, offsetY = 35 }
+			sys.anchorInfo2 = nil
+			sys.isInDefaultPosition = false
+		end
+	end
+end
+
+-- Puts this character on OxUI's layout, made first if the account has none. Returns
+-- true, and whether it was made now.
+local function useOwnLayout(info)
+	local types = Enum.EditModeLayoutType or { Account = 1, Character = 2 }
+	local presets, account, char = numPresets(), 0, 0
+	for i, l in ipairs(info.layouts) do
+		if l.layoutName == OWN then C_EditMode.SetActiveLayout(presets + i) return true, false end
+		if l.layoutType == types.Account then account = account + 1 else char = char + 1 end
+	end
+	local max = Constants and Constants.EditModeConsts and Constants.EditModeConsts.EditModeMaxLayoutsPerType or 5
+	local kind, at
+	if account < max then kind, at = types.Account, account + 1
+	elseif char < max then kind, at = types.Character, #info.layouts + 1
+	else return false end
+	local layout = EditModePresetLayoutManager:GetCopyOfPresetLayouts()[info.activeLayout]
+	if not layout then return false end
+	layout.layoutIndex = nil
+	layout.layoutName, layout.layoutType = OWN, kind
+	dressLayout(layout)
+	table.insert(info.layouts, at, layout)   -- the account's layouts come before the character's
+	C_EditMode.SaveLayouts(info)
+	C_EditMode.OnLayoutAdded(presets + at, true, false)
+	if C_EditMode.GetLayouts().activeLayout ~= presets + at then C_EditMode.SetActiveLayout(presets + at) end
+	return true, true
+end
+
+local function firstSetup()
+	if A.char.barsSetup or InCombatLockdown() then return end
+	if not (C_EditMode and C_EditMode.GetLayouts and C_EditMode.SaveLayouts and C_EditMode.OnLayoutAdded) then return end
+	local info = C_EditMode.GetLayouts()
+	if not (info and info.activeLayout and info.layouts) then return end
+	if info.activeLayout > numPresets() then
+		-- a layout of the player's own: the size and one line up, once per account
+		if not A.db.barsAligned then
+			if not A.SetBarSize(math.floor((A.db.barScale or 0.7) * 100 + 0.5), true) then return end
+			A.db.barsAligned = true
+		end
+		A.char.barsSetup = true
+		return
+	end
+	A.char.barsSetup = true   -- tried once, whatever comes of it
+	local ok, used, made = pcall(useOwnLayout, info)
+	if not ok then A.LogError("Edit Mode layout", used) end
+	if not ok or not used then
+		A.Print("couldn't make an Edit Mode layout. Make one in Edit Mode, then press Line up bars in /ox.")
+		return
+	end
+	A.db.barsAligned = true
+	C_Timer.After(0.3, function()
+		if made then A.LineUpBars(true) end
+		relayout()
+	end)
+	A.Print("this character now uses the \"" .. OWN .. "\" Edit Mode layout. You can pick another in Edit Mode.")
+end
+
+-- A bar that shows up later (forms, a pet, one more bar switched on) joins the others
+-- in OxUI's layout, if it is still where Blizzard put it.
+local lineUps = 0
+local function lineUpNew()
+	if lineUps >= 20 or InCombatLockdown() or (EditModeManagerFrame and EditModeManagerFrame:IsShown()) then return end
+	local info, layout = activeLayout(true)
+	if not info or layout.layoutName ~= OWN then return end
+	local new, shaped = false, false
+	for _, bar in ipairs(allBars()) do
+		if bar:IsShown() and bar.systemIndex then
+			local _, b, w, h = rectOf(bar)
+			for _, sys in ipairs(layout.systems or {}) do
+				if b and sys.system == SYS_ACTIONBAR and sys.systemIndex == bar.systemIndex and sys.isInDefaultPosition
+					and (joins(bar, sys, layout)
+						or (w >= h * 2 or bar == stanceBar() or bar == petBar()) and b < UIParent:GetHeight() * 0.35) then
+					new = true
+					local side = joins(bar, sys, layout)
+					if (side == "left" or side == "right") and shapeSide(sys) then shaped = true end
+				end
+			end
+		end
+	end
+	if not new then return end
+	lineUps = lineUps + 1   -- a stop, should Edit Mode keep putting a bar back
+	if not shaped then A.LineUpBars(true) return end
+	-- their new shape first, then the places
+	if saveAndApply(info) then C_Timer.After(0.2, function() A.LineUpBars(true) end) end
+end
+local newBarSoon
+local function barShown()
+	if newBarSoon then return end
+	newBarSoon = true
+	C_Timer.After(0.5, function() newBarSoon = nil; lineUpNew() end)
+end
+
 -- Top edge and center of the bars along the bottom (UIParent units), for the cast bar.
 function A.ActionBarsTop()
 	local ui = UIParent:GetEffectiveScale()
@@ -741,19 +933,15 @@ A.Module("actionbars", function()
 		local sizer = CreateFrame("Frame")
 		sizer:RegisterEvent("PLAYER_ENTERING_WORLD")
 		sizer:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
+		sizer:RegisterEvent("PLAYER_REGEN_ENABLED")
+		for _, bar in ipairs(allBars()) do bar:HookScript("OnShow", barShown) end
 		sizer:SetScript("OnEvent", function(_, e)
-			-- once: hand the size to Edit Mode and line the bars up
-			if e == "EDIT_MODE_LAYOUTS_UPDATED" and not A.db.barsAligned then
-				C_Timer.After(1, function()
-					if not A.db.barsAligned and A.SetBarSize(math.floor((A.db.barScale or 0.7) * 100 + 0.5), true) then
-						A.db.barsAligned = true
-					end
-				end)
-			end
+			if e == "PLAYER_REGEN_ENABLED" then firstSetup(); barShown() return end
+			if not A.char.barsSetup then C_Timer.After(1, firstSetup) else barShown() end
 			relayout()
 			C_Timer.After(0.5, relayout)
 		end)
-		if EditModeManagerFrame then EditModeManagerFrame:HookScript("OnHide", function() C_Timer.After(0.2, relayout) end) end
+		if EditModeManagerFrame then EditModeManagerFrame:HookScript("OnHide", function() C_Timer.After(0.2, relayout); barShown() end) end
 		registerBarsMover()
 		local ev = CreateFrame("Frame")
 		ev:RegisterEvent("UPDATE_BINDINGS")

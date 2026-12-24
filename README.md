@@ -2,7 +2,7 @@
 
 # OxUI
 
-A fantasy UI for WoW: Forever, with iron frames and parchment banners, or one of five flat themes. Every part
+A UI for WoW: Forever, in one of five flat themes, or with iron frames and parchment banners. Every part
 can be switched off on its own.
 
 ## Getting started
@@ -16,7 +16,7 @@ one thing back. Move mode locks itself when combat starts.
 
 ## What it changes
 
-- **Styles**: Forged iron (default), Gold, and five flat themes: Tokyo Night, Nord, One Dark Pro,
+- **Styles**: Forged iron, Gold, and five flat themes: Tokyo Night (default), Nord, One Dark Pro,
   Black'n'White and Neon. Bar colors, fonts and title strips follow the theme.
 - **Unit frames**: player, target, target of target and pet, with optional blood-red health bars, incoming
   heals past the end of the health bar, and firelight on your portrait while you rest by a campfire.

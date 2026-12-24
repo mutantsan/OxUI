@@ -149,6 +149,12 @@ local function place()
 end
 
 function A.PlaceXPBar() if bar then place() end end
+-- How far up from the screen's bottom the bar reaches, casing included; nil when it
+-- is off or was moved elsewhere.
+function A.XPBarTop()
+	if not bar or A.db.pos.xpbar then return end
+	return math.ceil(14 + H + (A.Iron() and H * 10 / 12 or 4))
+end
 
 -- one bar's art; the preview draws its samples with it too
 local function make(name, parent)

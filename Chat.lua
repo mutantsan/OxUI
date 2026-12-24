@@ -145,6 +145,7 @@ function A.EnsureChatWindow(key, name, groups)
 	local f, new = openWindow(key, name, groups or {})
 	if not f or not new then return f end
 	clearGroups(f)
+	if ChatFrame1 and FCF_SelectDockFrame then FCF_SelectDockFrame(ChatFrame1) end   -- a new window opens selected
 	if A.db.modules.chat ~= false then   -- the bug grabber's tab comes here with Chat off too
 		A.FrameChats()
 		A.StyleChatTabs()

@@ -824,6 +824,10 @@ local function buildMicro()
 	A.Parchment(micro, "TOP")
 	border:SetPoint("BOTTOMRIGHT", micro, "BOTTOMRIGHT", OUT, -OUT)
 
+	-- the emptied menu's own frame art stays behind as a small dark square
+	for _, k in ipairs({ "BorderArt", "BackgroundArt" }) do
+		if MicroMenu and MicroMenu[k] then MicroMenu[k]:SetAlpha(0) end
+	end
 	if MicroMenuContainer and MicroMenuContainer.Layout then hooksecurefunc(MicroMenuContainer, "Layout", placeMicro) end
 	if MicroMenu and MicroMenu.Layout then hooksecurefunc(MicroMenu, "Layout", placeMicro) end
 	for _, b in ipairs(microButtonList()) do
