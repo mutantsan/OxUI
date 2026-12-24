@@ -10,7 +10,7 @@ can be switched off on its own.
 Type `/ox` (or open OxUI from the addon compartment) for the settings window.
 
 **Move frames** (bottom left of the settings) shows a handle on everything that can move:
-unit frames, party, class panel, cast bar, action bars, minimap, XP bar, chat, quest tracker, quest timers,
+unit frames, party, class panel, cast bar, breath bars, action bars, minimap, XP bar, chat, quest tracker, quest timers,
 buffs, debuffs, consumables and the level-up banner. The settings window hides until you lock the frames. Dragging snaps to a grid; hold **Shift** to place freely. Right-click a handle to put that
 one thing back. Move mode locks itself when combat starts.
 
@@ -29,6 +29,7 @@ one thing back. Move mode locks itself when combat starts.
   five-second rule or a weapon imbue) and the cooldowns you've learned: short ones in one row, long ones in a
   larger row below. Trinkets, potions and your racial are there too, and a movable
   bar of clickable consumables that glow when missing. Pick and order everything in the settings. The cast bar sits inside it.
+- **Timers**: breath, fatigue and Feign Death bars that match the cast bar, and a stopwatch bar for timed quests.
 - **Action bars**: one look for every bar, bars lined up under each other, size in percent.
 - **Minimap**: square, with the zone on a banner, clock and coordinates underneath, a drawer for addon
   buttons and a micro menu strip.

@@ -937,6 +937,16 @@ GROUPS = {
 	{ name = "Cast bar", part = "castbar", items = {
 		{ "button", "Preview", function() A.PreviewCastBar() end },
 	} },
+	{ name = "Timers", part = "timers", items = {
+		{ "heading", "Breath, fatigue and Feign Death" },
+		{ "button", "Preview", function() A.PreviewTimers("bars") end, needs = function() return A.db.timers.bars end },
+		{ "check", "Show breath, fatigue and Feign Death", function() return A.db.timers.bars end,
+			function(v) A.db.timers.bars = v; markReload() end, "Width, height and text size are the cast bar's." },
+		{ "heading", "Timed quests" },
+		{ "button", "Preview", function() A.PreviewTimers("quests") end, needs = function() return A.db.timers.quests end },
+		{ "check", "Show timed quests", function() return A.db.timers.quests end,
+			function(v) A.db.timers.quests = v; markReload() end, "Under the minimap, as wide as it." },
+	} },
 	{ name = "Class panel", part = "cooldowns", items = {
 		{ "button", "Preview", previewCooldowns },
 		{ "slider", "Opacity out of combat", 0, 100, 5, function() return A.db.cdOOC or 55 end,

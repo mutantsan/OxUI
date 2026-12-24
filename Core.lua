@@ -309,13 +309,14 @@ local defaults = {
 	cdOOC = 55,         -- class panel opacity out of combat, percent (0: hidden)
 	modules = { minimap = true, tooltip = true, chat = true, unitframes = true, actionbars = true,
 	            tracker = true, meter = true, character = true,
-	            xpbar = true, buffs = true, levelup = true, castbar = true, cooldowns = true,
+	            xpbar = true, buffs = true, levelup = true, castbar = true, timers = true, cooldowns = true,
 	            skins = true, raidframes = true, nameplates = true, gather = true, combattext = true,
 	            loot = true, upcoming = true, luaerrors = true, waypoint = true, combo = true },
 	hide = { othercoords = true },   -- Hide anything page (A.HIDEABLE keys)
 	np = { width = 124, height = 10, nameSize = 10, healthText = "percent", level = true,
 	       classColors = true, cast = true, auras = 5, fade = 70, targetScale = 110,
 	       friendlyMode = "name", friendNameSize = 12 },   -- friendly plates: "name" only, "full" plate, or "blizzard"
+	timers = { bars = true, quests = true },   -- breath, fatigue and Feign Death; timed quests
 	combo = { shape = "diamond", color = "style", place = "panel", empty = true, plates = true },   -- combo points (place: in the class "panel" or "free")
 	tune = {},          -- adjustment values that differ from the defaults (A.Tune)
 	loot = { window = true, cursor = true, quietAuto = true,             -- loot window

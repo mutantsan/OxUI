@@ -24,64 +24,80 @@ local demo             -- the running sample cast (Preview button); a real cast 
 ---------------------------------------------------------------------------
 -- Build
 ---------------------------------------------------------------------------
-local function build()
-	holder = CreateFrame("Frame", "OxUICastBar", UIParent)
-	holder:SetSize(W, H)
-	holder:SetFrameStrata("MEDIUM")
-	holder:SetMovable(true)
-	holder:SetClampedToScreen(true)
-	holder:Hide()
+-- One bar in this look, W x H at the cast bar's size. The breath bars
+-- (Timers.lua) are made here too. Resize() reads the size settings again.
+function A.CastBarFrame(frameName, parent)
+	local w, h = A.Tune("cb.w"), A.Tune("cb.h")
+	local f = CreateFrame("Frame", frameName, parent)
+	f:SetSize(w, h)
+	f:Hide()
 
-	bar = CreateFrame("StatusBar", nil, holder)
-	bar:SetAllPoints()
-	bar:SetStatusBarTexture(A.BAR)
-	bar:SetMinMaxValues(0, 1)
+	local sb = CreateFrame("StatusBar", nil, f)
+	sb:SetAllPoints()
+	sb:SetStatusBarTexture(A.BAR)
+	sb:SetMinMaxValues(0, 1)
 
-	local bg = bar:CreateTexture(nil, "BACKGROUND")
+	local bg = sb:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints()
 	bg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
 
-	spark = bar:CreateTexture(nil, "OVERLAY")
-	spark:SetTexture("Interface\\CastingBar\\UI-CastingBar-Spark")
-	spark:SetBlendMode("ADD")
-	spark:SetSize(20, H * 2.2)
+	local sp = sb:CreateTexture(nil, "OVERLAY")
+	sp:SetTexture("Interface\\CastingBar\\UI-CastingBar-Spark")
+	sp:SetBlendMode("ADD")
 
 	-- text sits above the casing
-	local over = CreateFrame("Frame", nil, holder)
+	local over = CreateFrame("Frame", nil, f)
 	over:SetAllPoints()
-	over:SetFrameLevel(bar:GetFrameLevel() + 6)
+	over:SetFrameLevel(sb:GetFrameLevel() + 6)
 
-	name = over:CreateFontString(nil, "OVERLAY")
-	name:SetFont(A.FONT_BODY, A.FS(A.Tune("cb.font")), "OUTLINE")
-	name:SetPoint("LEFT", 6, 0)
-	name:SetPoint("RIGHT", -44, 0)
-	name:SetJustifyH("LEFT")
-	name:SetWordWrap(false)
-	name:SetTextColor(1, 0.95, 0.85)
+	local label = over:CreateFontString(nil, "OVERLAY")
+	label:SetPoint("LEFT", 6, 0)
+	label:SetPoint("RIGHT", -44, 0)
+	label:SetJustifyH("LEFT")
+	label:SetWordWrap(false)
 
-	timer = over:CreateFontString(nil, "OVERLAY")
-	timer:SetFont(A.FONT_BODY, A.FS(math.max(7, A.Tune("cb.font") - 1)), "OUTLINE")
-	timer:SetPoint("RIGHT", -6, 0)
-	timer:SetTextColor(0.93, 0.88, 0.78)
+	local left = over:CreateFontString(nil, "OVERLAY")
+	left:SetPoint("RIGHT", -6, 0)
 
-	icon = holder:CreateTexture(nil, "ARTWORK")
-	icon:SetSize(H + 8, H + 8)
-	icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	local ic = f:CreateTexture(nil, "ARTWORK")
+	ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
 	local edge
 	if A.Iron() then
-		edge = A.BarCase(bar, holder, H)
-		icon:SetPoint("RIGHT", holder, "LEFT", -34, 0)   -- clear of the finial
+		edge = A.BarCase(sb, f, h)
+		ic:SetPoint("RIGHT", f, "LEFT", -34, 0)   -- clear of the finial
 	else
-		edge = A.Wrap(holder, bar, 12)
-		icon:SetPoint("RIGHT", holder, "LEFT", -8, 0)
+		edge = A.Wrap(f, sb, 12)
+		ic:SetPoint("RIGHT", f, "LEFT", -8, 0)
 	end
-	edge:SetFrameLevel(bar:GetFrameLevel() + 3)
-	holder.oxEdge = edge
-	local ie = A.Frame(holder, 10, true)
-	ie:SetPoint("TOPLEFT", icon, "TOPLEFT", -4, 4)
-	ie:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 4, -4)
-	ie:SetFrameLevel(bar:GetFrameLevel() + 4)
+	edge:SetFrameLevel(sb:GetFrameLevel() + 3)
+	local ie = A.Frame(f, 10, true)
+	ie:SetPoint("TOPLEFT", ic, "TOPLEFT", -4, 4)
+	ie:SetPoint("BOTTOMRIGHT", ic, "BOTTOMRIGHT", 4, -4)
+	ie:SetFrameLevel(sb:GetFrameLevel() + 4)
+
+	function f.Resize()
+		local ww, hh, size = A.Tune("cb.w"), A.Tune("cb.h"), A.Tune("cb.font")
+		f:SetSize(ww, hh)
+		sp:SetSize(20, hh * 2.2)
+		ic:SetSize(hh + 8, hh + 8)
+		if edge.SetBarHeight then edge.SetBarHeight(hh) end
+		label:SetFont(A.FONT_BODY, A.FS(size), "OUTLINE")
+		left:SetFont(A.FONT_BODY, A.FS(math.max(7, size - 1)), "OUTLINE")
+	end
+	f.Resize()
+	label:SetTextColor(1, 0.95, 0.85)
+	left:SetTextColor(0.93, 0.88, 0.78)
+	f.bar, f.spark, f.name, f.timer, f.icon = sb, sp, label, left, ic
+	return f
+end
+
+local function build()
+	holder = A.CastBarFrame("OxUICastBar", UIParent)
+	holder:SetFrameStrata("MEDIUM")
+	holder:SetMovable(true)
+	holder:SetClampedToScreen(true)
+	bar, spark, name, timer, icon = holder.bar, holder.spark, holder.name, holder.timer, holder.icon
 end
 
 -- Unless dragged somewhere, the bar sits just above the action bars.
@@ -334,14 +350,10 @@ end
 
 -- width, height and text size apply at once (the iron casing is redrawn for the height)
 local function resize()
+	if A.ResizeTimerBars then A.ResizeTimerBars() end   -- the breath bars follow
 	if not holder then return end   -- a plain frame: fine in combat too
 	W, H = A.Tune("cb.w"), A.Tune("cb.h")
-	holder:SetSize(W, H)
-	spark:SetSize(20, H * 2.2)
-	icon:SetSize(H + 8, H + 8)
-	if holder.oxEdge and holder.oxEdge.SetBarHeight then holder.oxEdge.SetBarHeight(H) end
-	name:SetFont(A.FONT_BODY, A.FS(A.Tune("cb.font")), "OUTLINE")
-	timer:SetFont(A.FONT_BODY, A.FS(math.max(7, A.Tune("cb.font") - 1)), "OUTLINE")
+	holder.Resize()
 	if A.PlaceCastSlot then A.PlaceCastSlot() end   -- inside the cooldown panel: stay centered
 	place()
 end

@@ -3,10 +3,11 @@
 --     headers ("Quests", ...) are light: amber small caps, a gem and a fading rule
 --   * each quest gets a level gem in its difficulty color (the "[8]" prefix is
 --     lifted out of the title), a warm title, and a faint rule above it
+--   * the gem is the button that follows a quest: filled while you follow it,
+--     a "?" once the quest is ready to hand in
 --   * objective dashes become small amber diamonds, counts ("0/5") are picked
 --     out in amber (green when done), text is warm instead of white
 --   * sections sit on a dark wash that fades toward the right
---   * timed quests: a stopwatch and a bar that runs out, instead of Blizzard's window
 -- Blizzard keeps building the tracker; we restyle whatever it lays out.
 
 local _, A = ...
@@ -195,203 +196,6 @@ local function styleTitle(h, sample)
 	fade()
 end
 
----------------------------------------------------------------------------
--- Timed quests: a stopwatch and a bar that runs out toward the left, one per
--- quest, in place of Blizzard's "Quest Timers" window. The rest is on hover.
--- They sit right under the minimap, as wide as it; several share that width.
----------------------------------------------------------------------------
-local TIMER_W, TIMER_H, TIMER_ICON = 210, 12, 16   -- TIMER_W: without a minimap to go by
-local timerHolder, timerRows = nil, {}
-local timerSample = false      -- move mode with no timed quest: a made-up one
-local justAccepted = {}        -- quest id -> when, to know its full time
-
--- every timed quest: { id, seconds left }
-local function readTimers()
-	local list = {}
-	if C_QuestLog and C_QuestLog.GetQuestTimers then
-		for _, t in ipairs(C_QuestLog.GetQuestTimers() or {}) do
-			if t.questID and (t.questTimer or 0) > 0 then list[#list + 1] = { t.questID, t.questTimer } end
-		end
-	elseif GetQuestTimers and GetQuestIndexForTimer then
-		for i, left in ipairs({ GetQuestTimers() }) do
-			local q = C_QuestLog.GetInfo(GetQuestIndexForTimer(i) or 0)
-			if q and q.questID and left > 0 then list[#list + 1] = { q.questID, left } end
-		end
-	end
-	return list
-end
-
--- The client tells the time left, never the full time. Seen from the start it is
--- known (kept in OxUICharDB.questTime); else the next usual limit is our guess.
-local LIMITS = { 1, 2, 3, 5, 10, 15, 20, 25, 30, 45, 60, 90, 120, 180, 240, 360, 720, 1440 }
-local function fullTime(id, left)
-	A.char.questTime = A.char.questTime or {}
-	local known = A.char.questTime
-	local at = justAccepted[id]
-	if at and GetTime() - at < 5 then
-		known[id] = math.ceil((left - 1) / 60) * 60   -- a second may have passed
-		justAccepted[id] = nil
-	elseif not known[id] or known[id] < left then
-		known[id] = left
-		for _, m in ipairs(LIMITS) do
-			if m * 60 >= left then known[id] = m * 60 break end
-		end
-	end
-	return known[id]
-end
-
-local function clock(sec)
-	sec = math.max(0, math.ceil(sec))
-	local h, m, s = math.floor(sec / 3600), math.floor(sec / 60) % 60, sec % 60
-	if h > 0 then return ("%d:%02d:%02d"):format(h, m, s) end
-	return ("%d:%02d"):format(m, s)
-end
-
-local function timerTooltip(row)
-	GameTooltip:SetOwner(row, "ANCHOR_LEFT")
-	local dim = A.C.text
-	local title = row.id and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(row.id)
-	GameTooltip:AddLine(title or "Timed quest", A.C.amber[1], A.C.amber[2], A.C.amber[3])
-	GameTooltip:AddDoubleLine("Time left", clock(row.ends - GetTime()), dim[1], dim[2], dim[3], 1, 1, 1)
-	for _, o in ipairs(row.id and C_QuestLog.GetQuestObjectives(row.id) or {}) do
-		if o.text and o.text ~= "" then
-			local c = o.finished and { 0.50, 0.77, 0.42 } or dim
-			GameTooltip:AddLine("- " .. o.text, c[1], c[2], c[3], true)
-		end
-	end
-	GameTooltip:Show()
-end
-
-local function tickRow(row)
-	local left = math.max(0, row.ends - GetTime())
-	row.bar:SetValue(math.min(1, left / row.full))
-	row.time:SetText(clock(left))
-	local c = left < 60 and A.C.hostile or A.C.steel
-	row.bar:SetStatusBarColor(c[1], c[2], c[3])
-end
-
-local function timerRow(i)
-	local row = timerRows[i]
-	if row then return row end
-	row = CreateFrame("Frame", nil, timerHolder)
-	timerRows[i] = row
-	row:SetHeight(TIMER_ICON)
-	row:EnableMouse(true)
-
-	local icon = row:CreateTexture(nil, "ARTWORK")
-	icon:SetSize(TIMER_ICON, TIMER_ICON)
-	icon:SetPoint("LEFT")
-	icon:SetTexture("Interface\\Icons\\INV_Misc_PocketWatch_01")
-	icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-	A.Wrap(row, icon, 8, true)
-
-	local bar = CreateFrame("StatusBar", nil, row)
-	bar:SetHeight(TIMER_H)
-	-- the forged casing reaches past the bar at both ends
-	bar:SetPoint("LEFT", icon, "RIGHT", A.Iron() and 28 or 6, 0)
-	bar:SetPoint("RIGHT", A.Iron() and -23 or 0, 0)
-	bar:SetStatusBarTexture(A.BAR)
-	bar:SetMinMaxValues(0, 1)
-	local bg = bar:CreateTexture(nil, "BACKGROUND")
-	bg:SetAllPoints()
-	bg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
-	local edge = A.Iron() and A.BarCase(bar, row, TIMER_H) or A.Wrap(row, bar, 12)
-	edge:SetFrameLevel(bar:GetFrameLevel() + 3)
-	local over = CreateFrame("Frame", nil, row)   -- the time, above the casing
-	over:SetAllPoints(bar)
-	over:SetFrameLevel(bar:GetFrameLevel() + 5)
-	row.time = over:CreateFontString(nil, "OVERLAY")
-	row.time:SetFont(A.FONT_BODY, A.FS(10), "OUTLINE")
-	row.time:SetPoint("CENTER")
-	row.time:SetTextColor(1, 0.95, 0.85)
-	row.bar = bar
-
-	row:SetScript("OnEnter", timerTooltip)
-	row:SetScript("OnLeave", GameTooltip_Hide)
-	local wait = 0
-	row:SetScript("OnUpdate", function(self, elapsed)
-		wait = wait + elapsed
-		if wait < 0.2 then return end
-		wait = 0
-		if self.id and self.ends <= GetTime() then self:Hide() return end
-		local was = self.time:GetText()
-		tickRow(self)
-		if self.time:GetText() ~= was and GameTooltip:IsOwned(self) then timerTooltip(self) end
-	end)
-	return row
-end
-
--- Questie's own tracker, when it is on, shows the time there
-local function questieTracks()
-	local p = Questie and Questie.db and Questie.db.profile
-	return p and p.trackerEnabled
-end
-
-local function drawTimers()
-	if not timerHolder then return end
-	local list = questieTracks() and {} or readTimers()
-	if #list == 0 and timerSample then list[1] = { nil, 1600 } end
-	local gap = 8
-	local w = (timerHolder:GetWidth() - (#list - 1) * gap) / math.max(1, #list)
-	for i, t in ipairs(list) do
-		local row = timerRow(i)
-		row:SetWidth(w)
-		row:SetPoint("LEFT", (i - 1) * (w + gap), 0)
-		row.id, row.ends = t[1], GetTime() + t[2]
-		row.full = row.id and fullTime(row.id, t[2]) or 2700
-		tickRow(row)
-		row:Show()
-	end
-	for i = #list + 1, #timerRows do timerRows[i]:Hide() end
-end
-
-local function placeTimers()
-	local map = A.MinimapEdge
-	if map and not map:IsVisible() then map = nil end
-	local o = A.Outset(8)   -- the edges of icon and bar line up with the map's
-	local w = map and (map:GetWidth() or 0) * map:GetEffectiveScale() / UIParent:GetEffectiveScale() or 0
-	timerHolder:SetSize(w > 80 and w - 2 * o or TIMER_W, TIMER_ICON)
-	timerHolder:ClearAllPoints()
-	local p = A.db.pos.timedquests
-	if p then
-		timerHolder:SetPoint(p[1], UIParent, p[3], p[4], p[5])
-	elseif map then
-		timerHolder:SetPoint("TOPLEFT", map, "BOTTOMLEFT", o, A.Iron() and -12 or -6)
-	else
-		timerHolder:SetPoint("BOTTOMRIGHT", ObjectiveTrackerFrame or UIParent, "TOPRIGHT", 0, 12)
-	end
-end
-
-local function buildTimers()
-	-- no way to read the timers: Blizzard's window stays
-	if not (C_QuestLog and (C_QuestLog.GetQuestTimers or (GetQuestTimers and GetQuestIndexForTimer))) then return end
-	timerHolder = CreateFrame("Frame", "OxUIQuestTimers", UIParent)
-	placeTimers()
-	if A.MinimapEdge then
-		A.MinimapEdge:HookScript("OnSizeChanged", function() placeTimers(); drawTimers() end)
-	end
-	A.RegisterMover({ key = "timedquests", label = "Quest timers", target = timerHolder, place = placeTimers,
-		onUnlock = function() timerSample = true; drawTimers() end,
-		onLock = function() timerSample = false; drawTimers() end })
-
-	local ev = CreateFrame("Frame")
-	for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED" }) do
-		pcall(ev.RegisterEvent, ev, e)
-	end
-	ev:SetScript("OnEvent", function(_, e, a, b)
-		if e == "PLAYER_ENTERING_WORLD" then
-			A.Retire(QuestTimerFrame)
-			placeTimers()
-		elseif e == "QUEST_ACCEPTED" then
-			local id = b or a   -- the quest id comes last
-			if id then justAccepted[id] = GetTime() end
-		elseif e == "QUEST_REMOVED" then
-			if a and A.char.questTime then A.char.questTime[a] = nil end
-		end
-		drawTimers()
-	end)
-end
-
 local function styleSection(h)
 	local text = h.Text or h.text
 	if text then
@@ -475,6 +279,25 @@ local function sizeBadge(badge, bs)
 	badge.face:SetSize(bs * 22 / 28, bs * 22 / 28)
 end
 
+-- Blizzard's round quest button sits right on the gem. It keeps its clicks and
+-- loses its looks; the gem shows what it showed. (Its own alpha can't be used:
+-- the animation of a new quest sets that back to 1.)
+local function clearButton(btn, block)
+	for _, r in ipairs({ btn:GetRegions() }) do r:SetAlpha(0) end
+	for _, c in ipairs({ btn:GetChildren() }) do c:SetAlpha(0) end
+	local out = -math.max(0, (A.Tune("tr.badge") - 20) / 2)   -- as large as the gem
+	btn:SetHitRectInsets(out, out, out, out)
+	btn.oxBlock = block   -- the buttons go round between quests
+	if btn.oxClear then return end
+	btn.oxClear = true
+	for _, t in ipairs({ btn.NormalTexture, btn.PushedTexture }) do
+		hooksecurefunc(t, "SetAlpha", function(self, a) if a ~= 0 then self:SetAlpha(0) end end)
+	end
+	local function hover() if btn.oxBlock then btn.oxBlock.oxDrawBadge() end end
+	btn:HookScript("OnEnter", hover)
+	btn:HookScript("OnLeave", hover)
+end
+
 local function styleBlock(block)
 	local fs = block.HeaderText
 	if not fs or block.ox then return end
@@ -503,6 +326,38 @@ local function styleBlock(block)
 	badge.face = bf
 	badges[#badges + 1] = badge
 
+	local level, cr, cg, cb   -- from the title: "28", "28+", and its color
+	local function drawBadge()
+		local btn = block.poiButton
+		if not (btn and block.poiQuestID and not block.poiIsWorldQuest) then btn = nil end
+		if btn then clearButton(btn, block) end
+		local lvl, r, g, b = level, cr, cg, cb
+		if not lvl and btn then
+			-- no level in the title: the button still needs its gem
+			local ok, n = pcall(C_QuestLog.GetQuestDifficultyLevel, block.poiQuestID)
+			lvl = ok and n and n > 0 and tostring(n) or "-"
+			r, g, b = conColor(tonumber(lvl) or UnitLevel("player"))
+		end
+		badge:SetShown(lvl ~= nil)
+		if not lvl then return end
+		local followed = block.poiIsSuperTracked
+		local text = block.poiIsComplete and "?" or lvl
+		local k = btn and btn:IsMouseOver() and 1.15 or 0.85
+		bd:SetVertexColor(math.min(1, r * k), math.min(1, g * k), math.min(1, b * k), 1)
+		local face = followed and A.C.amber or BADGE
+		bf:SetVertexColor(face[1], face[2], face[3], 1)
+		if followed then
+			num:SetTextColor(0.06, 0.05, 0.04)
+			num:SetShadowColor(0, 0, 0, 0)
+		else
+			num:SetTextColor(r, g, b)
+			num:SetShadowColor(0, 0, 0, 1)
+		end
+		num:SetFont(A.FONT_BODY, A.FS(text == "?" and 12 or #text > 2 and 8 or 10), "")
+		num:SetText(text)
+	end
+	block.oxDrawBadge = drawBadge
+
 	trackFont(fs, A.FONT_BODY, "tr.titleFont")
 	fs:SetShadowColor(0, 0, 0, 1)
 	fs:SetShadowOffset(1, -1)
@@ -522,15 +377,12 @@ local function styleBlock(block)
 				g = tonumber(hex:sub(3, 4), 16) / 255
 				b = tonumber(hex:sub(5, 6), 16) / 255
 			end
-			num:SetText(lvl)
-			num:SetTextColor(r, g, b)
-			bd:SetVertexColor(r * 0.85, g * 0.85, b * 0.85, 1)
-			num:SetFont(A.FONT_BODY, A.FS(#lvl > 2 and 8 or 10), "")
-			badge:Show()
+			level, cr, cg, cb = lvl, r, g, b
 			busy = true; f:SetText(rest); busy = false
 		else
-			badge:Hide()
+			level = nil
 		end
+		drawBadge()
 		titleColor(block, f)
 	end
 	hooksecurefunc(fs, "SetText", retitle)
@@ -671,6 +523,7 @@ local function styleModule(m)
 	local top, first = -math.huge, nil
 	for _, b in ipairs(blocks) do
 		b.oxRule:Show()
+		b.oxDrawBadge()   -- followed or ready to hand in may have changed
 		local t = b:GetTop()
 		if t and t > top then top, first = t, b end
 	end
@@ -923,6 +776,7 @@ preview = A.SidePreview(function(board)
 		b:SetWidth(PREVIEW_W - 20)
 		b.HeaderText = sampleText(b, PREVIEW_W - 30)
 		b.HeaderText:SetPoint("TOPLEFT")
+		b.poiIsSuperTracked = i == 1   -- one shown as followed
 		styleBlock(b)
 		b.oxRule:SetShown(i > 1)
 		b.lines = {}
@@ -1002,7 +856,6 @@ A.Module("tracker", function()
 		-- the handle covers the header strip; the list below can be tall even when folded
 		cover = function() return t.Header or t end,
 	})
-	buildTimers()
 	local ev = CreateFrame("Frame")
 	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 	ev:RegisterEvent("QUEST_LOG_UPDATE")

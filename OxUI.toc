@@ -29,6 +29,7 @@ Buffs.lua
 LevelUp.lua
 Loot.lua
 CastBar.lua
+Timers.lua
 CombatLog.lua
 CombatText.lua
 ClassData.lua

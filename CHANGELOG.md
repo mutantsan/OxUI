@@ -6,7 +6,8 @@ New
 
 - Waypoint: a pillar of light at the quest you follow, a map pin or your corpse, with its name and distance. Click a quest in the tracker to follow it.
 - Combo points have their own page: shape, color, size and place. They start in the class panel and also show on your target's nameplate.
-- Quest tracker: timed quests get a stopwatch and a bar, in place of the Quest Timers window.
+- Timers: breath, fatigue and Feign Death bars look like the cast bar and share its size. Timed quests get a stopwatch and a bar, in place of the Quest Timers window. Each can be switched off and moved.
+- Quest tracker: the level diamond is now the button to follow a quest, in place of Blizzard's round one on top of it. It fills in while you follow the quest and shows a "?" when it is ready to hand in.
 - Unit tooltips show class or reaction colors, level difficulty, elite and rare marks, the unit's target and health in numbers.
 - Item tooltips show the icon, the quality color, how many you have and the vendor price.
 - Tooltips can sit at the mouse, and unit tooltips can hide in combat.
