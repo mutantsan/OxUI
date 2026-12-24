@@ -28,7 +28,7 @@ one thing back. Move mode locks itself when combat starts.
 - **Class panel**: above the action bars, for every class. Your self-buffs and their reminders (stance, aspect,
   armor, blessings, totems), one main bar (Slice and Dice, seal, Battle Shout, Auto Shot, swing timer, the
   five-second rule or a weapon imbue) and the cooldowns you've learned: short ones in one row, long ones in a
-  smaller row below. Trinkets, potions and your racial are there too, and a movable
+  larger row below. Trinkets, potions and your racial are there too, and a movable
   bar of clickable consumables that glow when missing. Pick and order everything in the settings. The cast bar sits inside it.
 - **Action bars**: one look for every bar, bars lined up under each other, size in percent.
 - **Minimap**: square, with the zone on a banner, clock and coordinates underneath, a drawer for addon

@@ -14,11 +14,17 @@
 - Quest tracker: timed quests get a stopwatch and a bar that runs out, in place of the Quest Timers window. The quest and its objectives are on hover. It sits under the minimap and moves with Move frames.
 - XP bar: its tooltip shows this session: time, experience gained, levels, experience per hour and time to the next level. A reload doesn't reset it.
 - Consumables: food stops pulsing once you are Well Fed. Some foods were taken for an elixir and kept pulsing.
-- Combo points sit above the player frame, clear of the consumables row.
+- Consumables: the time left shows on the icon, for elixirs, food, poisons, oils and stones. "Time left on consumables" turns it off.
+- Class panel: long cooldowns are the larger icons now (32 px), short ones smaller (25 px). Sizes you set yourself stay.
+- Combat text: "Hide damage you deal under" and "Hide damage you take under" keep small hits off the screen.
+- Combat text: abilities no longer show the plain melee icon when the hit comes a little late, and poison hits show the poison on your weapon.
+- Combo points have their own settings page: shape (diamonds, orbs, blood drops, squares, bars), color, size, spacing, with or without empty points, in the class panel or anywhere you like. The ones on nameplates follow.
+- Combo points moved from the player frame to the class panel, right above the main bar (Slice and Dice).
+- Consumables start on top of the player frame, unless you moved them.
+- Rogues: the poisons in your bags show on the consumables bar by themselves, the best rank of each kind. Left-click one for the main hand, right-click for the off hand. They glow when a weapon is bare only if you right-click them in the Consumables box.
 - Nameplates: your combo points show under your target's health bar, for rogues and druids in cat form. "Combo points on your target" turns them off.
 - Nameplates and target frame: casts you can't interrupt are grey with a shield, also when the game hides that from addons; they could look interruptible before. An interrupted cast turns red for a moment and says who did it.
 - Micro menu: no more Blizzard_MicroMenu errors when one of its buttons hides, and a button that appears later takes its place in the row.
-- Class panel: rogues get a poison reminder for each weapon in the top row. It glows while nothing is on the weapon and shows the time left otherwise. It is under Reminders in the Cooldowns settings, to move or hide.
 - Class panel: a cooldown that gives you a buff (Blade Flurry, Evasion, a trinket) counts down the buff in amber while it lasts, then the cooldown. "Buff time, then cooldown" in the Cooldowns settings turns it off.
 
 ## 0.4.0

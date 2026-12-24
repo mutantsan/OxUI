@@ -7,8 +7,7 @@
 --   ╚═══════╧════════════════════════════╝
 --
 -- Blizzard's player, pet and target frames are retired; a small pet frame sits under the player. Target gets a cast bar and
--- auras (your debuffs on enemies, buffs on friends); the player gets combo
--- point gems when the class uses them. Values may be "secret" on this client,
+-- auras (your debuffs on enemies, buffs on friends). Values may be "secret" on this client,
 -- so numbers go straight into widgets, and any math is done only on readable values.
 
 local _, A = ...
@@ -569,129 +568,8 @@ local function wire(f)
 end
 
 ---------------------------------------------------------------------------
--- Player extras: combat icon, combo point gems
+-- Player extras: campfire, PvP, combat icon
 ---------------------------------------------------------------------------
--- Combo points: faceted amber gems centered above the player frame. They light
--- only while you have a living target: in this world the points sit on the
--- target, and a killing blow would otherwise leave one lit on the corpse.
-local GEM, STEP = 16, 26          -- diamond side (it shows ~23px wide when turned), spacing
-local comboHolder                  -- the built gem row, for live resizing
-
-local function buildCombo(f)
-	local holder = CreateFrame("Frame", nil, f)
-	holder:SetSize(10, 26)
-	holder:SetPoint("BOTTOM", f, "TOP", 0, 4)   -- below it is the consumables row
-	holder.gems = {}
-
-	-- each diamond remembers how much smaller than GEM it is, so a new gem size
-	-- can be applied to the gems already made
-	local function diamond(g, layer, sub, inset, r, gg, b, a)
-		local t = g:CreateTexture(nil, layer, nil, sub)
-		t:SetPoint("CENTER")
-		t:SetSize(GEM - inset, GEM - inset)
-		t:SetColorTexture(r, gg, b, a or 1)
-		t:SetRotation(math.rad(45))
-		g.diamonds[#g.diamonds + 1] = { t, inset }
-		return t
-	end
-
-	-- the setting's metal; flat themes: their own border and trough colors
-	local rim, bevel, socket, core = { 1.00, 0.84, 0.46 }, { 0.62, 0.42, 0.14 }, { 0.16, 0.09, 0.04 }, { 1.00, 0.86, 0.50 }
-	if A.Flat() then
-		local a = A.C.amber
-		rim, bevel, socket = A.C.edge2, A.C.umber, A.C.slot
-		core = { (a[1] + 1) / 2, (a[2] + 1) / 2, (a[3] + 1) / 2 }
-	end
-
-	local function gem(i)
-		local g = holder.gems[i]
-		if g then return g end
-		g = CreateFrame("Frame", nil, holder)
-		g:SetSize(STEP, STEP)
-		g.diamonds = {}
-		diamond(g, "BACKGROUND", 0, -3, 0, 0, 0, 0.55)                       -- shadow
-		diamond(g, "BORDER", 0, 0, rim[1], rim[2], rim[3])                    -- gold setting
-		diamond(g, "BORDER", 1, 3, bevel[1], bevel[2], bevel[3])              -- setting, lower bevel
-		diamond(g, "ARTWORK", 0, 5, socket[1], socket[2], socket[3])          -- socket
-		g.fill = diamond(g, "ARTWORK", 1, 7, A.C.amber[1], A.C.amber[2], A.C.amber[3])
-		g.core = diamond(g, "ARTWORK", 2, 11, core[1], core[2], core[3])      -- lit core
-		g.shine = g:CreateTexture(nil, "OVERLAY")
-		g.shine:SetSize(3, 3)
-		g.shine:SetPoint("CENTER", -2, 3)
-		g.shine:SetColorTexture(1, 1, 0.92, 0.9)
-
-		local pop = g:CreateAnimationGroup()
-		local sc = pop:CreateAnimation("Scale")
-		sc:SetScaleFrom(1.45, 1.45)
-		sc:SetScaleTo(1, 1)
-		sc:SetDuration(0.18)
-		sc:SetSmoothing("OUT")
-		sc:SetOrigin("CENTER", 0, 0)
-		g.pop = pop
-		holder.gems[i] = g
-		return g
-	end
-
-	local CP = Enum and Enum.PowerType and Enum.PowerType.ComboPoints or 4
-	local _, class = UnitClass("player")
-	local lastLit = 0
-
-	local function update()
-		local max = UnitPowerMax("player", CP)
-		local uses = class == "ROGUE" or (class == "DRUID" and select(2, UnitPowerType("player")) == "ENERGY")
-		if not uses or not readable(max) or max <= 0 then holder:Hide() return end
-		holder:Show()
-
-		local lit = A.ComboOnTarget()
-
-		holder:SetWidth(max * STEP)
-		for i = 1, math.max(max, #holder.gems) do
-			local g = gem(i)
-			if i > max then g:Hide() else
-				g:Show()
-				g:ClearAllPoints()
-				g:SetPoint("LEFT", holder, "LEFT", (i - 1) * STEP, 0)
-				local on = i <= lit
-				if on then
-					g.fill:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 1)
-				else
-					g.fill:SetColorTexture(BAR_BG[1], BAR_BG[2], BAR_BG[3], 1)
-				end
-				g.core:SetShown(on)
-				g.shine:SetShown(on)
-				if on and i > lastLit then g.pop:Play() end
-			end
-		end
-		lastLit = lit
-	end
-
-	local ev = CreateFrame("Frame", nil, holder)
-	pcall(ev.RegisterUnitEvent, ev, "UNIT_POWER_FREQUENT", "player")
-	pcall(ev.RegisterUnitEvent, ev, "UNIT_MAXPOWER", "player")
-	pcall(ev.RegisterUnitEvent, ev, "UNIT_DISPLAYPOWER", "player")
-	pcall(ev.RegisterUnitEvent, ev, "UNIT_HEALTH", "target")
-	pcall(ev.RegisterUnitEvent, ev, "UNIT_FLAGS", "target")
-	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
-	ev:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
-	ev:RegisterEvent("PLAYER_TARGET_CHANGED")
-	ev:SetScript("OnEvent", update)
-	A.OnCombo(update)
-	update()
-
-	-- fine-tuning: new gem size / spacing on the gems already made
-	function holder.relayout()
-		for _, g in ipairs(holder.gems) do
-			g:SetSize(STEP, STEP)
-			for _, d in ipairs(g.diamonds) do
-				local sz = math.max(1, GEM - d[2])
-				d[1]:SetSize(sz, sz)
-			end
-		end
-		update()
-	end
-	comboHolder = holder
-end
-
 -- Campfire: warm firelight on the portrait while you rest by a fire ("Campfire
 -- Nearby", or Cozy Fire): orange firelight rising from the bottom edge, a hot
 -- ember rim, sparks drifting up, all flickering; the buff's icon in the corner.
@@ -875,7 +753,6 @@ local function playerExtras(f)
 		local c = fight and { 1, 0.45, 0.3 } or A.C.gold
 		f.border:SetBackdropBorderColor(c[1], c[2], c[3], 1)
 	end)
-	buildCombo(f)
 end
 
 ---------------------------------------------------------------------------
@@ -1808,14 +1685,8 @@ local function liveAuras()
 	if targetAuras then targetAuras() end
 	A.RepaintUnitPreview()
 end
-local function liveGems()
-	GEM, STEP = A.Tune("uf.gem"), A.Tune("uf.gemStep")
-	if comboHolder then comboHolder.relayout() end
-end
 A.Tunable(P, "uf.auraSz",   "Target aura size", 24, 14, 40, 1, { fmt = A.PX, live = liveAuras })
 A.Tunable(P, "uf.auraMax",  "Target auras shown", 12, 0, AURA_CAP, 1, { live = liveAuras })
-A.Tunable(P, "uf.gem",      "Combo point gem size", 16, 10, 28, 1, { fmt = A.PX, live = liveGems })
-A.Tunable(P, "uf.gemStep",  "Combo point spacing", 26, 16, 44, 1, { fmt = A.PX, live = liveGems })
 A.Tunable(P, "uf.partyW",   "Party frame width", 180, 120, 300, 2, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
 A.Tunable(P, "uf.partyGap", "Party frame spacing", 14, 4, 40, 1, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
 A.Tunable(P, "uf.roleSz",   "Party role icon size", 18, 12, 32, 1, { fmt = A.PX, live = function(v)
@@ -1830,7 +1701,6 @@ end })
 A.Module("unitframes", function()
 	local T = A.Tune
 	AURA_SZ, MAX_AURAS = T("uf.auraSz"), T("uf.auraMax")
-	GEM, STEP = T("uf.gem"), T("uf.gemStep")
 	ROLE_SZ = T("uf.roleSz")
 	PARTY.width, PARTY_GAP, DEBUFF_SZ = T("uf.partyW"), T("uf.partyGap"), T("uf.debuffSz")
 	if InCombatLockdown() then

@@ -25,7 +25,7 @@ end
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
 
 ---------------------------------------------------------------------------
--- The marker: pillar, pool of light, gem, texts. Its middle is the spot.
+-- The marker: pillar, gem, texts. Its middle is the spot.
 ---------------------------------------------------------------------------
 local function buildMarker(parent)
 	local m = CreateFrame("Frame", nil, parent)
@@ -40,7 +40,6 @@ local function buildMarker(parent)
 		t:SetBlendMode("ADD")
 		return t
 	end
-	m.pool = light("beam-pool", "BACKGROUND")
 	m.beam = light("beam", "BORDER")
 	m.streaks = light("beam-streaks", "ARTWORK", "REPEAT")
 
@@ -64,7 +63,6 @@ local function buildMarker(parent)
 		t:SetTexelSnappingBias(0)
 	end
 	-- the light rises from behind the gem
-	m.pool:SetPoint("CENTER", badge, "CENTER")
 	m.beam:SetPoint("BOTTOM", badge, "CENTER")
 	m.streaks:SetPoint("BOTTOM", badge, "CENTER")
 
@@ -118,7 +116,6 @@ end
 local function setEdge(m, edge)
 	local pillar = not edge and A.db.wpPillar ~= false
 	m.glow:SetShown(pillar)
-	m.pool:SetShown(A.db.wpRing ~= false)
 	m.dist:SetShown(not edge)
 	m.name:SetShown(not edge and A.db.wpName ~= false)
 	m.arrow:SetShown(edge)
@@ -129,10 +126,7 @@ end
 local function shapePillar(m, w, h, strength, now)
 	m.beam:SetSize(w, h)
 	m.streaks:SetSize(w, h)
-	m.pool:SetSize(w * 2.2, w * 0.75)
 	m.glow:SetAlpha(strength)
-	local c = A.C.amber
-	m.pool:SetVertexColor(c[1], c[2], c[3], A.Tune("wp.op") / 100 * (0.8 + 0.2 * math.sin(now * 2.5)))
 	-- light rising through it
 	local v, rep = (now * 0.12) % 1, clamp(h / 260, 0.5, 3)
 	m.streaks:SetTexCoord(0, 1, v, v + rep)
@@ -203,6 +197,9 @@ local function onUpdate(_, el)
 	if not nav then return end
 	local yd = distance()
 	local want = yd and not mark.quiet and 1 or 0
+	-- you are there: all of it goes, fading over the 10 yards before
+	local near = A.db.wpNear or 10
+	if want > 0 and near > 0 then want = clamp((yd - near) / 10, 0, 1) end
 
 	local edge = outOfView()
 	if edge ~= onEdge then
@@ -213,7 +210,7 @@ local function onUpdate(_, el)
 			mark:SetPoint("CENTER", nav, "CENTER")
 		end
 	end
-	if edge and want > 0 then want = placeOnEdge() and 1 or 0 end
+	if edge and want > 0 and not placeOnEdge() then want = 0 end
 
 	alpha = alpha + (want - alpha) * math.min(1, el * 8)
 	mark:SetAlpha(alpha)
@@ -236,8 +233,9 @@ local function onUpdate(_, el)
 	-- the height setting also raises the least it shrinks to, for spots far away
 	local h = math.min(math.max(PILLAR_YD * perYd, 110) * A.Tune("wp.h") / 100, screen * 1.5)
 	local w = clamp(WIDE_YD * perYd, 26, 150) * A.Tune("wp.size") / 100
-	-- thin out when you stand in it
-	local strength = clamp(((yd or 100) - 5) / 25, 0.15, 1)
+	-- gone once you are near, fading over the 40 yards before that
+	local gone = A.db.wpPillarNear or 40
+	local strength = gone > 0 and clamp(((yd or 100) - gone) / 40, 0, 1) or 1
 	local ease = 1 - (1 - grown) * (1 - grown)
 	shapePillar(mark, w, h * ease, strength, now)
 end
@@ -469,6 +467,11 @@ local function enable()
 		and Enum.SuperTrackingType) then return end
 	-- the game's own switch for this; not every client has it
 	pcall(C_CVar.SetCVar, "showInGameNavigation", "1")
+
+	-- these two were fine-tuning sliders for a while
+	local t = A.db.tune or {}
+	if t["wp.near"] then A.db.wpPillarNear, t["wp.near"] = t["wp.near"], nil end
+	if t["wp.gone"] then A.db.wpNear, t["wp.gone"] = t["wp.gone"], nil end
 
 	mark = buildMarker(UIParent)
 	mark:SetFrameStrata("BACKGROUND")

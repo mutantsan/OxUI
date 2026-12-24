@@ -271,7 +271,8 @@ end
 
 ---------------------------------------------------------------------------
 -- Icons: UNIT_COMBAT doesn't say what hit, so they're worked out.
---   Outgoing: the harmful spell you cast just before (instants within 0.4s,
+--   Outgoing: the harmful spell you cast just before (strikes within 0.25s, or 1s
+--   when the log says it was one,
 --   spells with a flight within 2.5s, Auto Shot / Shoot 1.5s); a white hit
 --   gets the generic melee icon.
 --   Incoming: heals and power gains from your own cast just before; damage by
@@ -370,18 +371,24 @@ local function remember(spellID)
 		if NO_DAMAGE[name] then return end
 	end
 	if isHarm and name and NO_DAMAGE[name] then return end   -- marks, curses, shouts: never the hit
+	local helps
+	if not isHarm and C_Spell.IsSpellHelpful then
+		local ok, h = pcall(C_Spell.IsSpellHelpful, spellID)
+		helps = ok and plain(h)
+	end
 	local q = (isHarm or (name and RANGED[name])) and harmful or helpful
-	q[#q + 1] = { icon = icon, t = GetTime(), ranged = name and RANGED[name] }
+	q[#q + 1] = { icon = icon, t = GetTime(), ranged = name and RANGED[name], helps = helps }
 	while #q > 6 do table.remove(q, 1) end
 end
 
--- the oldest fitting cast, used up
-local function take(q, physical)
+-- The oldest fitting cast, used up. at: when the hit came (it may be looked up later).
+local function take(q, physical, at)
 	local now = GetTime()
+	at = at or now
 	for i = 1, #q do
 		local c = q[i]
 		local win = c.ranged and 1.5 or (physical and 0.25 or 2.5)
-		if now - c.t <= win then
+		if at - c.t <= win then
 			table.remove(q, i)
 			return c.icon
 		end
@@ -389,6 +396,23 @@ local function take(q, physical)
 	-- forget stale ones
 	for i = #q, 1, -1 do if now - q[i].t > 3 then table.remove(q, i) end end
 end
+
+-- The log says a strike of yours hit: the cast nearest to it, with time for lag. Not used
+-- up, one strike can hit several. Casts the client calls neither harmful nor helpful count too.
+local function strike(at)
+	local best, gap
+	for _, q in ipairs({ harmful, helpful }) do
+		for _, c in ipairs(q) do
+			local d = math.abs(at - c.t)
+			if not c.ranged and not c.helps and d <= 1 and (not gap or d < gap) then best, gap = c.icon, d end
+		end
+		if best then return best end
+	end
+end
+
+-- Their strikes are all physical: a fire or nature hit is a poison or a weapon's proc,
+-- never the cast before it.
+local ALL_PHYSICAL = ({ ROGUE = true, WARRIOR = true })[select(2, UnitClass("player"))]
 
 local function schoolIcon(mask)
 	mask = plain(mask)
@@ -412,6 +436,13 @@ local function mergeable(flag, amount)
 	if MERGE <= 0 or (flag ~= nil and flag ~= "") then return nil end
 	local v = plain(amount)
 	if type(v) == "number" and v > 0 then return v end
+end
+
+-- Damage under the smallest you want to see (settings; 0: all). Each hit by itself, before
+-- merging. A miss (0) stays, and so does an amount the client hides.
+local function tooSmall(action, amount, least)
+	local v = action == "WOUND" and plain(amount)
+	return type(v) == "number" and v > 0 and v < (least or 0)
 end
 
 local function mergedText(sign, total, count)
@@ -466,7 +497,7 @@ local function incoming(unit, action, flag, amount, school)
 		opts = base
 		opts.color = DIM
 	end
-	if text == nil then return end
+	if text == nil or tooSmall(action, amount, ct.minIn) then return end
 	if ct.iconsIn then text = withIcon(text, icon, false) end
 	if pet then
 		local ok, out = pcall(function() return "|cffc8b48cPet|r " .. text end)
@@ -519,8 +550,32 @@ local function shieldIcon(school)
 	return ok and plain(ic) or s[2]
 end
 
+-- A nature hit of a rogue's: the poison on their weapons (Cooldowns.lua knows it). With two
+-- kinds on, ticks are Deadly's and direct hits the other's. nil: no such poison is on.
+local DEADLY, NO_HIT = 2, { [4] = true, [5] = true }   -- places in A.WEAPON_FAMILIES; Crippling, Mind-numbing
+local function poisonIcon(tick)
+	if not A.WeaponCoatings then return end
+	local ok, on = pcall(A.WeaponCoatings)
+	if not ok then return end
+	local best, sure
+	for _, slot in ipairs({ 16, 17 }) do
+		local id = on[slot] and on[slot].id
+		for i = 1, id and A.POISON_FAMILIES or 0 do
+			for _, item in ipairs(A.WEAPON_FAMILIES[i]) do
+				if item == id and not NO_HIT[i] then
+					local fits = (i == DEADLY) == tick
+					if not best or fits and not sure then best, sure = id, fits end
+				end
+			end
+		end
+	end
+	if not best then return end
+	local okI, icon = pcall(C_Item.GetItemIconByID, best)
+	return okI and plain(icon) or nil
+end
+
 -- The icon a log line points to: its spell link when readable, else by kind.
-local function lineIcon(line, physical, school)
+local function lineIcon(line, physical, school, at)
 	if line.spell and C_Spell and C_Spell.GetSpellTexture then
 		local ok, ic = pcall(C_Spell.GetSpellTexture, line.spell)
 		if ok and plain(ic) then return ic end
@@ -528,13 +583,18 @@ local function lineIcon(line, physical, school)
 	local k = line.kind
 	if k == "shield" then return shieldIcon(school) end
 	if k == "melee" then return SCHOOL_ICON[1] end              -- a white hit, never a cast
-	if k == "tick" then return dotTick(physical) or take(harmful, physical) end
-	if k == "direct" or k == "ranged" then return take(harmful, physical) end
+	if ALL_PHYSICAL and not physical then
+		return school == 8 and (k == "direct" or k == "tick") and poisonIcon(k == "tick") or nil
+	end
+	if k == "tick" then return dotTick(physical) or take(harmful, physical, at) end
+	if k == "direct" and physical then return strike(at or GetTime()) end
+	if k == "direct" or k == "ranged" then return take(harmful, physical, at) end
 end
 
 -- line: the log line of yours that came with this hit (nil: none came).
 -- plate: a hit on an enemy other than your target.
-local function outgoing(action, flag, amount, school, line, plate)
+-- at: when the hit came.
+local function outgoing(action, flag, amount, school, line, plate, at)
 	local lane = lanes.outgoing
 	if not lane then return end
 	local logged = A.CombatLog and A.CombatLog.Active()
@@ -568,13 +628,13 @@ local function outgoing(action, flag, amount, school, line, plate)
 			local physical = s == nil or s == 1
 			local icon
 			if own then
-				icon = lineIcon(line, physical, s)
+				icon = lineIcon(line, physical, s, at)
 			elseif logged then
 				if not ct.others then return end
 				opts.color, opts.scale, opts.pop = DIM, 0.7, nil   -- someone else's
 			else
 				-- no log: a tick of one of your DoTs first, then the cast it most likely came from
-				icon = dotTick(physical) or take(harmful, physical)
+				icon = dotTick(physical) or not (ALL_PHYSICAL and not physical) and take(harmful, physical, at) or nil
 				if not ownHit(physical, icon) then
 					if not ct.others then return end
 					opts.color, opts.scale, opts.pop = DIM, 0.7, nil   -- someone else's, most likely
@@ -583,10 +643,12 @@ local function outgoing(action, flag, amount, school, line, plate)
 			if plate then opts.scale = (opts.scale or 1) * 0.8 end
 			local shownIcon
 			if ct.iconsOut and (own or not logged) then
-				if not icon and physical then
+				-- a strike whose cast wasn't found gets none, rather than pass for a white hit
+				local unknown = own and line.kind == "direct" and physical
+				if not icon and physical and not unknown then
 					icon = SCHOOL_ICON[1]   -- white hit: the generic melee swing
 				end
-				shownIcon = icon or schoolIcon(s)
+				shownIcon = icon or not unknown and schoolIcon(s) or nil
 				text = withIcon(text, shownIcon, true)
 			end
 			-- DoT ticks, multi-hits and cleaves on the same spell come in bursts
@@ -604,7 +666,7 @@ local function outgoing(action, flag, amount, school, line, plate)
 		if logged and not own then return end
 		text, opts = number(amount), { color = DIM }
 	end
-	if text then add(lane, text, opts) end
+	if text and not tooSmall(action, amount, ct.minOut) then add(lane, text, opts) end
 end
 
 ---------------------------------------------------------------------------
@@ -978,7 +1040,7 @@ A.Module("combattext", function()
 					-- a hidden amount may be a hidden zero
 					if not line and class == "damage" and plain(r[3]) == nil then line = A.CombatLog.Claim(r.at, "miss") end
 				end
-				outgoing(r[1], r[2], r[3], r[4], line, r.plate)
+				outgoing(r[1], r[2], r[3], r[4], line, r.plate, r.at)
 			end
 		end
 		tev:SetScript("OnEvent", function(_, _, unit, action, flag, amount, school)

@@ -15,6 +15,7 @@ Minimap.lua
 Tooltip.lua
 Chat.lua
 UnitFrames.lua
+ComboPoints.lua
 Raid.lua
 Nameplates.lua
 Gather.lua

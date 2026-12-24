@@ -467,7 +467,8 @@ local function castTick(self)
 end
 
 -- Combo points: small diamonds under your target's health bar, below the cast bar
--- while there is one. Nothing at none: the player frame has the empty sockets.
+-- while there is one. Nothing at none: the big ones have the empty sockets.
+-- Shape and color as chosen for those, unless that is switched off.
 local PIP, PIP_STEP = 8, 14
 local CLASS = select(2, UnitClass("player"))
 local COMBO_CLASS = CLASS == "ROGUE" or CLASS == "DRUID"
@@ -491,20 +492,29 @@ local function drawPips(f, lit, max)
 		f.cast:HookScript("OnHide", function() placePips(f) end)
 	end
 	row:SetSize(max * PIP_STEP, PIP + 4)
+	local look = A.db.combo.plates ~= false and A.db.combo or {}
+	local shape, color = look.shape or "diamond", look.color or "style"
 	for i = 1, math.max(max, #row.pip) do
 		local p = row.pip[i]
 		if not p then
 			p = { row:CreateTexture(nil, "BORDER"), row:CreateTexture(nil, "ARTWORK") }
 			for k, t in ipairs(p) do
-				t:SetSize(PIP + (k == 1 and 3 or 0), PIP + (k == 1 and 3 or 0))
 				t:SetPoint("CENTER", row, "LEFT", (i - 0.5) * PIP_STEP, 0)
-				t:SetRotation(math.rad(45))
 			end
-			p[1]:SetColorTexture(0, 0, 0, 0.85)
 			row.pip[i] = p
 		end
-		local c = i <= lit and A.C.amber or A.C.trough
-		p[2]:SetColorTexture(c[1], c[2], c[3], 1)
+		if p.shape ~= shape then
+			p.shape = shape
+			A.ComboShape(p[1], shape, PIP, -3, PIP_STEP)
+			A.ComboShape(p[2], shape, PIP, 0, PIP_STEP)
+			p[1]:SetVertexColor(0, 0, 0, 0.85)
+		end
+		if i <= lit then
+			local r, g, b = A.ComboColor(color, i, max)
+			p[2]:SetVertexColor(r, g, b, 1)
+		else
+			p[2]:SetVertexColor(A.C.trough[1], A.C.trough[2], A.C.trough[3], 1)
+		end
 		p[1]:SetShown(i <= max)
 		p[2]:SetShown(i <= max)
 	end

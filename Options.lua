@@ -222,7 +222,7 @@ local sliders = {}
 -- With `onRelease`, set() runs once when the mouse lets go, not on every step.
 -- default: when given, a changed value shows amber with a dot, an unchanged one
 -- muted, and right-click puts the default back
-local function slider(parent, text, lo, hi, step, get, set, fmt, onRelease, default)
+local function slider(parent, text, lo, hi, step, get, set, fmt, onRelease, default, tip)
 	local holder = CreateFrame("Frame", nil, parent)
 	holder:SetSize(300, 40)
 	local label = holder:CreateFontString(nil, "OVERLAY")
@@ -232,13 +232,17 @@ local function slider(parent, text, lo, hi, step, get, set, fmt, onRelease, defa
 	label:SetText(text)
 	local value = holder:CreateFontString(nil, "OVERLAY")
 	value:SetFont(A.FONT_BODY, 12, "")
-	value:SetPoint("TOPRIGHT", -40, 0)
+	value:SetPoint("TOPRIGHT", -2, 0)
+	-- the label ends where the value starts, cut short if it must be
+	label:SetPoint("TOPRIGHT", value, "TOPLEFT", -8, 0)
+	label:SetJustifyH("LEFT")
+	label:SetWordWrap(false)
 	value:SetTextColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
 
 	local sl = CreateFrame("Slider", nil, holder)
 	sl:SetOrientation("HORIZONTAL")
 	sl:SetPoint("TOPLEFT", 4, -20)
-	sl:SetPoint("TOPRIGHT", -44, -20)
+	sl:SetPoint("TOPRIGHT", -4, -20)
 	sl:SetHeight(14)
 	sl:SetMinMaxValues(lo, hi)
 	sl:SetValueStep(step)
@@ -297,6 +301,7 @@ local function slider(parent, text, lo, hi, step, get, set, fmt, onRelease, defa
 		sl:HookScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_TOP")
 			GameTooltip:SetText(text, 1, 1, 1)
+			if tip then GameTooltip:AddLine(tip, A.C.text[1], A.C.text[2], A.C.text[3], true) end
 			GameTooltip:AddLine("Default: " .. (fmt and fmt(default) or tostring(default)) .. ". Right-click to reset.",
 				A.C.text[1], A.C.text[2], A.C.text[3], true)
 			GameTooltip:Show()
@@ -663,20 +668,26 @@ local function spellPicker(parent)
 	return holder
 end
 
--- The class panel's sample fight. The window goes see-through while it covers it.
-local function previewCooldowns()
-	if not A.PreviewCooldowns then return end
-	local started = A.PreviewCooldowns(function() win:SetAlpha(1) end)
-	local p = _G.OxUICooldowns
-	if not started or not p then return end
+-- A sample drawn where it sits. The window goes see-through while it covers it.
+local function seeThrough(p)
 	local function rect(f)
 		local l, b, w, h = f:GetRect()
+		if not l then return 0, 0, 0, 0 end
 		local k = f:GetEffectiveScale()
 		return l * k, b * k, (l + w) * k, (b + h) * k
 	end
 	local l1, b1, r1, t1 = rect(win)
 	local l2, b2, r2, t2 = rect(p)
 	if l1 < r2 and l2 < r1 and b1 < t2 and b2 < t1 then win:SetAlpha(0.15) end
+end
+local function previewCooldowns()
+	if not A.PreviewCooldowns then return end
+	local started = A.PreviewCooldowns(function() win:SetAlpha(1) end)
+	if started and _G.OxUICooldowns then seeThrough(_G.OxUICooldowns) end
+end
+local function previewCombo()
+	local f = A.PreviewCombo(function() win:SetAlpha(1) end)
+	if f then seeThrough(f) end
 end
 
 local moveButtons = {}
@@ -862,12 +873,32 @@ GROUPS = {
 		{ "spells", "Short cooldowns, long cooldowns, consumables, trinkets, potions, reminders, missing buffs, hidden spells" },
 		{ "button", "Reset spells", function() A.ResetCooldownSpells(); refreshAll() end, nil,
 			"This character's rows, back to how they were at first." },
+		{ "check", "Time left on consumables", function() return A.db.consTime ~= false end,
+			function(v) A.db.consTime = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
+			"Elixirs, food, and what is on your weapons: of two, the one that runs out first; the icon's tooltip has both. Stones and oils show it once you have put them on with this bar." },
 		{ "check", "Swap hands", function() return A.db.consSwap end,
 			function(v) A.db.consSwap = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
 			"Weapon consumables: left-click coats the off hand, right-click the main hand." },
 		{ "heading", "Position" },
 		{ "button", "Move frames", toggleMove, true },
 		{ "button", "Reset positions", resetPositions },
+	} },
+	{ name = "Combo points", part = "combo", items = {
+		{ "choice", "Shape", function() return A.COMBO_SHAPES end, function() return A.db.combo.shape end,
+			function(v) A.db.combo.shape = v; A.ComboRefresh() end },
+		{ "choice", "Color", function() return A.ComboColors() end, function() return A.db.combo.color end,
+			function(v) A.db.combo.color = v; A.ComboRefresh() end },
+		{ "choice", "Position", function()
+			return { { "panel", "In the class panel" }, { "free", "On their own" } }
+		end, function() return A.db.combo.place end,
+			function(v) A.db.combo.place = v; A.ComboRefresh() end },
+		{ "check", "Show empty points", function() return A.db.combo.empty ~= false end,
+			function(v) A.db.combo.empty = v; A.ComboRefresh() end },
+		{ "check", "Same look on nameplates", function() return A.db.combo.plates ~= false end,
+			function(v) A.db.combo.plates = v; A.ComboRefresh() end,
+			"The small points under your target's health bar take this shape and color. Off: diamonds in the style's color. The Nameplates page shows or hides them." },
+		{ "button", "Preview", previewCombo },
+		{ "button", "Move frames", toggleMove, true, "Moves the points when their position is \"On their own\"." },
 	} },
 	{ name = "Unit frames", part = "unitframes", items = {
 		{ "check", "Blood health bars", function() return A.db.bloodHealth ~= false end,
@@ -967,6 +998,12 @@ GROUPS = {
 		{ "check", "Icons on outgoing numbers", function() return A.db.ct and A.db.ct.iconsOut end,
 			function(v) A.db.ct.iconsOut = v end,
 			"The spell you just cast, or a generic melee icon for a white hit. Worked out from timing (no combat log here), so now and then a hit can get the wrong icon." },
+		{ "slider", "Hide damage you deal under", 0, 500, 5, function() return A.db.ct and A.db.ct.minOut or 0 end,
+			function(v) A.db.ct.minOut = v end, function(v) return v == 0 and "off" or tostring(v) end, nil, 0,
+			"Hits smaller than this don't show on the outgoing side, crits and damage over time included. Each hit counts by itself, before like hits merge. Misses still show, and so does a hit whose amount the game hides from addons. 0: everything shows." },
+		{ "slider", "Hide damage you take under", 0, 500, 5, function() return A.db.ct and A.db.ct.minIn or 0 end,
+			function(v) A.db.ct.minIn = v end, function(v) return v == 0 and "off" or tostring(v) end, nil, 0,
+			"Hits on you or your pet smaller than this don't show on the incoming side. Each hit counts by itself, before like hits merge. Misses still show, heals too, and so does a hit whose amount the game hides from addons. 0: everything shows." },
 		{ "slider", "Text size", 12, 36, 1, function() return A.db.ct and A.db.ct.size or 20 end,
 			function(v) A.db.ct.size = v end },
 		{ "heading", "Blizzard's combat text" },
@@ -1006,8 +1043,12 @@ GROUPS = {
 	{ name = "Waypoint", part = "waypoint", label = "Show the way to the quest you follow", items = {
 		{ "check", "Pillar of light", function() return A.db.wpPillar ~= false end,
 			function(v) A.db.wpPillar = v; if A.WaypointRefresh then A.WaypointRefresh() end end },
-		{ "check", "Circle at its foot", function() return A.db.wpRing ~= false end,
-			function(v) A.db.wpRing = v; if A.WaypointRefresh then A.WaypointRefresh() end end },
+		{ "slider", "Pillar disappears within", 0, 150, 5, function() return A.db.wpPillarNear or 40 end,
+			function(v) A.db.wpPillarNear = v end, function(v) return v == 0 and "never" or v .. " yd" end, nil, 40,
+			"How close you get to the spot before the pillar is gone. It fades over the 40 yards before that. 0: it never disappears." },
+		{ "slider", "Diamond and text disappear within", 0, 100, 5, function() return A.db.wpNear or 10 end,
+			function(v) A.db.wpNear = v end, function(v) return v == 0 and "never" or v .. " yd" end, nil, 10,
+			"How close you get to the spot before the whole marker is gone, the pillar too. It fades over the 10 yards before that. 0: it never disappears." },
 		{ "check", "Quest name", function() return A.db.wpName ~= false end,
 			function(v) A.db.wpName = v; if A.WaypointRefresh then A.WaypointRefresh() end end },
 		{ "button", "Preview", function()
@@ -1203,9 +1244,10 @@ local function buildPage(parent, g)
 	local y = -30
 	-- what the search box looks through: { widget, lowercased text }
 	holder.found = {}
-	local function put(w, height, text)
+	local function put(w, height, text, wide)   -- wide: as wide as the page
 		if text then holder.found[#holder.found + 1] = { w = w, text = text:lower(), y = -y } end
 		w:SetPoint("TOPLEFT", 0, y)
+		if wide then w:SetPoint("TOPRIGHT", 0, y) end
 		y = y - height
 		page:SetHeight(-y + 10)
 	end
@@ -1237,7 +1279,7 @@ local function buildPage(parent, g)
 		elseif kind == "check" then
 			put(check(page, it[2], it[3], it[4], it[5]), 26, text)
 		elseif kind == "slider" then
-			put(slider(page, it[2], it[3], it[4], it[5], it[6], it[7], it[8], it[9], it[10]), 48, text)
+			put(slider(page, it[2], it[3], it[4], it[5], it[6], it[7], it[8], it[9], it[10], it[11]), 48, text, true)
 		elseif kind == "button" then
 			local b = button(page, it[2], 170, it[3])
 			if it[4] then moveButtons[#moveButtons + 1] = b end
@@ -1279,7 +1321,7 @@ local function buildPage(parent, g)
 					if not A.ApplyTune(t, v) then markReload() end
 				end, t.fmt, true, t.default)
 			tsliders[#tsliders + 1] = w
-			put(w, 48, t.label)
+			put(w, 48, t.label, true)
 		end
 		put(button(page, "Reset fine-tuning", 170, function()
 			local reload = false

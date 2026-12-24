@@ -10,13 +10,13 @@ local I = "Interface\\Icons\\"
 --   stanceSpell name pattern of its spells: any of them stands for the whole reminder
 --   stanceNeed  glow when no form is up (paladin aura, warrior stance)
 --   blessings   paladin: blessings on you (special: up to 3, remembered)
---   poisons     rogue: what is on each weapon
+--   poisons     rogue: poisons in the bags show on the consumables bar
 --   groups      self-buffs: match = name patterns, cast = spells to remind with
 --               (first known; the last one you had wins)
 --   totems      shaman: the four totem slots
 --   bar         main timer: kind "buff" (match/strip/icon/pulse) or "imbue"; sample: Preview's name
 --   cds         main row: short cooldowns by spell name, in priority order
---   long        second row, smaller: defensives, burst and other long cooldowns
+--   long        second row, larger: defensives, burst and other long cooldowns
 --               (both only the start: the spell picker keeps each character's own rows)
 -- A.REACTIVE: spells only usable for a moment (after a dodge, on a dying target);
 -- they get an amber edge while they can be used.
@@ -55,6 +55,10 @@ A.WEAPON_FAMILIES = {
 	{ 23122 },                               -- Consecrated Sharpening Stone (undead)
 	{ 12643, 7965, 3241, 3240, 3239 },       -- Weightstone: Dense .. Rough
 }
+-- The poison families as "auto:poison1"...: the best rank of each you carry
+A.POISON_FAMILIES = 9
+for i = 1, A.POISON_FAMILIES do A.AUTO_ITEMS["poison" .. i] = A.WEAPON_FAMILIES[i] end
+
 -- Consumables that leave a buff, known from the start; others are recognized or learned.
 A.ELIXIRS = {
 	13510, 13511, 13512, 13513,                    -- Flasks: Titans, Distilled Wisdom, Supreme Power, Chromatic Resistance

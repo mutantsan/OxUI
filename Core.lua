@@ -303,17 +303,19 @@ local defaults = {
 	showEmpty = true,   -- empty action slots drawn faded (false: invisible)
 	showKeybinds = true, -- hotkey text on action buttons
 	readyFlash = true,  -- flash a button once when its cooldown ends
+	consTime = true,    -- consumables: time left on the icon
 	consSwap = false,   -- consumables row: left-click coats the off hand
 	cdOOC = 55,         -- class panel opacity out of combat, percent (0: hidden)
 	modules = { minimap = true, tooltip = true, chat = true, unitframes = true, actionbars = true,
 	            tracker = true, meter = true, character = true,
 	            xpbar = true, buffs = true, levelup = true, castbar = true, cooldowns = true,
 	            skins = true, raidframes = true, nameplates = true, gather = true, combattext = true,
-	            loot = true, upcoming = true, luaerrors = true, waypoint = true },
+	            loot = true, upcoming = true, luaerrors = true, waypoint = true, combo = true },
 	hide = { othercoords = true },   -- Hide anything page (A.HIDEABLE keys)
 	np = { width = 124, height = 10, nameSize = 10, healthText = "percent", level = true,
 	       classColors = true, cast = true, auras = 5, fade = 70, targetScale = 110,
 	       friendlyMode = "name", friendNameSize = 12 },   -- friendly plates: "name" only, "full" plate, or "blizzard"
+	combo = { shape = "diamond", color = "style", place = "panel", empty = true, plates = true },   -- combo points (place: in the class "panel" or "free")
 	tune = {},          -- fine-tuning values that differ from the defaults (A.Tune)
 	loot = { window = true, cursor = true, quietAuto = true,             -- loot window
 	         feed = true, feedTime = 8, feedMoney = true, feedQuality = 0, -- loot feed (feedQuality: lowest shown)
@@ -331,7 +333,8 @@ local defaults = {
 	gatherSize = 100,   -- herb and ore highlight icon size, percent
 	gatherRange = 15,   -- herb and ore highlight reach, yards   -- nameplates
 	wpPillar = true,    -- waypoint: the pillar of light
-	wpRing = true,      -- the circle at its foot
+	wpPillarNear = 40,  -- yards: the pillar is gone within (0: never)
+	wpNear = 10,        -- and the diamond and texts (0: never)
 	wpName = true,      -- and the quest's name under it
 	dayNightPaths = {}, -- the day/night disc, wherever this client keeps it
 	pos = {},           -- saved positions of movable frames
@@ -1427,6 +1430,13 @@ local MIGRATIONS = {
 	end,
 	-- 10: what the removed aura test wrote down
 	function(db) db.reports = nil end,
+	-- 11: the consumables start above the player frame; a spot carried over from the old
+	-- weapon button, under it, was never picked by hand
+	function(db)
+		local p = db.pos and db.pos.consumables
+		if type(p) == "table" and p[1] == "TOPLEFT" and p[3] == "CENTER" and type(p[4]) == "number" and type(p[5]) == "number"
+			and math.abs(p[4] + 374) < 1 and math.abs(p[5] + 236) < 1 then db.pos.consumables = nil end
+	end,
 }
 
 -- Exports and stored profiles came with step 4: one without a number is from then.
