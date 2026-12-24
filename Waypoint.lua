@@ -468,7 +468,7 @@ local function enable()
 	-- the game's own switch for this; not every client has it
 	pcall(C_CVar.SetCVar, "showInGameNavigation", "1")
 
-	-- these two were fine-tuning sliders for a while
+	-- these two were adjustment sliders for a while
 	local t = A.db.tune or {}
 	if t["wp.near"] then A.db.wpPillarNear, t["wp.near"] = t["wp.near"], nil end
 	if t["wp.gone"] then A.db.wpNear, t["wp.gone"] = t["wp.gone"], nil end

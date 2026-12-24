@@ -8,14 +8,77 @@ local _, A = ...
 local win, reloadBtn
 local pending = false
 
+local function showPending()
+	if not reloadBtn then return end
+	reloadBtn.glow:SetShown(pending)
+	reloadBtn.note:SetShown(pending)
+end
 local function markReload()
 	pending = true
-	if reloadBtn then reloadBtn.glow:Show() end
+	showPending()
 end
 
 ---------------------------------------------------------------------------
 -- Widgets in the OxUI style
 ---------------------------------------------------------------------------
+-- Controls that only work while something else is on: greyed out until fn() says so.
+local gates = {}
+local function applyGate(w)
+	local on = w.gate() and true or false
+	w:SetAlpha(on and 1 or 0.4)
+	local c = w.control or w   -- the part of it that takes the mouse
+	c:SetEnabled(on)
+	c:EnableMouse(on)
+end
+local function gate(w, fn)
+	w.gate = fn
+	gates[#gates + 1] = w
+end
+
+-- A thin bar beside a scroll frame, there only when the content is longer than the room.
+-- The scroll frame's own mouse wheel goes through it too.
+local function scrollBar(scroll, child, x, step)
+	local bar = CreateFrame("Slider", nil, scroll:GetParent())
+	bar:SetOrientation("VERTICAL")
+	bar:SetWidth(6)
+	bar:SetPoint("TOPRIGHT", scroll, "TOPRIGHT", x, -2)
+	bar:SetPoint("BOTTOMRIGHT", scroll, "BOTTOMRIGHT", x, 2)
+	bar:SetFrameLevel(scroll:GetFrameLevel() + 10)
+	bar:SetMinMaxValues(0, 0)
+	bar:SetValueStep(1)
+	bar:SetValue(0)
+	local bg = bar:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints()
+	bg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
+	local thumb = bar:CreateTexture(nil, "OVERLAY")
+	thumb:SetSize(6, 30)
+	thumb:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.7)
+	bar:SetThumbTexture(thumb)
+	bar:SetScript("OnValueChanged", function(_, v) scroll:SetVerticalScroll(v) end)
+	local function fit()
+		local room, all = scroll:GetHeight(), child:GetHeight()
+		local range = math.max(0, all - room)
+		bar:SetShown(range > 1)
+		if range > 0 then thumb:SetHeight(math.max(20, room * room / all)) end
+		bar:SetMinMaxValues(0, range)
+		bar:SetValue(math.max(0, math.min(range, scroll:GetVerticalScroll())))
+	end
+	scroll:HookScript("OnSizeChanged", fit)
+	scroll:HookScript("OnShow", fit)
+	child:HookScript("OnSizeChanged", fit)
+	scroll:EnableMouseWheel(true)
+	scroll:SetScript("OnMouseWheel", function(_, d) bar:SetValue(bar:GetValue() - d * step) end)
+	-- to a spot, as far as the content allows
+	function bar.to(v)
+		fit()
+		local _, range = bar:GetMinMaxValues()
+		v = math.max(0, math.min(range, v))
+		bar:SetValue(v)
+		scroll:SetVerticalScroll(v)
+	end
+	return bar
+end
+
 local function heading(parent, text)
 	local fs = parent:CreateFontString(nil, "OVERLAY")
 	fs:SetFont(A.FONT_TITLE, 15, "")
@@ -147,6 +210,7 @@ local function confirm(text, yes, onYes, reload)
 		f:SetSize(320, 110)
 		f:SetPoint("CENTER")
 		f:SetFrameStrata("FULLSCREEN_DIALOG")
+		f:SetFrameLevel(200)   -- over the text box (import asks from there)
 		f:EnableMouse(true)
 		A.Panel(f, 1):SetAllPoints()
 		A.Wrap(f, f, 14)
@@ -240,6 +304,7 @@ local function slider(parent, text, lo, hi, step, get, set, fmt, onRelease, defa
 	value:SetTextColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
 
 	local sl = CreateFrame("Slider", nil, holder)
+	holder.control = sl
 	sl:SetOrientation("HORIZONTAL")
 	sl:SetPoint("TOPLEFT", 4, -20)
 	sl:SetPoint("TOPRIGHT", -4, -20)
@@ -319,21 +384,14 @@ local function slider(parent, text, lo, hi, step, get, set, fmt, onRelease, defa
 	return holder
 end
 
-local function note(parent, text)
-	local fs = parent:CreateFontString(nil, "OVERLAY")
-	fs:SetFont(A.FONT_BODY, 10, "")
-	fs:SetWidth(320)
-	fs:SetJustifyH("LEFT")
-	fs:SetTextColor(0.75, 0.80, 0.72)
-	fs:SetText(text)
-	return fs
-end
-
 ---------------------------------------------------------------------------
 -- Groups. Each entry: a part key (its on/off switch, nil for General),
--- then a list of items: check / slider / button / note.
+-- then a list of items: check / slider / button / choice / heading / spells.
+-- Named fields on an item: sub (indented under the one above), needs (greyed
+-- out until this function returns true). A "Preview" also needs its part running.
 ---------------------------------------------------------------------------
 local moving = false
+local COPY_HINT = (IsMacClient and IsMacClient() and "Cmd" or "Ctrl") .. "+C to copy."
 ---------------------------------------------------------------------------
 -- Dropdown: a button showing the current choice; click opens the list below.
 -- getOptions() returns { { key, label }, ... }; asked again on every refresh, so
@@ -359,6 +417,7 @@ local function choice(parent, text, getOptions, get, set)
 	local box = button(holder, "", 220, function()
 		list:SetShown(#options > 0 and not list:IsShown())
 	end)
+	holder.control = box
 	box:SetPoint("TOPLEFT", 0, -20)
 	box.label:ClearAllPoints()
 	box.label:SetPoint("LEFT", 10, 0)
@@ -376,6 +435,12 @@ local function choice(parent, text, getOptions, get, set)
 	A.Wrap(list, list, 10, true)
 	list:Hide()
 	list:EnableMouse(true)
+	-- a click anywhere else closes it
+	list:SetScript("OnShow", function() list:RegisterEvent("GLOBAL_MOUSE_DOWN") end)
+	list:SetScript("OnHide", function() list:UnregisterEvent("GLOBAL_MOUSE_DOWN") end)
+	list:SetScript("OnEvent", function()
+		if not list:IsMouseOver() and not box:IsMouseOver() then list:Hide() end
+	end)
 	local rows, drawn = {}, nil
 	local function addRow(i, o)
 		local row = CreateFrame("Button", nil, list)
@@ -690,25 +755,29 @@ local function previewCombo()
 	if f then seeThrough(f) end
 end
 
-local moveButtons = {}
-local function toggleMove()
-	if InCombatLockdown() then A.Print("not in combat") return end
-	A.MoveMode(A.moving and "lock" or "unlock")
-end
--- the move mode's own Lock button and combat lock it too: keep the labels in step
-function A.OnMoveMode(on)
+local moveBtn
+local function toggleMove() A.MoveMode(A.moving and "lock" or "unlock") end
+-- The window makes room while frames are moved and comes back once they are locked
+-- (by its own button or the toolbar's; not when a fight locks them).
+local reopen = false
+function A.OnMoveMode(on, combat)
+	if on and not moving then
+		reopen = win ~= nil and win:IsShown()
+		if reopen then win:Hide() end
+	elseif not on then
+		if reopen and not combat then A.FadeIn(win) end
+		reopen = false
+	end
 	moving = on
-	for _, b in ipairs(moveButtons) do b.label:SetText(on and "Lock frames" or "Move frames") end
-end
-local function resetPositions()
-	if InCombatLockdown() then return end
-	if A.MoveMode then A.MoveMode("reset") end
+	if moveBtn then moveBtn.label:SetText(on and "Lock frames" or "Move frames") end
 end
 
+-- is this part running, and not switched off since?
+local function partOn(key) return A.enabled[key] and A.db.modules[key] ~= false end
+
 local function lootRefresh() if A.db.modules.loot ~= false then A.LootRefresh() end end
-local function lootTest(what)
-	if A.db.modules.loot ~= false then A.LootTest(what) else A.Print("the loot part is off") end
-end
+local function lootOn(key) return function() return A.db.loot[key] end end
+local function ctOn(key) return function() return A.db.ct and A.db.ct[key] end end
 
 local function npRefresh() if A.NameplatesRefresh then A.NameplatesRefresh() end end
 
@@ -734,8 +803,7 @@ GROUPS = {
 			local key = m.key
 			items[#items + 1] = { "check", m.label,
 				function() return A.db.modules[key] ~= false end,
-				function(v) A.db.modules[key] = v; markReload() end,
-				"Takes effect after reloading the UI." }
+				function(v) A.db.modules[key] = v; markReload() end }
 		end
 		return items
 	end },
@@ -746,6 +814,14 @@ GROUPS = {
 				markReload()
 				C_Timer.After(0, applyScale)   -- once the slider has let go of the mouse
 			end, A.PCT, true, 100 },
+		{ "choice", "Look", function()
+			local o = {}
+			for _, st in ipairs(A.STYLES) do o[#o + 1] = { st.key, st.name, A.StyleSwatch(st.key) } end
+			return o
+		end, function() return A.Style() end, function(v) A.db.style = v; markReload() end },
+		{ "check", "Blood health bars", function() return A.db.bloodHealth ~= false end,
+			function(v) A.db.bloodHealth = v; markReload() end,
+			"On unit frames, party and raid frames, nameplates and tooltips. Off: health colored by reaction." },
 		{ "heading", "Profile" },
 		{ "choice", "This character uses", function()
 			local o = {}
@@ -768,7 +844,7 @@ GROUPS = {
 				end
 			end).msg:SetText("Type a name, then Create.")
 			if textBox.ok.label then textBox.ok.label:SetText("Create") end
-		end, nil, "A new set of settings for this character (a healer alt with other frame sizes), starting as a copy of the current one." },
+		end, "Starts as a copy of the current one, for this character." },
 		{ "choice", "Delete profile", function()
 			local o = {}
 			for _, n in ipairs(A.ProfileList()) do
@@ -782,26 +858,27 @@ GROUPS = {
 					if not ok then A.Print(why) end
 				end)
 			end },
-		{ "heading", "Settings" },
+		{ "heading", "Export and import" },
 		{ "button", "Export settings", function()
 			local f = showTextBox("Export settings", A.ExportSettings())
-			f.msg:SetText("Ctrl+C to copy.")
-		end, nil, "A text string of all your OxUI settings, to keep or paste on another account." },
+			f.msg:SetText(COPY_HINT)
+		end, "All your OxUI settings as text, for a backup or another account." },
 		{ "button", "Import settings", function()
 			showTextBox("Import settings", "", function(text)
-				local ok, why = A.ImportSettings(text)
-				if ok then
-					textBox.msg:SetText("Imported. Reload to apply.")
-					markReload()
-				else
-					textBox.msg:SetText("|cffd04030" .. tostring(why) .. "|r")
-				end
+				confirm("Replace all your OxUI settings with these?", "Import", function()
+					local ok, why = A.ImportSettings(text)
+					if ok then
+						textBox.msg:SetText("Imported. Reload to apply.")
+						markReload()
+					else
+						textBox.msg:SetText("|cffd04030" .. tostring(why) .. "|r")
+					end
+				end)
 			end).msg:SetText("Paste a string, then Import.")
-		end, nil, "Replaces your OxUI settings with a pasted export string (after a reload)." },
+		end, "Replaces your settings with exported ones." },
 	} },
 	{ name = "Hide anything", items = function()   -- built when the window opens (needs saved settings)
-		local items = {
-		}
+		local items = {}
 		for _, e in ipairs(A.HIDEABLE or {}) do
 			if e.section then
 				items[#items + 1] = { "heading", e.section }
@@ -822,68 +899,58 @@ GROUPS = {
 		end
 		return items
 	end },
-	{ name = "Style", items = {
-		{ "choice", "Look", function()
-			local o = {}
-			for _, st in ipairs(A.STYLES) do o[#o + 1] = { st.key, st.name, A.StyleSwatch(st.key) } end
-			return o
-		end, function() return A.Style() end, function(v) A.db.style = v; markReload() end },
-	} },
 	{ name = "Action bars", part = "actionbars", items = {
 		{ "slider", "Size (Edit Mode icon size)", 50, 200, 10, function() return math.floor((A.db.barScale or 0.7) * 10 + 0.5) * 10 end,
 			function(v)
 				if A.SetBarSize and A.SetBarSize(v) then A.db.barScale = v / 100 end
-			end, function(v) return v .. "%" end, true },
+			end, A.PCT, true, A.defaults.barScale * 100 },
 		{ "check", "Show empty slots", function() return A.db.showEmpty ~= false end,
 			function(v) A.db.showEmpty = v; refreshBars() end,
-			"Empty slots are drawn faded; off, they are invisible (you can still drag spells onto them)." },
+			"Off: invisible, but you can still drop spells on them." },
 		{ "check", "Show keybinds", function() return A.db.showKeybinds ~= false end,
 			function(v) A.db.showKeybinds = v; refreshBars() end },
+		{ "check", "Show macro names", function() return A.db.showMacroNames end,
+			function(v) A.db.showMacroNames = v; refreshBars() end },
 		{ "check", "Flash when ready", function() return A.db.readyFlash ~= false end,
 			function(v) A.db.readyFlash = v end,
-			"A button flashes once when its cooldown runs out (not after the global cooldown)." },
+			"One flash when a cooldown ends, not after the global cooldown." },
 		{ "button", "Line up bars", function()
 			if A.SetBarSize then A.SetBarSize(math.floor((A.db.barScale or 0.7) * 100 + 0.5)) end
-		end },
+		end, "Stacks the bars again after you moved them in Edit Mode." },
 		{ "button", "Restore Edit Mode", function()
 			if A.RestoreEditLayout then A.RestoreEditLayout() end
-		end, nil, "Puts your Edit Mode layout back the way it was before OxUI first changed it." },
+		end, "Your Edit Mode layout from before OxUI changed it." },
 	} },
 	{ name = "Cast bar", part = "castbar", items = {
-		{ "button", "Preview", function()
-			if A.db.modules.castbar ~= false then A.PreviewCastBar() else A.Print("the cast bar is off") end
-		end },
-		{ "button", "Move frames", toggleMove, true },
-		{ "button", "Reset positions", resetPositions },
+		{ "button", "Preview", function() A.PreviewCastBar() end },
 	} },
-	{ name = "Cooldowns", part = "cooldowns", label = "Class panel", items = {
+	{ name = "Class panel", part = "cooldowns", items = {
+		{ "button", "Preview", previewCooldowns },
 		{ "slider", "Opacity out of combat", 0, 100, 5, function() return A.db.cdOOC or 55 end,
 			function(v) A.db.cdOOC = v; if A.CooldownsRefresh then A.CooldownsRefresh() end end,
 			function(v) return v == 0 and "hidden" or v .. "%" end, false, 55 },
 		{ "check", "Pulse on missing buffs", function() return A.db.cdPulse ~= false end,
 			function(v) A.db.cdPulse = v; if A.CooldownsRefresh then A.CooldownsRefresh() end end,
-			"Stance or aura, blessings and self-buffs (armor, Fortitude, aspects...) glow when they're missing; seal, Battle Shout and weapon imbue pulse red in combat." },
+			"In combat, a missing seal, Battle Shout or weapon imbue pulses red." },
 		{ "check", "Flash when a cooldown is ready", function() return A.db.cdFlash ~= false end,
 			function(v) A.db.cdFlash = v end },
 		{ "check", "Buff time, then cooldown", function() return A.db.cdBuffTime ~= false end,
 			function(v) A.db.cdBuffTime = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
-			"Blade Flurry, Evasion, trinkets...: the icon counts down the buff in amber while it lasts, then the cooldown." },
-		{ "button", "Preview", previewCooldowns },
+			"For spells and trinkets that give you a buff: its time shows first, in amber." },
 		{ "heading", "Spells and items" },
 		{ "spells", "Short cooldowns, long cooldowns, consumables, trinkets, potions, reminders, missing buffs, hidden spells" },
-		{ "button", "Reset spells", function() A.ResetCooldownSpells(); refreshAll() end, nil,
-			"This character's rows, back to how they were at first." },
+		{ "button", "Reset spells", function()
+			confirm("Put this character's spells and items back to the default rows?", "Reset", A.ResetCooldownSpells)
+		end },
 		{ "check", "Time left on consumables", function() return A.db.consTime ~= false end,
 			function(v) A.db.consTime = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
-			"Elixirs, food, and what is on your weapons: of two, the one that runs out first; the icon's tooltip has both. Stones and oils show it once you have put them on with this bar." },
+			"Oils and stones show it once you apply them from this bar." },
 		{ "check", "Swap hands", function() return A.db.consSwap end,
 			function(v) A.db.consSwap = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
-			"Weapon consumables: left-click coats the off hand, right-click the main hand." },
-		{ "heading", "Position" },
-		{ "button", "Move frames", toggleMove, true },
-		{ "button", "Reset positions", resetPositions },
+			"Left-click for the off hand, right-click for the main hand." },
 	} },
 	{ name = "Combo points", part = "combo", items = {
+		{ "button", "Preview", previewCombo },
 		{ "choice", "Shape", function() return A.COMBO_SHAPES end, function() return A.db.combo.shape end,
 			function(v) A.db.combo.shape = v; A.ComboRefresh() end },
 		{ "choice", "Color", function() return A.ComboColors() end, function() return A.db.combo.color end,
@@ -896,38 +963,27 @@ GROUPS = {
 			function(v) A.db.combo.empty = v; A.ComboRefresh() end },
 		{ "check", "Same look on nameplates", function() return A.db.combo.plates ~= false end,
 			function(v) A.db.combo.plates = v; A.ComboRefresh() end,
-			"The small points under your target's health bar take this shape and color. Off: diamonds in the style's color. The Nameplates page shows or hides them." },
-		{ "button", "Preview", previewCombo },
-		{ "button", "Move frames", toggleMove, true, "Moves the points when their position is \"On their own\"." },
+			"Off: plain diamonds." },
 	} },
 	{ name = "Unit frames", part = "unitframes", items = {
-		{ "check", "Blood health bars", function() return A.db.bloodHealth ~= false end,
-			function(v) A.db.bloodHealth = v; markReload() end,
-			"Crimson liquid health fills, with friend/foe shown as a thin colored line on top. Off: health colored by reaction. Takes effect after reloading the UI." },
+		{ "button", "Preview", function() A.PreviewUnitFrames() end },
 		{ "check", "Players' full names (first and last)", function() return A.db.ufFullNames ~= false end,
 			function(v) A.db.ufFullNames = v; if A.RefreshUnitNames then A.RefreshUnitNames() end end },
 		{ "check", "Party frames", function() return A.db.partyFrames ~= false end,
 			function(v) A.db.partyFrames = v; markReload() end,
-			"Your group in the same look, stacked on the left, with their debuffs and a fade when out of range. Hidden in raids. Off: Blizzard's party frames. Takes effect after reloading the UI." },
-		{ "button", "Preview", function()
-			if A.db.modules.unitframes ~= false then A.PreviewUnitFrames() else A.Print("the unit frames are off") end
-		end, nil, "Made-up target, pet and party members, where those frames sit. Not in combat." },
-		{ "button", "Move frames", toggleMove, true },
-		{ "button", "Reset positions", resetPositions },
+			"With debuffs and a fade out of range. Hidden in raids. Off: Blizzard's." },
 	} },
 	{ name = "Raid frames", part = "raidframes", label = "Raid frames in the OxUI look", items = {
+		{ "button", "Preview", function() A.PreviewRaid() end },
 		{ "slider", "Name size", 7, 18, 1, function() return A.db.raidName or 10 end,
-			function(v) A.db.raidName = v; A.RaidRefresh() end },
+			function(v) A.db.raidName = v; A.RaidRefresh() end, nil, nil, A.defaults.raidName },
 		{ "choice", "Health bar", function()
 			return { { "auto", "Same as unit frames" }, { "blood", "Blood" }, { "bar", "Smooth" }, { "flat", "Flat" } }
 		end, function() return A.db.raidBar or "auto" end,
 			function(v) A.db.raidBar = v; A.RaidRefresh() end },
-		{ "button", "Preview", function()
-			if A.db.modules.raidframes ~= false then A.PreviewRaid() else A.Print("the raid frames part is off") end
-		end },
 	} },
 	{ name = "Nameplates", part = "nameplates", label = "Nameplates in the OxUI look", items = {
-		{ "button", "Preview", function() A.PreviewNameplates() end },
+		{ "button", "Preview", function() A.PreviewNameplates() end, needs = function() return not A.nameplatesOff end },
 		{ "choice", "Friendly units", function()
 			return { { "name", "Name only" }, { "full", "Full plate" }, { "blizzard", "Blizzard's" } }
 		end, function() return A.db.np.friendlyMode or "name" end,
@@ -938,24 +994,24 @@ GROUPS = {
 			end },
 		{ "check", "All friendly NPCs (name only)", function() return A.db.np.friendNPCs ~= false end,
 			function(v) A.db.np.friendNPCs = v; if A.NameplatesNPCs then A.NameplatesNPCs() end end,
-			"Off: only the NPC you face gets an OxUI name; the others keep the game's floating text." },
+			"Off: only the NPC you face gets an OxUI name." },
 		{ "slider", "Width", 80, 200, 4, function() return A.db.np.width end,
-			function(v) A.db.np.width = v; npRefresh() end },
+			function(v) A.db.np.width = v; npRefresh() end, nil, nil, A.defaults.np.width },
 		{ "slider", "Health bar height", 6, 20, 1, function() return A.db.np.height end,
-			function(v) A.db.np.height = v; npRefresh() end },
+			function(v) A.db.np.height = v; npRefresh() end, nil, nil, A.defaults.np.height },
 		{ "slider", "Name size", 7, 24, 1, function() return A.db.np.nameSize end,
-			function(v) A.db.np.nameSize = v; npRefresh() end },
+			function(v) A.db.np.nameSize = v; npRefresh() end, nil, nil, A.defaults.np.nameSize },
 		{ "choice", "Text on the health bar", function()
 			return { { "percent", "Percent" }, { "value", "Health" }, { "both", "Both" }, { "none", "None" } }
 		end, function() return A.db.np.healthText end, function(v) A.db.np.healthText = v; npRefresh() end },
 		{ "slider", "Your debuffs shown", 0, 8, 1, function() return A.db.np.auras end,
-			function(v) A.db.np.auras = v; npRefresh() end, function(v) return v == 0 and "none" or tostring(v) end },
+			function(v) A.db.np.auras = v; npRefresh() end, function(v) return v == 0 and "none" or tostring(v) end, nil, A.defaults.np.auras },
 		{ "slider", "Other plates while you have a target", 20, 100, 5, function() return A.db.np.fade end,
-			function(v) A.db.np.fade = v; npRefresh() end, function(v) return v == 100 and "no fading" or (v .. "% opacity") end },
+			function(v) A.db.np.fade = v; npRefresh() end, function(v) return v == 100 and "no fading" or (v .. "% opacity") end, nil, A.defaults.np.fade },
 		{ "slider", "Your target's plate", 100, 150, 5, function() return A.db.np.targetScale end,
-			function(v) A.db.np.targetScale = v; npRefresh() end, function(v) return v .. "% size" end },
+			function(v) A.db.np.targetScale = v; npRefresh() end, function(v) return v .. "% size" end, nil, A.defaults.np.targetScale },
 		{ "slider", "Friendly name size (name only)", 8, 28, 1, function() return A.db.np.friendNameSize or 12 end,
-			function(v) A.db.np.friendNameSize = v; npRefresh() end },
+			function(v) A.db.np.friendNameSize = v; npRefresh() end, nil, nil, A.defaults.np.friendNameSize },
 		{ "check", "Players' full names (first and last)", function() return A.db.np.fullNames ~= false end,
 			function(v) A.db.np.fullNames = v; npRefresh() end },
 		{ "check", "Level and elite / rare mark", function() return A.db.np.level end,
@@ -968,61 +1024,52 @@ GROUPS = {
 			function(v) A.db.np.combo = v; npRefresh() end },
 	} },
 	{ name = "Combat text", part = "combattext", label = "Scrolling combat text", items = {
-		{ "check", "Incoming (left of you)", function() return A.db.ct and A.db.ct.incoming end,
+		{ "button", "Preview", function() A.PreviewCombatText() end },
+		{ "slider", "Text size", 12, 36, 1, function() return A.db.ct and A.db.ct.size or 20 end,
+			function(v) A.db.ct.size = v end, nil, nil, A.CT_DEFAULTS.size },
+		{ "check", "Incoming (left of you)", ctOn("incoming"),
 			function(v) A.db.ct.incoming = v; markReload() end,
-			"Damage you take, colored by school, heals and what you dodged, parried or resisted. Replaces Blizzard's text over your character. Takes effect after reloading the UI." },
-		{ "check", "    Heals", function() return A.db.ct and A.db.ct.heals end,
-			function(v) A.db.ct.heals = v end },
-		{ "check", "    Power gains", function() return A.db.ct and A.db.ct.power end,
-			function(v) A.db.ct.power = v end, "Mana, rage or energy given by spells and potions (not regeneration)." },
-		{ "check", "    Your pet", function() return A.db.ct and A.db.ct.pet end,
-			function(v) A.db.ct.pet = v end, "What your pet takes, smaller and dimmer." },
-		{ "check", "Outgoing (right of you)", function() return A.db.ct and A.db.ct.outgoing end,
-			function(v) A.db.ct.outgoing = v; markReload() end,
-			"Hits on your target. This client has no combat log, so in a group it also shows other people's hits on the same target (Blizzard's numbers over enemies show only yours). Takes effect after reloading the UI." },
-		{ "check", "Notices (above you)", function() return A.db.ct and A.db.ct.notices end,
-			function(v) A.db.ct.notices = v; markReload() end,
-			"Entering and leaving combat, low health and mana. Takes effect after reloading the UI." },
-		{ "check", "    Reactive strikes", function() return A.db.ct and A.db.ct.reactive end,
-			function(v) A.db.ct.reactive = v end,
-			"Riposte, Overpower, Revenge, Execute, Counterattack, Mongoose Bite, Hammer of Wrath: announced when they light up." },
-		{ "check", "Icons on incoming numbers", function() return A.db.ct and A.db.ct.iconsIn end,
-			function(v) A.db.ct.iconsIn = v end,
-			"Damage shows its school's icon (fire, frost, a blade for physical...); your own heals and potions show the spell's icon." },
-		{ "check", "Others' hits on your target", function() return A.db.ct and A.db.ct.others end,
-			function(v) A.db.ct.others = v end,
-			"In a group, hits that don't look like yours show small and grey. Off: hidden." },
+			"What hits you, in the color of its school, and what you dodge, parry or resist." },
+		{ "check", "Heals", ctOn("heals"), function(v) A.db.ct.heals = v end, sub = true, needs = ctOn("incoming") },
+		{ "check", "Power gains", ctOn("power"), function(v) A.db.ct.power = v end,
+			"From spells and potions, not regeneration.", sub = true, needs = ctOn("incoming") },
+		{ "check", "Your pet", ctOn("pet"), function(v) A.db.ct.pet = v end,
+			"What your pet takes, smaller and dimmer.", sub = true, needs = ctOn("incoming") },
+		{ "check", "Icons", ctOn("iconsIn"), function(v) A.db.ct.iconsIn = v end,
+			"The damage's school, or your heal or potion.", sub = true, needs = ctOn("incoming") },
+		{ "slider", "Hide damage under", 0, 500, 5, function() return A.db.ct and A.db.ct.minIn or 0 end,
+			function(v) A.db.ct.minIn = v end, function(v) return v == 0 and "off" or tostring(v) end, nil, 0,
+			"Hides smaller hits. Misses and heals always show.", sub = true, needs = ctOn("incoming") },
+		{ "check", "Outgoing (right of you)", ctOn("outgoing"),
+			function(v) A.db.ct.outgoing = v; markReload() end, "Your hits, and your pet's." },
+		{ "check", "Icons", ctOn("iconsOut"), function(v) A.db.ct.iconsOut = v end,
+			"The spell that hit, or a melee icon. Now and then it guesses wrong.", sub = true, needs = ctOn("outgoing") },
+		{ "check", "Others' hits on your target", ctOn("others"), function(v) A.db.ct.others = v end,
+			"Small and grey.", sub = true, needs = ctOn("outgoing") },
 		{ "check", "Use OxUI's combat log filter", function() return A.db.ct and A.db.ct.logFilter ~= false end,
 			function(v) A.db.ct.logFilter = v end,
-			"Tells your hits from other people's. Selected in the combat log each time you log out or reload. Off: your own filter is selected again, and in a group your hits are guessed from timing." },
-		{ "check", "Icons on outgoing numbers", function() return A.db.ct and A.db.ct.iconsOut end,
-			function(v) A.db.ct.iconsOut = v end,
-			"The spell you just cast, or a generic melee icon for a white hit. Worked out from timing (no combat log here), so now and then a hit can get the wrong icon." },
-		{ "slider", "Hide damage you deal under", 0, 500, 5, function() return A.db.ct and A.db.ct.minOut or 0 end,
+			"Tells your hits from other people's. Replaces your selected combat log filter; off brings yours back.",
+			sub = true, needs = ctOn("outgoing") },
+		{ "slider", "Hide damage under", 0, 500, 5, function() return A.db.ct and A.db.ct.minOut or 0 end,
 			function(v) A.db.ct.minOut = v end, function(v) return v == 0 and "off" or tostring(v) end, nil, 0,
-			"Hits smaller than this don't show on the outgoing side, crits and damage over time included. Each hit counts by itself, before like hits merge. Misses still show, and so does a hit whose amount the game hides from addons. 0: everything shows." },
-		{ "slider", "Hide damage you take under", 0, 500, 5, function() return A.db.ct and A.db.ct.minIn or 0 end,
-			function(v) A.db.ct.minIn = v end, function(v) return v == 0 and "off" or tostring(v) end, nil, 0,
-			"Hits on you or your pet smaller than this don't show on the incoming side. Each hit counts by itself, before like hits merge. Misses still show, heals too, and so does a hit whose amount the game hides from addons. 0: everything shows." },
-		{ "slider", "Text size", 12, 36, 1, function() return A.db.ct and A.db.ct.size or 20 end,
-			function(v) A.db.ct.size = v end },
-		{ "heading", "Blizzard's combat text" },
-		{ "check", "Hide Blizzard's combat text", function() return A.db.ct and A.db.ct.hideBlizzard end,
+			"Hides smaller hits. Misses always show.", sub = true, needs = ctOn("outgoing") },
+		{ "check", "Notices (above you)", ctOn("notices"),
+			function(v) A.db.ct.notices = v; markReload() end,
+			"Entering and leaving combat, low health and mana." },
+		{ "check", "Reactive strikes", ctOn("reactive"), function(v) A.db.ct.reactive = v end,
+			"Riposte, Overpower, Revenge, Execute and the like, when you can use them.", sub = true, needs = ctOn("notices") },
+		{ "check", "Hide Blizzard's combat text", ctOn("hideBlizzard"),
 			function(v) if A.CTHideBlizzard then A.CTHideBlizzard(v) end end,
-			"Switches off Blizzard's scrolling text over your character and its damage and heal numbers over what you hit, so only OxUI's lanes show. Off: Blizzard's come back as they were." },
-		{ "check", "OxUI's lettering for Blizzard's numbers", function() return A.db.ct and A.db.ct.worldFont end,
-			function(v) A.db.ct.worldFont = v end,
-			"When Blizzard's numbers are shown. The game reads this font when the world loads: log out and back in to see the change." },
-		{ "button", "Preview", function() if A.PreviewCombatText then A.PreviewCombatText() end end },
-		{ "button", "Move frames", toggleMove, true },
+			"The text over your character and the numbers over enemies." },
 	} },
 	{ name = "Highlighter", part = "gather", label = "Highlight herbs, ores, chests and quest objects", items = {
+		{ "button", "Preview", function() A.PreviewGather() end },
 		{ "check", "Chests", function() return A.db.gatherChest ~= false end,
 			function(v) A.db.gatherChest = v; if A.GatherRefresh then A.GatherRefresh() end end,
-			"Chests, footlockers, strongboxes, lockboxes and coffers. One that a quest of yours needs gets the quest icon." },
+			"Footlockers, strongboxes, lockboxes and coffers too." },
 		{ "check", "Quest objects", function() return A.db.gatherQuest ~= false end,
 			function(v) A.db.gatherQuest = v; if A.GatherRefresh then A.GatherRefresh() end end,
-			"Things on the ground that an unfinished quest of yours needs." },
+			"Things an unfinished quest needs." },
 		{ "choice", "Quest object icon", function()
 			local o = {}
 			for _, i in ipairs(A.GATHER_QUEST_ICONS) do
@@ -1030,34 +1077,33 @@ GROUPS = {
 			end
 			return o
 		end, function() return A.GatherQuestIcon() end,
-			function(v) A.db.gatherQuestIcon = v; if A.GatherResize then A.GatherResize() end end },
+			function(v) A.db.gatherQuestIcon = v; if A.GatherResize then A.GatherResize() end end,
+			needs = function() return A.db.gatherQuest ~= false end },
 		{ "slider", "Reach", 5, 15, 1, function() return A.db.gatherRange or 15 end,
 			function(v) A.db.gatherRange = v; if A.SetGatherRange then A.SetGatherRange(v) end end,
-			function(v) return v .. " yd" end },
+			function(v) return v .. " yd" end, nil, A.defaults.gatherRange },
 		{ "slider", "Icon size", 100, 250, 10, function() return A.db.gatherSize or 100 end,
-			function(v) A.db.gatherSize = v; if A.GatherResize then A.GatherResize() end end, function(v) return v .. "%" end },
-		{ "button", "Preview", function()
-			if A.db.modules.gather ~= false then A.PreviewGather() else A.Print("the highlighter is off") end
-		end },
+			function(v) A.db.gatherSize = v; if A.GatherResize then A.GatherResize() end end, A.PCT, nil,
+			A.defaults.gatherSize },
 	} },
 	{ name = "Waypoint", part = "waypoint", label = "Show the way to the quest you follow", items = {
+		{ "button", "Preview", function() A.PreviewWaypoint() end },
 		{ "check", "Pillar of light", function() return A.db.wpPillar ~= false end,
 			function(v) A.db.wpPillar = v; if A.WaypointRefresh then A.WaypointRefresh() end end },
 		{ "slider", "Pillar disappears within", 0, 150, 5, function() return A.db.wpPillarNear or 40 end,
 			function(v) A.db.wpPillarNear = v end, function(v) return v == 0 and "never" or v .. " yd" end, nil, 40,
-			"How close you get to the spot before the pillar is gone. It fades over the 40 yards before that. 0: it never disappears." },
-		{ "slider", "Diamond and text disappear within", 0, 100, 5, function() return A.db.wpNear or 10 end,
+			"It fades over the 40 yards before that.", needs = function() return A.db.wpPillar ~= false end },
+		{ "slider", "Gem and text disappear within", 0, 100, 5, function() return A.db.wpNear or 10 end,
 			function(v) A.db.wpNear = v end, function(v) return v == 0 and "never" or v .. " yd" end, nil, 10,
-			"How close you get to the spot before the whole marker is gone, the pillar too. It fades over the 10 yards before that. 0: it never disappears." },
+			"The pillar goes with them. They fade over the 10 yards before that." },
 		{ "check", "Quest name", function() return A.db.wpName ~= false end,
 			function(v) A.db.wpName = v; if A.WaypointRefresh then A.WaypointRefresh() end end },
-		{ "button", "Preview", function()
-			if A.db.modules.waypoint ~= false then A.PreviewWaypoint() else A.Print("the waypoint part is off") end
-		end },
 	} },
 	{ name = "Bug grabber", part = "luaerrors", label = "Catch Lua errors", items = {
-		{ "button", "Show errors", function() A.ShowErrors() end, nil,
-			"Prints the error log to chat." },
+		{ "button", "Show errors", function()
+			local text = A.ErrorText()
+			showTextBox("Errors", text or "No errors.").msg:SetText(text and COPY_HINT or "")
+		end },
 		{ "button", "Clear error log", function() A.ClearErrors() end },
 	} },
 	{ name = "Integrations", part = "skins", label = "Restyle other addons", items = function()
@@ -1075,14 +1121,12 @@ GROUPS = {
 					A.db.skinsOff[name] = (not v) or nil
 					markReload()
 				end,
-				(sk.note and (sk.note .. " ") or "") .. "Takes effect after reloading the UI." }
+				sk.note }
 		end
 		return items
 	end },
 	{ name = "Minimap", part = "minimap", items = {
-		{ "button", "Preview", function()
-			if A.db.modules.minimap ~= false then A.PreviewMinimap() else A.Print("the minimap part is off") end
-		end },
+		{ "button", "Preview", function() A.PreviewMinimap() end },
 		{ "check", "24-hour clock", function() return A.db.clock24 end,
 			function(v) A.db.clock24 = v; if A.RefreshMinimap then A.RefreshMinimap() end end },
 		{ "check", "Coordinates", function() return A.db.coords end,
@@ -1091,86 +1135,72 @@ GROUPS = {
 			function(v) A.db.minimapMenu = v; if A.RefreshMinimap then A.RefreshMinimap() end end },
 		{ "check", "Addon button drawer pinned open", function() return A.db.drawerOpen end,
 			function(v) if A.SetDrawer then A.SetDrawer(v) end end },
-		{ "check", "Hide bag buttons", function() return A.db.hideBags end,
-			function(v) A.db.hideBags = v; markReload() end, "Takes effect after reloading the UI." },
 	} },
 	{ name = "XP bar", part = "xpbar", items = {
-		{ "button", "Preview", function()
-			if A.db.modules.xpbar ~= false then A.PreviewXPBar() else A.Print("the XP bar part is off") end
-		end },
+		{ "button", "Preview", function() A.PreviewXPBar() end },
 	} },
 	{ name = "Level-up banner", part = "levelup", items = {
-		{ "button", "Preview", function() if A.PreviewLevelUp then A.PreviewLevelUp() end end },
+		{ "button", "Preview", function() A.PreviewLevelUp() end },
 	} },
 	{ name = "Loot", part = "loot", label = "Loot window, feed and rolls", items = {
 		{ "heading", "Loot window" },
+		{ "button", "Preview", function() A.LootTest("window") end, needs = lootOn("window") },
 		{ "check", "Loot window in the OxUI look", function() return A.db.loot.window end,
 			function(v) A.db.loot.window = v; lootRefresh() end },
 		{ "check", "Open at the cursor", function() return A.db.loot.cursor end,
-			function(v) A.db.loot.cursor = v end, "Off: always at the same spot, which you can move." },
+			function(v) A.db.loot.cursor = v end, "Off: a fixed spot, set with Move frames.", needs = lootOn("window") },
 		{ "check", "Keep it closed while auto-looting", function() return A.db.loot.quietAuto end,
-			function(v) A.db.loot.quietAuto = v end, "It still opens when something stays behind (full bags, for one)." },
-		{ "button", "Preview", function() lootTest("window") end },
+			function(v) A.db.loot.quietAuto = v end, "It still opens when something is left, with full bags for example.", needs = lootOn("window") },
 		{ "heading", "Loot feed" },
+		{ "button", "Preview", function() A.LootTest("feed") end, needs = lootOn("feed") },
 		{ "check", "Show what you loot", function() return A.db.loot.feed end,
 			function(v) A.db.loot.feed = v; lootRefresh() end },
 		{ "slider", "Fades away after", 2, 60, 1, function() return A.db.loot.feedTime end,
-			function(v) A.db.loot.feedTime = v end, function(v) return v .. " s" end },
+			function(v) A.db.loot.feedTime = v end, function(v) return v .. " s" end, nil, A.defaults.loot.feedTime, needs = lootOn("feed") },
 		{ "check", "Money", function() return A.db.loot.feedMoney end,
-			function(v) A.db.loot.feedMoney = v end },
+			function(v) A.db.loot.feedMoney = v end, needs = lootOn("feed") },
 		{ "choice", "Items shown", function()
 			return { { 0, "Everything" }, { 1, "Common and better" }, { 2, "Uncommon and better" }, { 3, "Rare and better" } }
-		end, function() return A.db.loot.feedQuality end, function(v) A.db.loot.feedQuality = v end },
+		end, function() return A.db.loot.feedQuality end, function(v) A.db.loot.feedQuality = v end, needs = lootOn("feed") },
 		{ "choice", "Price", function()
 			return { { "auction", "Auction, else vendor" }, { "vendor", "Vendor" }, { "none", "None" } }
-		end, function() return A.db.loot.feedPrice end, function(v) A.db.loot.feedPrice = v; lootRefresh() end },
-		{ "button", "Preview", function() lootTest("feed") end },
+		end, function() return A.db.loot.feedPrice end, function(v) A.db.loot.feedPrice = v; lootRefresh() end, needs = lootOn("feed") },
 		{ "heading", "Group rolls" },
+		{ "button", "Preview", function() A.LootTest("rolls") end, "Two sample rolls. Their buttons work.", needs = lootOn("rolls") },
 		{ "check", "Roll cards", function() return A.db.loot.rolls end,
 			function(v) A.db.loot.rolls = v; lootRefresh() end,
-			"Replaces Blizzard's roll windows: Need, Greed and Pass, with everyone's choice and number." },
+			"In place of Blizzard's roll windows, with everyone's choice and number." },
 		{ "choice", "Hide after", function()
 			return { { "never", "Never" }, { "pass", "Pass" }, { "greed", "Greed or pass" }, { "any", "Need, greed or pass" } }
 		end, function() return A.db.loot.rollHideAfter or "never" end,
-			function(v) A.db.loot.rollHideAfter = v; lootRefresh() end },
+			function(v) A.db.loot.rollHideAfter = v; lootRefresh() end, needs = lootOn("rolls") },
 		{ "choice", "Table of rolls", function()
 			return { { "hover", "Tooltip, on hover" }, { "always", "Inside the card" } }
 		end, function() return A.db.loot.rollList or "hover" end,
-			function(v) A.db.loot.rollList = v; lootRefresh() end },
+			function(v) A.db.loot.rollList = v; lootRefresh() end, needs = lootOn("rolls") },
 		{ "slider", "Result stays for", 3, 60, 1, function() return A.db.loot.rollTime end,
-			function(v) A.db.loot.rollTime = v end, function(v) return v .. " s" end },
-		{ "button", "Preview", function() lootTest("rolls") end, nil,
-			"Two made-up rolls, in a party of 5 and a raid of 20. Use the buttons as in a real one." },
-		{ "heading", "Positions" },
-		{ "button", "Move frames", toggleMove, true },
+			function(v) A.db.loot.rollTime = v end, function(v) return v .. " s" end, nil, A.defaults.loot.rollTime, needs = lootOn("rolls") },
 	} },
 	{ name = "Chat", part = "chat", items = {
 		{ "check", "Hide chat", function() return A.char.chatHidden end,
 			function(v) if A.SetChatHidden then A.SetChatHidden(v) end end },
 		{ "check", "Damage meter in a chat tab", function() return A.db.modules.meter ~= false end,
-			function(v) A.db.modules.meter = v; markReload() end, "Takes effect after reloading the UI." },
+			function(v) A.db.modules.meter = v; markReload() end },
 		{ "button", "Rebuild chat tabs", function() if A.SetupChatTabs then A.SetupChatTabs() end end },
 	} },
 	{ name = "Buffs", part = "buffs", items = {
-		{ "button", "Preview", function()
-			if A.db.modules.buffs ~= false then A.PreviewBuffs() else A.Print("the buffs part is off") end
-		end },
+		{ "button", "Preview", function() A.PreviewBuffs() end },
 	} },
 	{ name = "Tooltips", part = "tooltip", items = {
+		{ "button", "Preview", function() A.PreviewTooltips() end },
 		{ "choice", "Position", function()
 			return { { "fixed", "Fixed spot" }, { "mouse", "At the mouse" } }
 		end, function() return A.db.tip.anchor end, function(v) A.db.tip.anchor = v end },
 		{ "check", "Hide unit tooltips in combat", function() return A.db.tip.hideCombat end,
 			function(v) A.db.tip.hideCombat = v end },
-		{ "button", "Move frames", toggleMove, true },
-		{ "button", "Preview", function()
-			if A.db.modules.tooltip ~= false then A.PreviewTooltips() else A.Print("the tooltips part is off") end
-		end },
 	} },
 	{ name = "Quest tracker", part = "tracker", items = {
-		{ "button", "Preview", function()
-			if A.db.modules.tracker ~= false then A.PreviewTracker() else A.Print("the quest tracker part is off") end
-		end },
+		{ "button", "Preview", function() A.PreviewTracker() end },
 	} },
 	{ name = "Character", part = "character", label = "Enchant labels on the character sheet", items = {} },
 	{ name = "Upcoming", part = "upcoming", label = "Upcoming spells in the spell book", items = {
@@ -1178,15 +1208,13 @@ GROUPS = {
 			return { { "all", "New spells and higher ranks" }, { "new", "New spells only" }, { "ranks", "Higher ranks only" } }
 		end, function() return A.db.upcoming.show end, function(v) A.db.upcoming.show = v; upcomingRefresh() end },
 		{ "slider", "Levels ahead", 0, 20, 2, function() return A.db.upcoming.ahead end,
-			function(v) A.db.upcoming.ahead = v; upcomingRefresh() end, function(v) return v == 0 and "all" or tostring(v) end },
+			function(v) A.db.upcoming.ahead = v; upcomingRefresh() end, function(v) return v == 0 and "all" or tostring(v) end, nil, A.defaults.upcoming.ahead },
 		{ "check", "Prices", function() return A.db.upcoming.price end,
 			function(v) A.db.upcoming.price = v; upcomingRefresh() end },
 		{ "check", "Total price per level", function() return A.db.upcoming.total end,
 			function(v) A.db.upcoming.total = v; upcomingRefresh() end },
 		{ "check", "Spells on the level-up banner", function() return A.db.upcoming.banner end,
 			function(v) A.db.upcoming.banner = v end, "The spells you can train at the new level, and what they cost." },
-		{ "check", "Chat message on level-up", function() return A.db.upcoming.chat end,
-			function(v) A.db.upcoming.chat = v end, "How many spells you can train at the new level, and what they cost." },
 	} },
 }
 
@@ -1229,25 +1257,19 @@ local function buildPage(parent, g)
 	page:SetSize(340, 10)
 	scroll:SetScrollChild(page)
 	scroll:SetScript("OnSizeChanged", function(_, w) page:SetWidth(w) end)
-	scroll:EnableMouseWheel(true)
-	scroll:SetScript("OnMouseWheel", function(self, delta)
-		local max = math.max(0, page:GetHeight() - self:GetHeight())
-		self:SetVerticalScroll(math.max(0, math.min(max, self:GetVerticalScroll() - delta * 40)))
-	end)
+	local bar = scrollBar(scroll, page, 12, 40)
 	-- search: bring an option into view (its offset from the top of the page)
-	function holder.scrollTo(top)
-		local max = math.max(0, page:GetHeight() - scroll:GetHeight())
-		scroll:SetVerticalScroll(math.max(0, math.min(max, top - 30)))
-	end
+	function holder.scrollTo(top) bar.to(top - 30) end
 	local h = heading(page, g.name)
 	h:SetPoint("TOPLEFT")
 	local y = -30
 	-- what the search box looks through: { widget, lowercased text }
 	holder.found = {}
-	local function put(w, height, text, wide)   -- wide: as wide as the page
-		if text then holder.found[#holder.found + 1] = { w = w, text = text:lower(), y = -y } end
-		w:SetPoint("TOPLEFT", 0, y)
-		if wide then w:SetPoint("TOPRIGHT", 0, y) end
+	local base, inTune = 0, false   -- set while the adjustment section is laid out
+	local function put(w, height, text, wide, x)   -- wide: as wide as the page
+		if text then holder.found[#holder.found + 1] = { w = w, text = text:lower(), y = -y, tune = inTune } end
+		w:SetPoint("TOPLEFT", x or 0, y - base)
+		if wide then w:SetPoint("TOPRIGHT", 0, y - base) end
 		y = y - height
 		page:SetHeight(-y + 10)
 	end
@@ -1255,8 +1277,7 @@ local function buildPage(parent, g)
 		local key = g.part
 		put(check(page, g.label or "Enabled",
 			function() return A.db.modules[key] ~= false end,
-			function(v) A.db.modules[key] = v; markReload() end,
-			"Turns this part of OxUI on or off. Takes effect after reloading the UI."), 34, g.label or "Enabled")
+			function(v) A.db.modules[key] = v; markReload() end), 34, g.label or "Enabled")
 	end
 	local items = type(g.items) == "function" and g.items() or g.items
 	-- g.columns: a page of nothing but checks, in columns read top to bottom
@@ -1276,62 +1297,111 @@ local function buildPage(parent, g)
 			c:SetPoint("TOPLEFT", math.floor((i - 1) / rows) * colW, top - row * 26)
 			y = top - rows * 26
 			page:SetHeight(-y + 10)
-		elseif kind == "check" then
-			put(check(page, it[2], it[3], it[4], it[5]), 26, text)
-		elseif kind == "slider" then
-			put(slider(page, it[2], it[3], it[4], it[5], it[6], it[7], it[8], it[9], it[10], it[11]), 48, text, true)
-		elseif kind == "button" then
-			local b = button(page, it[2], 170, it[3])
-			if it[4] then moveButtons[#moveButtons + 1] = b end
-			if it[5] then
-				b:HookScript("OnEnter", function(self)
-					GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-					GameTooltip:SetText(it[5], 1, 1, 1, 1, true)
-					GameTooltip:Show()
-				end)
-				b:HookScript("OnLeave", GameTooltip_Hide)
+		else
+			local x = it.sub and 22 or 0
+			local w
+			if kind == "check" then
+				w = check(page, it[2], it[3], it[4], it[5])
+				w:SetWidth(300 - x)
+				put(w, 26, text, nil, x)
+			elseif kind == "slider" then
+				w = slider(page, it[2], it[3], it[4], it[5], it[6], it[7], it[8], it[9], it[10], it[11])
+				put(w, 48, text, true, x)
+			elseif kind == "button" then
+				w = button(page, it[2], 170, it[3])
+				if it[4] then
+					w:HookScript("OnEnter", function(self)
+						GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+						GameTooltip:SetText(it[4], 1, 1, 1, 1, true)
+						GameTooltip:Show()
+					end)
+					w:HookScript("OnLeave", GameTooltip_Hide)
+				end
+				put(w, 32, text)
+			elseif kind == "choice" then
+				w = choice(page, it[2], it[3], it[4], it[5])
+				put(w, 60, text)
+			elseif kind == "spells" then
+				w = spellPicker(page)
+				put(w, w:GetHeight() + 4, text)
+			elseif kind == "heading" then
+				y = y - 8
+				put(heading(page, it[2]), 28)
 			end
-			put(b, 32, text)
-		elseif kind == "choice" then
-			put(choice(page, it[2], it[3], it[4], it[5]), 60, text)
-		elseif kind == "spells" then
-			local w = spellPicker(page)
-			put(w, w:GetHeight() + 4, text)
-		elseif kind == "note" then
-			local n = note(page, it[2])
-			put(n, n:GetStringHeight() + 10)
-		elseif kind == "heading" then
-			y = y - 8
-			local hh = heading(page, it[2])
-			put(hh, 28)
+			if kind == "button" and it[2] == "Preview" and g.part then
+				gate(w, function() return partOn(g.part) and (not it.needs or it.needs()) end)
+			elseif it.needs then
+				gate(w, it.needs)
+			end
 		end
 	end
-	-- Fine-tuning: the part's small numbers (A.Tunable), applied on release
+	-- Adjustments: the part's small numbers (A.Tunable), applied on release. Their heading
+	-- opens and closes them; they start closed under a page of other settings.
 	local tun = A.TUNABLES and A.TUNABLES[g.name]
 	if tun and #tun > 0 then
 		y = y - 8
-		put(heading(page, "Fine-tuning"), 28)
-		local tsliders = {}
+		local head = CreateFrame("Button", nil, page)
+		head:SetSize(170, 24)
+		local title = heading(head, "Adjustments")
+		title:SetPoint("TOPLEFT")
+		local sign = head:CreateFontString(nil, "OVERLAY")
+		sign:SetFont(A.FONT_TITLE, 15, "")
+		sign:SetPoint("TOPRIGHT", -20, 0)
+		sign:SetTextColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
+		local hl = head:CreateTexture(nil, "HIGHLIGHT")
+		hl:SetAllPoints()
+		hl:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.08)
+		put(head, 30)
+		local closed = page:GetHeight()
+
+		local body = CreateFrame("Frame", nil, page)
+		body:SetPoint("TOPLEFT", 0, y)
+		body:SetPoint("TOPRIGHT", 0, y)
+		base, inTune = y, true
+		-- by group, in the order the groups first appear
+		local groups, seen = {}, {}
 		for _, t in ipairs(tun) do
-			local key = t.key
-			local w = slider(page, t.label, t.min, t.max, t.step,
-				function() return A.Tune(key) end,
-				function(v)
-					A.SetTune(key, v)
-					if not A.ApplyTune(t, v) then markReload() end
-				end, t.fmt, true, t.default)
-			tsliders[#tsliders + 1] = w
-			put(w, 48, t.label, true)
-		end
-		put(button(page, "Reset fine-tuning", 170, function()
-			local reload = false
-			for _, t in ipairs(tun) do
-				A.SetTune(t.key, t.default)
-				if not A.ApplyTune(t, t.default) then reload = true end
+			local name = t.group or ""
+			if not seen[name] then
+				seen[name] = {}
+				groups[#groups + 1] = name
 			end
-			if reload then markReload() end
-			for _, w in ipairs(tsliders) do if w.refresh then w.refresh() end end
-		end), 32, "reset fine-tuning")
+			table.insert(seen[name], t)
+		end
+		for _, name in ipairs(groups) do
+			if name ~= "" then put(heading(body, name), 28) end
+			for _, t in ipairs(seen[name]) do
+				local key = t.key
+				put(slider(body, t.label, t.min, t.max, t.step,
+					function() return A.Tune(key) end,
+					function(v)
+						A.SetTune(key, v)
+						if not A.ApplyTune(t, v) then markReload() end
+					end, t.fmt, true, t.default), 48, name .. " " .. t.label, true)
+			end
+		end
+		put(button(body, "Reset adjustments", 170, function()
+			confirm("Put the " .. g.name .. " adjustments back to the defaults?", "Reset", function()
+				for _, t in ipairs(tun) do
+					A.SetTune(t.key, t.default)
+					if not A.ApplyTune(t, t.default) then markReload() end
+				end
+			end)
+		end), 32, "reset adjustments")
+		local opened = page:GetHeight()
+		body:SetHeight(base - y)
+
+		holder.tuneOpen = #items <= 3
+		function holder.setTune(open)
+			body:SetShown(open)
+			sign:SetText(open and "-" or "+")
+			page:SetHeight(open and opened or closed)
+		end
+		holder.setTune(holder.tuneOpen)
+		head:SetScript("OnClick", function()
+			holder.tuneOpen = not body:IsShown()
+			holder.setTune(holder.tuneOpen)
+		end)
 	end
 	if not g.part and #items == 0 and not tun then holder:Hide() end
 	return holder
@@ -1392,11 +1462,7 @@ local function build()
 	local rule, ruleAfter
 	list:SetSize(160, #GROUPS * 25 + 8 + GAP)
 	scroll:SetScrollChild(list)
-	scroll:EnableMouseWheel(true)
-	scroll:SetScript("OnMouseWheel", function(self, delta)
-		local max = math.max(0, list:GetHeight() - self:GetHeight())
-		self:SetVerticalScroll(math.max(0, math.min(max, self:GetVerticalScroll() - delta * 50)))
-	end)
+	local listBar = scrollBar(scroll, list, -4, 50)
 
 	for i, g in ipairs(GROUPS) do
 		local tab = CreateFrame("Button", nil, list)
@@ -1461,7 +1527,7 @@ local function build()
 				first = first or i
 				tab:ClearAllPoints()
 				tab:SetPoint("TOPLEFT", 4, y)
-				tab:SetPoint("TOPRIGHT", -4, y)
+				tab:SetPoint("TOPRIGHT", -14, y)
 				y = y - 25
 				if rule and i == ruleAfter and query == "" then
 					rule:ClearAllPoints()
@@ -1472,8 +1538,10 @@ local function build()
 			end
 			-- washes on matching options
 			local hit = query ~= "" and GROUPS[i].name:lower():find(query, 1, true) == nil
+			local tuneHit = false   -- a match in the adjustments opens them
 			for _, f in ipairs(pages[i].found) do
 				local on = hit and f.text:find(query, 1, true) ~= nil
+				tuneHit = tuneHit or on and f.tune
 				if on and not f.wash then
 					f.wash = f.w:CreateTexture(nil, "BACKGROUND")
 					f.wash:SetPoint("TOPLEFT", -4, 2)
@@ -1482,10 +1550,11 @@ local function build()
 				end
 				if f.wash then f.wash:SetShown(on) end
 			end
+			if pages[i].setTune then pages[i].setTune(tuneHit or pages[i].tuneOpen) end
 		end
 		if rule then rule:SetShown(query == "") end
 		list:SetHeight(-y + 8)
-		scroll:SetVerticalScroll(0)
+		listBar.to(0)
 		if first and not matches(current) then selectGroup(first) end
 		for j, p in ipairs(pages) do p:SetShown(j == current and tabs[j]:IsShown()) end
 		scrollToMatch(current)
@@ -1532,9 +1601,8 @@ local function build()
 	layoutTabs()
 
 	-- bottom bar: move mode on every page, reload on the right
-	local moveBtn = button(win, A.moving and "Lock frames" or "Move frames", 130, toggleMove)
+	moveBtn = button(win, A.moving and "Lock frames" or "Move frames", 130, toggleMove)
 	moveBtn:SetPoint("BOTTOMLEFT", 14, 18)
-	moveButtons[#moveButtons + 1] = moveBtn
 	reloadBtn = button(win, "Reload UI", 130, ReloadUI)
 	reloadBtn:SetPoint("BOTTOMRIGHT", -20, 18)
 	local n = win:CreateFontString(nil, "OVERLAY")
@@ -1543,7 +1611,8 @@ local function build()
 	n:SetPoint("LEFT", moveBtn, "RIGHT", 10, 0)
 	n:SetJustifyH("RIGHT")
 	n:SetTextColor(0.75, 0.80, 0.72)
-	n:SetText("Parts on or off: reload")
+	n:SetText("Reload to apply")
+	reloadBtn.note = n
 
 	refreshAll = function()
 		applyScale()
@@ -1553,7 +1622,8 @@ local function build()
 		for _, tab in ipairs(tabs) do
 			tab.off:SetShown(tab.part ~= nil and A.db.modules[tab.part] == false)
 		end
-		reloadBtn.glow:SetShown(pending)
+		for _, w in ipairs(gates) do applyGate(w) end
+		showPending()
 	end
 	win:SetScript("OnShow", refreshAll)
 	-- the last page open, remembered by name (the order can change)

@@ -11,7 +11,7 @@
 
 local _, A = ...
 
--- Font strings sized by a fine-tuning slider, so the slider can resize them live.
+-- Font strings sized by an adjustment slider, so the slider can resize them live.
 local fonted = setmetatable({}, { __mode = "k" })
 local function trackFont(fs, font, key)
 	fs:SetFont(font, A.FS(A.Tune(key)), "")

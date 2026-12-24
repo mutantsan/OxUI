@@ -989,7 +989,7 @@ local function buildAuras(f)
 	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 	ev:SetScript("OnEvent", update)
 
-	-- fine-tuning: new icon size / count, applied to what's on screen
+	-- adjustments: new icon size / count, applied to what's on screen
 	targetAuras = function()
 		layout()
 		for _, c in ipairs({ harmRow, helpRow }) do
@@ -1403,7 +1403,7 @@ local function buildParty()
 end
 
 ---------------------------------------------------------------------------
--- the fine-tuning values (A.Tune) for the big and small frames
+-- the adjustment values (A.Tune) for the big and small frames
 local function big(portrait, w)
 	local T = A.Tune
 	return { width = T(w), portrait = portrait, nameH = T("uf.nameH"), hpH = T("uf.hpH"), powH = T("uf.powH"),
@@ -1603,7 +1603,7 @@ end
 
 function A.PreviewUnitFrames()
 	if previewing then A.EndUnitPreview() return end
-	if InCombatLockdown() then A.Print("not in combat") return end
+	if InCombatLockdown() then A.Print("can't do that in combat") return end
 	if A.moving then A.Print("lock the frames first") return end
 	if not frames.target then return end
 	for _, key in ipairs({ "target", "tot", "pet" }) do
@@ -1669,31 +1669,32 @@ local function build()
 end
 
 local P = "Unit frames"
-A.Tunable(P, "uf.playerW",  "Player frame width", 270, 180, 400, 2, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
-A.Tunable(P, "uf.targetW",  "Target frame width", 270, 180, 400, 2, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
-A.Tunable(P, "uf.nameH",    "Name strip height", 18, 12, 28, 1, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
-A.Tunable(P, "uf.nameFont", "Name text size", 12, 8, 18, 1, { live = function() A.ResizeUnitFrames() end })
-A.Tunable(P, "uf.hpH",      "Health bar height", 26, 12, 48, 1, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
-A.Tunable(P, "uf.hpFont",   "Health text size", 13, 8, 22, 1, { live = function() A.ResizeUnitFrames() end })
-A.Tunable(P, "uf.powH",     "Power bar height", 16, 4, 32, 1, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
-A.Tunable(P, "uf.powFont",  "Power text size", 11, 7, 18, 1, { live = function() A.ResizeUnitFrames() end })
-A.Tunable(P, "uf.smallW",   "Pet and target-of-target width", 130, 80, 240, 2, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
-A.Tunable(P, "uf.smallHpH", "Pet and target-of-target health height", 16, 8, 32, 1, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
-A.Tunable(P, "uf.smallFont","Pet and target-of-target text size", 10, 7, 16, 1, { live = function() A.ResizeUnitFrames() end })
+local MAIN, SMALL, GROUP = "Player and target", "Pet and target of target", "Party"
+A.Tunable(P, "uf.playerW",  "Player frame width", 270, 180, 400, 2, { group = MAIN, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.targetW",  "Target frame width", 270, 180, 400, 2, { group = MAIN, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.nameH",    "Name strip height", 18, 12, 28, 1, { group = MAIN, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.nameFont", "Name text size", 12, 8, 18, 1, { group = MAIN, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.hpH",      "Health bar height", 26, 12, 48, 1, { group = MAIN, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.hpFont",   "Health text size", 13, 8, 22, 1, { group = MAIN, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.powH",     "Power bar height", 16, 4, 32, 1, { group = MAIN, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.powFont",  "Power text size", 11, 7, 18, 1, { group = MAIN, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.smallW",   "Width", 130, 80, 240, 2, { group = SMALL, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.smallHpH", "Health bar height", 16, 8, 32, 1, { group = SMALL, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.smallFont","Text size", 10, 7, 16, 1, { group = SMALL, live = function() A.ResizeUnitFrames() end })
 local function liveAuras()
 	AURA_SZ, MAX_AURAS = A.Tune("uf.auraSz"), A.Tune("uf.auraMax")
 	if targetAuras then targetAuras() end
 	A.RepaintUnitPreview()
 end
-A.Tunable(P, "uf.auraSz",   "Target aura size", 24, 14, 40, 1, { fmt = A.PX, live = liveAuras })
-A.Tunable(P, "uf.auraMax",  "Target auras shown", 12, 0, AURA_CAP, 1, { live = liveAuras })
-A.Tunable(P, "uf.partyW",   "Party frame width", 180, 120, 300, 2, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
-A.Tunable(P, "uf.partyGap", "Party frame spacing", 14, 4, 40, 1, { fmt = A.PX, live = function() A.ResizeUnitFrames() end })
-A.Tunable(P, "uf.roleSz",   "Party role icon size", 18, 12, 32, 1, { fmt = A.PX, live = function(v)
+A.Tunable(P, "uf.auraSz",   "Target aura size", 24, 14, 40, 1, { group = MAIN, fmt = A.PX, live = liveAuras })
+A.Tunable(P, "uf.auraMax",  "Target auras shown", 12, 0, AURA_CAP, 1, { group = MAIN, live = liveAuras })
+A.Tunable(P, "uf.partyW",   "Width", 180, 120, 300, 2, { group = GROUP, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.partyGap", "Spacing", 14, 4, 40, 1, { group = GROUP, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.roleSz",   "Role icon size", 18, 12, 32, 1, { group = GROUP, fmt = A.PX, live = function(v)
 	ROLE_SZ = v
 	for _, f in ipairs(frames.party and frames.party.members or {}) do f.role:SetSize(v, v) end
 end })
-A.Tunable(P, "uf.debuffSz", "Party debuff size", 22, 12, 36, 1, { fmt = A.PX, live = function(v)
+A.Tunable(P, "uf.debuffSz", "Debuff size", 22, 12, 36, 1, { group = GROUP, fmt = A.PX, live = function(v)
 	DEBUFF_SZ = v
 	for _, row in ipairs(partyRows) do layoutDebuffs(row) end
 end })

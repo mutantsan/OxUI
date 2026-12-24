@@ -302,6 +302,7 @@ local defaults = {
 	barScale = 0.7,     -- action bar size (Edit Mode icon size, steps of 10)
 	showEmpty = true,   -- empty action slots drawn faded (false: invisible)
 	showKeybinds = true, -- hotkey text on action buttons
+	showMacroNames = false,
 	readyFlash = true,  -- flash a button once when its cooldown ends
 	consTime = true,    -- consumables: time left on the icon
 	consSwap = false,   -- consumables row: left-click coats the off hand
@@ -316,7 +317,7 @@ local defaults = {
 	       classColors = true, cast = true, auras = 5, fade = 70, targetScale = 110,
 	       friendlyMode = "name", friendNameSize = 12 },   -- friendly plates: "name" only, "full" plate, or "blizzard"
 	combo = { shape = "diamond", color = "style", place = "panel", empty = true, plates = true },   -- combo points (place: in the class "panel" or "free")
-	tune = {},          -- fine-tuning values that differ from the defaults (A.Tune)
+	tune = {},          -- adjustment values that differ from the defaults (A.Tune)
 	loot = { window = true, cursor = true, quietAuto = true,             -- loot window
 	         feed = true, feedTime = 8, feedMoney = true, feedQuality = 0, -- loot feed (feedQuality: lowest shown)
 	         feedPrice = "auction",   -- or "vendor", "none"
@@ -325,7 +326,7 @@ local defaults = {
 	         rollList = "hover" },    -- who rolled what: on "hover", or "always"
 	tip = { anchor = "fixed", hideCombat = false },   -- tooltips: "fixed" (Move frames) or "mouse"; unit ones hidden in combat
 	ct = {},            -- combat text (CombatText.lua fills its defaults)
-	upcoming = { show = "all", ahead = 0, price = true, total = true, chat = false, banner = true },   -- spell book tab (show: "all", "new", "ranks"; ahead: levels, 0 = all)
+	upcoming = { show = "all", ahead = 0, price = true, total = true, banner = true },   -- spell book tab (show: "all", "new", "ranks"; ahead: levels, 0 = all)
 	raidName = 10,      -- raid frames: name size
 	raidBar = "auto",   -- and health bar: "auto" (as the unit frames), "blood", "bar", "flat"
 	gatherQuest = true, -- highlight quest objects too
@@ -339,6 +340,7 @@ local defaults = {
 	dayNightPaths = {}, -- the day/night disc, wherever this client keeps it
 	pos = {},           -- saved positions of movable frames
 }
+A.defaults = defaults   -- the settings window shows them on its sliders
 
 ---------------------------------------------------------------------------
 -- Building blocks
@@ -598,8 +600,11 @@ function A.Ink(fs)
 	fs:SetShadowOffset(0.6, -0.6)
 end
 
+-- With the chat hidden, the line also shows where the game's red errors do.
 function A.Print(msg)
-	print("|cffffb84dOxUI|r " .. msg)
+	msg = "|cffffb84dOxUI|r " .. msg
+	print(msg)
+	if A.char and A.char.chatHidden and UIErrorsFrame then UIErrorsFrame:AddMessage(msg, 1, 1, 1) end
 end
 
 ---------------------------------------------------------------------------
@@ -1004,10 +1009,11 @@ do
 end
 
 ---------------------------------------------------------------------------
--- Fine-tuning: the small numbers of every part (sizes, gaps, fonts, opacity)
+-- Adjustments: the small numbers of every part (sizes, gaps, fonts, opacity)
 -- as settings. A part declares them at file load and reads them when it
 -- builds; the settings window lists them on the part's page.
 --   A.Tunable(page, key, label, default, min, max, step, opts)
+--     opts.group heading it goes under (groups in the order they first appear)
 --     opts.fmt   function(v) -> text      opts.live  function(v): applied now
 --                                          (no live, or it returns false: reload)
 --   A.Tune(key) -> the saved value or the default
@@ -1039,7 +1045,7 @@ end
 function A.ApplyTune(spec, v)
 	if not spec.live then return false end
 	local ok, r = pcall(spec.live, v)
-	if not ok then A.LogError("fine-tuning " .. spec.key, r) return false end
+	if not ok then A.LogError("adjustment " .. spec.key, r) return false end
 	return r ~= false
 end
 
@@ -1091,6 +1097,7 @@ function A.PlateScaleIn(f) return (A.plateScale or UIParent:GetEffectiveScale())
 -- Modules
 ---------------------------------------------------------------------------
 A.modules = {}
+A.enabled = {}   -- [module name] = true once it has started this session
 function A.Module(name, enable)
 	A.modules[#A.modules + 1] = { name = name, enable = enable }
 end
@@ -1193,6 +1200,7 @@ local function textButton(parent, text, fn)
 	fs:SetPoint("CENTER")
 	fs:SetText(text)
 	fs:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])
+	b.label = fs
 	b:SetScript("OnEnter", function() fs:SetTextColor(A.C.amber[1], A.C.amber[2], A.C.amber[3]) end)
 	b:SetScript("OnLeave", function() fs:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3]) end)
 	b:SetScript("OnClick", fn)
@@ -1217,7 +1225,22 @@ local function buildToolbar()
 	fs:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])
 	local lock = textButton(toolbar, "Lock", function() A.MoveMode("lock") end)
 	lock:SetPoint("RIGHT", -6, 0)
-	local reset = textButton(toolbar, "Reset all", function() A.MoveMode("reset") end)
+	-- asks once: the first click only arms it
+	local armed
+	local function disarm(self)
+		if armed then armed:Cancel(); armed = nil end
+		self.label:SetText("Reset all")
+	end
+	local reset = textButton(toolbar, "Reset all", function(self)
+		if armed then
+			disarm(self)
+			A.MoveMode("reset")
+		else
+			self.label:SetText("Sure?")
+			armed = C_Timer.NewTimer(4, function() disarm(self) end)
+		end
+	end)
+	reset:SetScript("OnHide", disarm)
 	reset:SetPoint("RIGHT", lock, "LEFT", -6, 0)
 	toolbar:Hide()
 end
@@ -1257,8 +1280,8 @@ local function handleOf(spec)
 	h:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		GameTooltip:AddLine(spec.label, A.C.amber[1], A.C.amber[2], A.C.amber[3])
-		GameTooltip:AddLine("Drag: move (snaps to the grid; hold Shift for free)", 1, 1, 1)
-		GameTooltip:AddLine("Right-click: back to where it started", 1, 1, 1)
+		GameTooltip:AddLine("Drag to move, Shift for no snapping", 1, 1, 1)
+		GameTooltip:AddLine("Right-click to reset", 1, 1, 1)
 		GameTooltip:Show()
 	end)
 	h:SetScript("OnLeave", GameTooltip_Hide)
@@ -1273,10 +1296,10 @@ local function cover(spec)
 end
 
 function A.MoveMode(cmd)
-	if InCombatLockdown() then A.Print("not in combat") return end
+	if InCombatLockdown() then A.Print("can't do that in combat") return end
 	if cmd == "reset" then
 		for _, spec in ipairs(A.movers) do resetOne(spec) end
-		A.Print("everything is back where it started")
+		A.Print("positions reset")
 		return
 	end
 	local unlock = cmd == "unlock"
@@ -1360,7 +1383,7 @@ do
 			end
 		end
 		if grid then grid:Hide(); toolbar:Hide() end
-		if A.OnMoveMode then A.OnMoveMode(false) end
+		if A.OnMoveMode then A.OnMoveMode(false, true) end
 		A.Print("frames locked for combat")
 	end)
 end
@@ -1436,6 +1459,17 @@ local MIGRATIONS = {
 		local p = db.pos and db.pos.consumables
 		if type(p) == "table" and p[1] == "TOPLEFT" and p[3] == "CENTER" and type(p[4]) == "number" and type(p[5]) == "number"
 			and math.abs(p[4] + 374) < 1 and math.abs(p[5] + 236) < 1 then db.pos.consumables = nil end
+	end,
+	-- 12: the level-up banner's distance slider became a handle; two switches are gone
+	function(db)
+		local y = db.tune and tonumber(db.tune["lu.y"])
+		if y then
+			db.pos = db.pos or {}
+			db.pos.levelup = db.pos.levelup or { "TOP", "UIParent", "TOP", 0, -y }
+			db.tune["lu.y"] = nil
+		end
+		if type(db.ct) == "table" then db.ct.worldFont = nil end
+		if type(db.upcoming) == "table" then db.upcoming.chat = nil end
 	end,
 }
 
@@ -1729,16 +1763,17 @@ function A.LogError(where, err, stack)
 	return e, true
 end
 
-function A.ShowErrors()
+-- The log as plain text, newest first; nil when it is empty.
+function A.ErrorText()
 	local list = A.db.errors
-	if not list or #list == 0 then A.Print("no errors logged.") return end
-	A.Print(#list .. " logged error(s), oldest first:")
-	for i, e in ipairs(list) do
-		print(("|cffc9a25a%d.|r %s  |cff888888%s%s|r"):format(i, e.where, e.time or "",
-			(e.count or 1) > 1 and (" x" .. e.count) or ""))
-		print("   " .. e.msg)
-		if e.stack then print("|cff888888" .. e.stack .. "|r") end
+	if not list or #list == 0 then return end
+	local out = {}
+	for i = #list, 1, -1 do
+		local e = list[i]
+		out[#out + 1] = ("%s  %s%s\n%s\n%s"):format(e.where, e.time or "",
+			(e.count or 1) > 1 and (" x" .. e.count) or "", e.msg, e.stack or "")
 	end
+	return table.concat(out, "\n")
 end
 
 local f = CreateFrame("Frame")
@@ -1758,6 +1793,7 @@ f:SetScript("OnEvent", function(self, event, name)
 	for _, m in ipairs(A.modules) do
 		if A.db.modules[m.name] ~= false then
 			local ok, err = pcall(m.enable)
+			A.enabled[m.name] = ok
 			if not ok then
 				A.LogError("module " .. m.name, err)
 				A.Print("module " .. m.name .. " failed: " .. tostring(err) .. " (/ox, Bug grabber)")

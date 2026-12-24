@@ -5,7 +5,7 @@
 --   * buttons become square icons with a thin gold edge; round masks,
 --     slot art and dividers go
 --   * hover / pressed / checked are soft amber washes
---   * short hotkeys (s1, c2, M4, WU); macro names hidden
+--   * short hotkeys (s1, c2, M4, WU); macro names hidden unless turned on
 --   * empty slots fade back to 30%
 --   * the gryphons stay
 
@@ -60,7 +60,8 @@ local function shortHotkey(btn)
 end
 
 -- Empty slots fade back to 30% so the buttons that do something stand out,
--- or vanish entirely with "show empty slots" off. Hotkeys follow "show keybinds".
+-- or vanish entirely with "show empty slots" off. Hotkeys follow "show keybinds",
+-- macro names "show macro names".
 local framed = {}
 local function paintEmpty(btn)
 	if not btn.oxBg then return end
@@ -74,6 +75,7 @@ local function paintEmpty(btn)
 	btn.oxEdge:SetAlpha(a)
 	local hk = btn.HotKey or _G[btn:GetName() .. "HotKey"]
 	if hk then hk:SetAlpha((A.db.showKeybinds ~= false and a > 0) and 1 or 0) end
+	if btn.oxName then btn.oxName:SetAlpha(A.db.showMacroNames and 1 or 0) end
 end
 
 ---------------------------------------------------------------------------
@@ -151,7 +153,6 @@ local function skinButton(btn)
 	fade(btn.SlotBackground)
 	fade(btn.RightDivider)
 	fade(btn.BottomDivider)
-	fade(btn.Name or _G[name .. "Name"])        -- macro names
 	fade(btn.FloatingBG or _G[name .. "FloatingBG"])
 
 	-- our slot
@@ -211,6 +212,17 @@ local function skinButton(btn)
 		count:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", -1, 2)
 	end
 
+	local label = btn.Name or _G[name .. "Name"]   -- macro name; shown or not by paintEmpty
+	if label then
+		btn.oxName = label
+		label:SetFont(A.FONT_BODY, A.FS(10), "OUTLINE")
+		label:ClearAllPoints()
+		label:SetPoint("BOTTOMLEFT", icon, "BOTTOMLEFT", 1, 2)
+		label:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", -1, 2)
+		label:SetWordWrap(false)
+		label:SetJustifyH("CENTER")
+	end
+
 	if btn.UpdateHotkeys then hooksecurefunc(btn, "UpdateHotkeys", shortHotkey) end
 	shortHotkey(btn)
 	if btn.Update then hooksecurefunc(btn, "Update", paintEmpty) end
@@ -234,7 +246,7 @@ local function frameBar(bar)
 	end
 end
 
--- Live: re-apply empty-slot and keybind settings to every button.
+-- Live: re-apply empty-slot, keybind and macro name settings to every button.
 function A.RefreshActionButtons()
 	for btn in pairs(skinned) do paintEmpty(btn) end
 	for _, bg in pairs(framed) do bg:SetShown(A.db.showEmpty ~= false) end
@@ -428,7 +440,7 @@ local ROW_GAP, SIDE_GAP = 3, 6
 
 function A.LineUpBars(quiet)
 	local function fail(msg) if not quiet then A.Print(msg) end return false end
-	if InCombatLockdown() then return fail("not in combat") end
+	if InCombatLockdown() then return fail("can't do that in combat") end
 	local info, layout, why = activeLayout()
 	if not info then return fail(why) end
 
@@ -659,7 +671,7 @@ end
 function A.SetBarSize(pct, quiet)
 	local function fail(msg) if not quiet then A.Print(msg) end return false end
 	pct = math.max(50, math.min(200, math.floor(pct / 10) * 10))   -- Edit Mode steps of 10
-	if InCombatLockdown() then return fail("not in combat") end
+	if InCombatLockdown() then return fail("can't do that in combat") end
 	local info, layout, why = activeLayout()
 	if not info then return fail(why) end
 	local n = 0

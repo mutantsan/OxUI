@@ -932,7 +932,7 @@ local defaults = {
 	hideBlizzard = true,
 	incoming = true, outgoing = true, notices = true,
 	heals = true, power = true, pet = true, reactive = true,
-	size = 20, worldFont = true,
+	size = 20,
 	iconsIn = true, iconsOut = true, others = true,
 	logFilter = true,   -- select OxUI's combat log filter at logout (CombatLog.lua)
 }
@@ -947,7 +947,7 @@ local function setup()
 end
 
 local P = "Combat text"
--- the fine-tuning values, read again; lanes already made take them at once
+-- the adjustment values, read again; lanes already made take them at once
 local function applyTune()
 	DUR, MAX = A.Tune("ct.dur") / 10, A.Tune("ct.max")
 	CRIT_SCALE = A.Tune("ct.crit") / 100
@@ -977,10 +977,6 @@ A.Tunable(P, "ct.merge", "Merge like hits within", 5, 0, 20, 1, { live = liveTun
 A.Module("combattext", function()
 	setup()
 	applyTune()
-
-	-- OxUI's lettering for the game's damage numbers over enemies (read by the
-	-- client when the world loads, so it shows after logging in again)
-	if ct.worldFont then DAMAGE_TEXT_FONT = A.FONT_TITLE end
 
 	if ct.incoming then newLane("incoming") end
 	if ct.outgoing then newLane("outgoing") end

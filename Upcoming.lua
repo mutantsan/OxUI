@@ -508,15 +508,6 @@ local function spellsAt(level)
 	return list, cost
 end
 
--- one chat line on a level that brings spells
-local function announce(level)
-	local list, cost = spellsAt(level)
-	local n = #list
-	if n == 0 then return end
-	A.Print(("%d %s to train at level %d%s"):format(n, n == 1 and "spell" or "spells", level,
-		cost > 0 and (", " .. coins(cost)) or ""))
-end
-
 A.Module("upcoming", function()
 	-- for the level-up banner; nil with this part or the option off
 	function A.UpcomingAt(level)
@@ -533,15 +524,10 @@ A.Module("upcoming", function()
 	                     "SPELL_DATA_LOAD_RESULT" }) do
 		ev:RegisterEvent(e)
 	end
-	ev:SetScript("OnEvent", function(_, event, level)
+	ev:SetScript("OnEvent", function(_, event)
 		if event == "TRAINER_SHOW" or event == "TRAINER_UPDATE" then
 			local ok, err = pcall(readTrainer)
 			if not ok then A.LogError("Upcoming trainer", err) end
-		elseif event == "PLAYER_LEVEL_UP" and A.db.upcoming.chat then
-			C_Timer.After(1, function()
-				local ok, err = pcall(announce, level)
-				if not ok then A.LogError("Upcoming level-up", err) end
-			end)
 		end
 		refreshSoon()
 	end)

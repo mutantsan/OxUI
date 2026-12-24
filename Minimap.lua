@@ -1074,7 +1074,7 @@ function A.RefreshMinimap()
 end
 
 local P = "Minimap"
--- fine-tuning, applied to the built frames (nothing here is protected)
+-- adjustments, applied to the built frames (nothing here is protected)
 local function liveSizes()
 	HEADER_H, FOOTER_H, MARGIN = A.Tune("mm.headerH"), A.Tune("mm.footerH"), A.Tune("mm.margin")
 	preview.refresh()

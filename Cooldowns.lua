@@ -396,9 +396,8 @@ local function build()
 	mainEdge.pulse = pulse
 
 	swing = plainBar(panel, SWING_H)
-	-- same width as the main bar, both edges aligned; the fill alone shows the timing
-	swing:SetPoint("BOTTOMLEFT", mainIcon, "BOTTOMRIGHT", 7, 1)
-	swing:SetPoint("RIGHT", mainBar, "RIGHT", 0, 0)
+	-- same width as the main bar, both edges aligned (layoutMain); the fill alone
+	-- shows the timing
 	swing:SetStatusBarColor(A.C.steel[1], A.C.steel[2], A.C.steel[3])
 	swing:SetValue(0)
 	-- seconds left, in line with the main bar's
@@ -689,13 +688,29 @@ local function fillRow(pool, names, size, y)
 	return y + math.ceil(n / per) * (size + GAP) - GAP + 6
 end
 
+-- The main bar and the attack timer share the icon's height, with one border's width
+-- between them. A timer too tall for that makes the row taller. Returns the row's height.
+local function layoutMain()
+	if not mainBar or not conf.bar then return ICON end
+	local edge = A.Outset(8)
+	local h = math.max(14, math.min(17, ICON - 3 - edge - SWING_H))
+	local y = math.max(ICON - 1 - SWING_H, 2 + h + edge)
+	mainBar:SetHeight(h)
+	swing:SetHeight(SWING_H)
+	swing:ClearAllPoints()
+	swing:SetPoint("TOPLEFT", mainIcon, "TOPRIGHT", 7, -y)
+	swing:SetPoint("RIGHT", mainBar, "RIGHT", 0, 0)
+	return math.max(ICON, y + SWING_H + 1)
+end
+
 local layoutCons   -- the consumables row, below
 local function rebuild()
-	local start = ICON + 10
+	local rowH = layoutMain()
+	local start = rowH + 10
 	local rows = spellRows()
 	local y = fillRow(buttons, rows.short, ICON, start)
 	y = fillRow(longButtons, rows.long, LONG_SZ, y)
-	bodyH = y > start and y - 6 or ICON
+	bodyH = y > start and y - 6 or rowH
 	layoutCons(rows.consume)
 	-- drawn by updateTop
 	local mine = {}
@@ -1866,7 +1881,7 @@ end
 function A.PreviewCooldowns(onDone)
 	if demo then stopDemo() return end
 	if not panel then A.Print("the class panel is off") return end
-	if InCombatLockdown() then A.Print("not in combat") return end
+	if InCombatLockdown() then A.Print("can't do that in combat") return end
 	demo, demoDone, timerIdle = GetTime(), onDone, false
 	if conf.bar then
 		wipe(main)
@@ -2013,7 +2028,7 @@ function A.CooldownsRefresh()
 end
 
 ---------------------------------------------------------------------------
-local P = "Cooldowns"
+local P = "Class panel"
 local function readTune()
 	W, ICON, GAP = A.Tune("cd.w"), A.Tune("cd.icon"), A.Tune("cd.gap")
 	CONS_SZ, CONS_ROW = A.Tune("cd.cons"), A.Tune("cd.consRow")
@@ -2036,7 +2051,6 @@ local function liveTune()
 	for _, l in ipairs({ blessIcons, groupIcons, remindIcons, totemIcons }) do
 		for _, b in ipairs(l) do b:SetSize(TOP_SZ, TOP_SZ) end
 	end
-	swing:SetHeight(SWING_H)
 	rebuild()
 	layoutRow()
 	updateCooldowns()

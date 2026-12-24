@@ -2,8 +2,8 @@
 
 # OxUI
 
-An opinionated fantasy UI for WoW: Forever. Forged-iron frames, aged-paper banners, charcoal panels and
-steel-blue bars. Or one of the flat themes, if you'd rather. Every part can be switched off on its own.
+A fantasy UI for WoW: Forever, with iron frames and parchment banners, or one of five flat themes. Every part
+can be switched off on its own.
 
 ## Getting started
 
@@ -11,18 +11,17 @@ Type `/ox` (or open OxUI from the addon compartment) for the settings window.
 
 **Move frames** (bottom left of the settings) shows a handle on everything that can move:
 unit frames, party, class panel, cast bar, action bars, minimap, XP bar, chat, quest tracker, quest timers,
-buffs, debuffs and consumables. Dragging snaps to a grid; hold **Shift** to place freely. Right-click a handle to put that
+buffs, debuffs, consumables and the level-up banner. The settings window hides until you lock the frames. Dragging snaps to a grid; hold **Shift** to place freely. Right-click a handle to put that
 one thing back. Move mode locks itself when combat starts.
 
 ## What it changes
 
 - **Styles**: Forged iron (default), Gold, and five flat themes: Tokyo Night, Nord, One Dark Pro,
   Black'n'White and Neon. Bar colors, fonts and title strips follow the theme.
-- **Unit frames**: player, target, target of target and pet, with blood-red health bars (optional), incoming
-  heals shown past the end of the health bar (your own heal brighter), and a warm firelight on your portrait while
-  you rest by a campfire.
+- **Unit frames**: player, target, target of target and pet, with optional blood-red health bars, incoming
+  heals past the end of the health bar, and firelight on your portrait while you rest by a campfire.
 - **Party frames**: OxUI's own, with debuffs (colored by dispel type), leader icon and range fading.
-- **Raid frames**: Blizzard's, restyled in place. Everything they do keeps working.
+- **Raid frames**: Blizzard's, restyled in place.
 - **Nameplates**: OxUI's own, with cast bar, your debuffs, level and class colors. Friendly players and NPCs can
   show just their name.
 - **Class panel**: above the action bars, for every class. Your self-buffs and their reminders (stance, aspect,
@@ -33,7 +32,7 @@ one thing back. Move mode locks itself when combat starts.
 - **Action bars**: one look for every bar, bars lined up under each other, size in percent.
 - **Minimap**: square, with the zone on a banner, clock and coordinates underneath, a drawer for addon
   buttons and a micro menu strip.
-- **Loot**: a loot window at the cursor, a feed of what you looted that fades away, and roll cards showing who needed, who greeded and what they rolled. Try it alone with the Preview buttons.
+- **Loot**: a loot window at the cursor, a feed of what you looted, and roll cards with everyone's choice and number.
 - **Combat text**: your hits, heals and what hits you, with icons, in place of Blizzard's floating numbers.
 - **Highlighter**: herbs, ore, chests and quest objects in front of you get an icon above them (English client).
 - **Waypoint**: click a quest in the tracker and a pillar of light in the world shows the way, with the distance.

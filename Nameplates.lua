@@ -551,7 +551,7 @@ local function layout(f)
 		a:ClearAllPoints()
 		a:SetPoint("BOTTOMLEFT", f.hp, "TOPLEFT", (i - 1) * (AURA + 3), up)
 	end
-	-- fine-tuning sizes (cheap to set again; plates built earlier catch up here)
+	-- adjustment sizes (cheap to set again; plates built earlier catch up here)
 	local shown = math.max(1, math.min(s.auras or 5, MAX_AURAS))
 	if f.sizedAura ~= AURA * 100 + shown then
 		f.sizedAura = AURA * 100 + shown

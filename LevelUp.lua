@@ -44,11 +44,18 @@ local ICON, ICON_GAP, MAX_ICONS = 28, 6, 12
 ---------------------------------------------------------------------------
 -- The banner
 ---------------------------------------------------------------------------
+local function place()
+	local p = A.db.pos.levelup
+	banner:ClearAllPoints()
+	if p then banner:SetPoint(p[1], UIParent, p[3], p[4], p[5])
+	else banner:SetPoint("TOP", UIParent, "TOP", 0, -150) end
+end
+
 local function build()
 	banner = CreateFrame("Frame", "OxUILevelUp", UIParent)
 	banner:SetSize(460, 132)
-	banner:SetPoint("TOP", UIParent, "TOP", 0, -A.Tune("lu.y"))
 	banner:SetScale(A.Tune("lu.scale") / 100)
+	place()
 	banner:SetFrameStrata("HIGH")
 	banner:Hide()
 
@@ -312,12 +319,16 @@ end
 
 A.Tunable("Level-up banner", "lu.scale", "Size", 100, 60, 150, 5, { fmt = A.PCT,
 	live = function(v) if banner then banner:SetScale(v / 100) end end })
-A.Tunable("Level-up banner", "lu.y", "Distance from the top of the screen", 150, 20, 600, 10, { fmt = A.PX,
-	live = function(v) if banner then banner:ClearAllPoints(); banner:SetPoint("TOP", UIParent, "TOP", 0, -v) end end })
 A.Tunable("Level-up banner", "lu.time", "Shown for", 7, 3, 20, 1, { fmt = function(v) return v .. " s" end, live = function() end })
 
 A.Module("levelup", function()
 	build()
+	A.RegisterMover({ key = "levelup", label = "Level-up banner", target = banner, place = place,
+		onUnlock = function()
+			A.PreviewLevelUp()
+			if hideTimer then hideTimer:Cancel(); hideTimer = nil end   -- up until the frames are locked
+		end,
+		onLock = function() banner:Hide() end })
 	hookToasts()
 	-- the older level-up banner, on clients that still have it
 	if LevelUpDisplay then

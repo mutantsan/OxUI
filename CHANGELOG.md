@@ -1,31 +1,53 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
-- Waypoint, a new part: a pillar of light stands where the quest you follow wants you, with its name and distance, in place of the game's small icon. Click a quest in the tracker, or start tracking it in the quest log, to follow it. Click it again to stop. Where the game has no position for a quest, the map pin is put there, and your own pin comes back afterwards. Out of view, a gem at the edge of the screen points the way. Map pins and your corpse work too.
-- Unit tooltips: names in class or reaction color, the level in its difficulty color, a colored Elite, Rare or Boss mark, a dimmer guild, "Targeting: X" (red when it is you) and health in numbers on the bar, which is a little taller for it.
-- Item tooltips: the frame takes the item's quality color (uncommon and better), the icon stands beside the name, and how many you have and the vendor price are added, unless Syndicator, Auctionator, TradeSkillMaster or the game already shows them.
-- Tooltips: "Position" is a fixed spot, moved with Move frames, or at the mouse. "Hide unit tooltips in combat" is new, off by default.
-- With Leatrix Plus's "Enhance tooltip" on, OxUI leaves unit tooltips and their position to it.
-- Loot rolls: "Hide after" puts a roll card away once you pass, greed or pass, or make any choice, instead of keeping it until everyone has chosen. Never by default.
-- Class panel: "Reminders" in the Cooldowns settings: the stance or aura, blessing and self-buffs of the top row, to reorder or hide. Drop more of your own buffs there from the spell book; they glow while missing.
-- Target frame: the cast bar sits above the frame, no longer over the class panel, and stays put when debuffs come and go.
-- Hidden Blizzard frames that the game moves during combat are put away again when it ends, instead of in the middle of it.
-- Quest tracker: timed quests get a stopwatch and a bar that runs out, in place of the Quest Timers window. The quest and its objectives are on hover. It sits under the minimap and moves with Move frames.
-- XP bar: its tooltip shows this session: time, experience gained, levels, experience per hour and time to the next level. A reload doesn't reset it.
-- Consumables: food stops pulsing once you are Well Fed. Some foods were taken for an elixir and kept pulsing.
-- Consumables: the time left shows on the icon, for elixirs, food, poisons, oils and stones. "Time left on consumables" turns it off.
-- Class panel: long cooldowns are the larger icons now (32 px), short ones smaller (25 px). Sizes you set yourself stay.
-- Combat text: "Hide damage you deal under" and "Hide damage you take under" keep small hits off the screen.
-- Combat text: abilities no longer show the plain melee icon when the hit comes a little late, and poison hits show the poison on your weapon.
-- Combo points have their own settings page: shape (diamonds, orbs, blood drops, squares, bars), color, size, spacing, with or without empty points, in the class panel or anywhere you like. The ones on nameplates follow.
-- Combo points moved from the player frame to the class panel, right above the main bar (Slice and Dice).
+New
+
+- Waypoint: a pillar of light at the quest you follow, a map pin or your corpse, with its name and distance. Click a quest in the tracker to follow it.
+- Combo points have their own page: shape, color, size and place. They start in the class panel and also show on your target's nameplate.
+- Quest tracker: timed quests get a stopwatch and a bar, in place of the Quest Timers window.
+- Unit tooltips show class or reaction colors, level difficulty, elite and rare marks, the unit's target and health in numbers.
+- Item tooltips show the icon, the quality color, how many you have and the vendor price.
+- Tooltips can sit at the mouse, and unit tooltips can hide in combat.
+- XP bar: the tooltip shows this session's time, experience per hour and time to level.
+- Consumables show their time left. Rogue poisons in your bags show up by themselves.
+- Class panel: reminders can be reordered, hidden or added. A cooldown that gives a buff counts down the buff first.
+- Combat text can hide small hits.
+- Action bars can show macro names (off by default).
+- Loot rolls: "Hide after" puts a roll card away once you have chosen.
+
+Settings window
+
+- Scroll bars on the page list and on long pages.
+- The window hides while you move frames and comes back when you lock them.
+- "Reset all", "Reset spells", "Reset adjustments" and importing settings ask first.
+- Adjustments (was "Fine-tuning") fold away on long pages. On Unit frames they are split by frame.
+- Every slider shows its default, and right-click resets it.
+- Preview comes first on its page, and is grey while its part is off.
+- Combat text options sit under the side they belong to.
+- "Show errors" opens a window you can copy from.
+- Dropdowns close when you click elsewhere.
+- Look and "Blood health bars" are on the General page. The Cooldowns page is now called Class panel.
+- The level-up banner moves with Move frames, in place of its distance slider.
+- With the chat hidden, OxUI's messages show in the middle of the screen.
+- Removed: the "Reset positions" buttons, the extra "Move frames" buttons, "Hide bag buttons" on the Minimap page (still in Hide anything), OxUI's font on Blizzard's damage numbers, and the chat message on level-up.
+
+Changed
+
+- Class panel: long cooldowns have the larger icons now. Sizes you set yourself stay.
 - Consumables start on top of the player frame, unless you moved them.
-- Rogues: the poisons in your bags show on the consumables bar by themselves, the best rank of each kind. Left-click one for the main hand, right-click for the off hand. They glow when a weapon is bare only if you right-click them in the Consumables box.
-- Nameplates: your combo points show under your target's health bar, for rogues and druids in cat form. "Combo points on your target" turns them off.
-- Nameplates and target frame: casts you can't interrupt are grey with a shield, also when the game hides that from addons; they could look interruptible before. An interrupted cast turns red for a moment and says who did it.
-- Micro menu: no more Blizzard_MicroMenu errors when one of its buttons hides, and a button that appears later takes its place in the row.
-- Class panel: a cooldown that gives you a buff (Blade Flurry, Evasion, a trinket) counts down the buff in amber while it lasts, then the cooldown. "Buff time, then cooldown" in the Cooldowns settings turns it off.
+- Target frame: the cast bar sits above the frame and stays put.
+- Casts you can't interrupt are grey with a shield. An interrupted cast turns red and says who did it.
+- With Leatrix Plus's "Enhance tooltip" on, OxUI leaves unit tooltips and their position to it.
+
+Fixed
+
+- Food stops pulsing once you are Well Fed.
+- Combat text: late hits and poison hits show the right icon.
+- Hidden Blizzard frames no longer come back after a fight.
+- Micro menu errors when one of its buttons hides.
+- Class panel: the attack timer no longer overlaps the buff bar above it.
 
 ## 0.4.0
 
@@ -100,7 +122,7 @@
 ## 0.2.0
 
 - New part, Loot: a loot window, a feed of what you looted and what it's worth, and roll cards with everyone's choice and number. `/ox loot test` shows all three without a group.
-- Every fine-tuning slider applies at once, no reload.
+- Every adjustment slider applies at once, no reload.
 - Combat text: like hits close together merge into one line ("-312 x3"); the window is a slider.
 - Weapons & consumables: elixirs already on you are greyed; the food row hides in combat.
 - Party frames: role badges, your buffs on each member, ready check marks.
