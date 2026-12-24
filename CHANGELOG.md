@@ -12,9 +12,11 @@ New
 - Tooltips can sit at the mouse, and unit tooltips can hide in combat.
 - XP bar: the tooltip shows this session's time, experience per hour and time to level.
 - Consumables show their time left. Rogue poisons in your bags show up by themselves.
+- Consumables: poisons and stones or oils count apart. Each glows until both weapons have one.
 - Class panel: reminders can be reordered, hidden or added. A cooldown that gives a buff counts down the buff first.
 - Combat text can hide small hits.
 - Action bars can show macro names (off by default).
+- Chat: the friends, channels and chat menu buttons can be hidden one by one, on the Chat page (they were one switch in Hide anything).
 - Loot rolls: "Hide after" puts a roll card away once you have chosen.
 
 Settings window

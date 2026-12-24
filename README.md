@@ -48,7 +48,7 @@ one thing back. Move mode locks itself when combat starts.
 
 The **Hide anything** page lists what you can switch off with a tick: the whole minimap,
 tracking and mail buttons, zone text, red error messages, talking heads, the boss loot banner, the loss of control
-alert, the durability figure, the raid manager, the quest tracker, the chat side buttons and more.
+alert, the durability figure, the raid manager, the quest tracker and more.
 
 ## Notes
 

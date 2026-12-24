@@ -11,7 +11,7 @@
 --     used now. Amber edge: a reactive spell (Overpower...) is up. Flash: just ready
 --   * the cast bar, built in
 -- Consumables you picked have a movable bar of their own, under the player frame at
--- first: click to use, one glows while its buff (or anything on your weapon) is missing.
+-- first: click to use, one glows while its buff (or a poison, or a stone or oil, on both weapons) is missing.
 -- The cooldown rows can hold items too: trinkets, healthstone, potions, any item.
 -- Which spells, in which row and order: per character, picked in the settings.
 -- Faded out of combat. Moves with Move frames (the cast bar moves with it).
@@ -946,28 +946,41 @@ local function reminds(id, name)
 	return consKind(id) ~= nil
 end
 
--- The weapons you hold with nothing on them: { [16] = true, ... }. nil: can't tell.
-local function bareWeapons()
-	local bare = {}
-	local ok, main, _, _, _, off = pcall(GetWeaponEnchantInfo)
-	if not ok then return nil end
-	for _, w in ipairs({ { MAIN, main }, { OFF, off } }) do
-		local item = GetInventoryItemID("player", w[1])
-		if issecretvalue and (issecretvalue(item) or issecretvalue(w[2])) then return nil end
-		if item then
-			local _, _, _, _, _, class, subclass = C_Item.GetItemInfoInstant(item)
-			if class == 2 and subclass == 20 then return {} end   -- fishing
-			if class == 2 and not w[2] then bare[w[1]] = true end
+-- Everything put on the weapon in a slot: { { ench, ends, type }, ... }. A weapon can hold
+-- a poison and a stone at once here, which the old global call doesn't tell. nil: can't tell.
+local ENCH = Enum and Enum.ItemEnchantType or { Permanent = 1, Temporary = 2, Imbue = 3 }
+local function hidden(v) return issecretvalue and issecretvalue(v) end
+local function enchantsOn(slot)
+	local list = {}
+	local get = C_Item and C_Item.GetWeaponEnchantInfo
+	local hand = Enum and Enum.WeaponSlot and Enum.WeaponSlot[slot == MAIN and "MainHand" or "OffHand"]
+	if get and hand then
+		local ok, all = pcall(get, hand)
+		if ok and hidden(all) then return nil end
+		if ok and type(all) == "table" then
+			for _, e in pairs(all) do
+				if hidden(e) or hidden(e.hasEnchant) or hidden(e.timeLeft) or hidden(e.enchantID) or hidden(e.enchantType) then return nil end
+				if e.hasEnchant and e.timeLeft and e.enchantType ~= ENCH.Permanent then
+					list[#list + 1] = { ench = e.enchantID, ends = GetTime() + e.timeLeft / 1000, type = e.enchantType }
+				end
+			end
+			return list
 		end
 	end
-	return bare
+	local r = { pcall(GetWeaponEnchantInfo) }
+	if not r[1] then return nil end
+	local at = slot == MAIN and 2 or 6
+	local has, ms, ench = r[at], r[at + 1], r[at + 3]
+	if hidden(has) or hidden(ms) or hidden(ench) then return nil end
+	if has and ms then list[1] = { ench = ench, ends = GetTime() + ms / 1000 } end
+	return list
 end
 
--- What is on each weapon: { [16] = { ends = time, id = item }, ... }. The item is known
--- from the poison's name on the weapon, or, for stones and oils, from having been put on
--- with this bar once (the game only gives a number, kept in A.char.coatItem).
+-- What is on each weapon: { [16] = { ends = time, id = item, all = { every one } }, ... },
+-- a poison first. The item is known from the game's number (A.COAT_ITEM), from having been
+-- put on with this bar once (A.char.coatItem), or from the poison's name on the weapon.
 local coatWas, coatName, coatClick = {}, {}, nil
-local function nameOn(slot)
+local function nameOn(slot, taken)
 	local ok, data = pcall(function() return C_TooltipInfo.GetInventoryItem("player", slot) end)
 	local best, len = nil, 0   -- the longest: "Instant Poison V" is also in "Instant Poison VI"
 	for _, line in ipairs(ok and data and data.lines or {}) do
@@ -975,39 +988,86 @@ local function nameOn(slot)
 			for _, id in ipairs(fam) do
 				pcall(function()
 					local name = C_Item.GetItemNameByID(id)
-					if name and #name > len and line.leftText:find(name, 1, true) then best, len = id, #name end
+					if name and #name > len and not taken[id] and line.leftText:find(name, 1, true) then best, len = id, #name end
 				end)
 			end
 		end
 	end
 	return best
 end
+local poisonItem
+local function isPoison(id)
+	if not poisonItem then
+		poisonItem = {}
+		for i = 1, A.POISON_FAMILIES do for _, p in ipairs(A.WEAPON_FAMILIES[i]) do poisonItem[p] = true end end
+	end
+	return poisonItem[id] or false
+end
 local function coatings()
-	local r, on = { pcall(GetWeaponEnchantInfo) }, {}
-	if not r[1] then return on end
-	for slot, at in pairs({ [MAIN] = 2, [OFF] = 6 }) do
-		local has, ms, ench, item = r[at], r[at + 1], r[at + 3], GetInventoryItemID("player", slot)
-		if issecretvalue and (issecretvalue(has) or issecretvalue(ms) or issecretvalue(ench) or issecretvalue(item)) then
-			-- can't tell
-		elseif has and ms then
-			local ends, was = GetTime() + ms / 1000, coatWas[slot]
-			if coatClick and ench and GetTime() - coatClick.at < 12
-				and (not was or was.ench ~= ench or ends - was.ends > 5) then
-				A.char.coatItem = A.char.coatItem or {}
-				A.char.coatItem[ench] = coatClick.id
-				coatClick = nil
+	local on = {}
+	for _, slot in ipairs({ MAIN, OFF }) do
+		local list, item = enchantsOn(slot), GetInventoryItemID("player", slot)
+		if list and not hidden(item) then
+			local was, now, taken = coatWas[slot] or {}, {}, {}
+			for _, c in ipairs(list) do
+				local ench = c.ench or 0
+				now[ench] = c.ends
+				c.id = A.COAT_ITEM[ench]
+				if not c.id and ench > 0 and coatClick and GetTime() - coatClick.at < 12
+					and (not was[ench] or c.ends - was[ench] > 5) then
+					A.char.coatItem = A.char.coatItem or {}
+					A.char.coatItem[ench] = coatClick.id
+					coatClick = nil
+				end
+				c.id = c.id or A.char.coatItem and A.char.coatItem[ench] or nil
+				if c.id then taken[c.id] = true end
 			end
-			coatWas[slot] = { ench = ench, ends = ends }
-			local n = coatName[slot]
-			if not n or n.item ~= item or n.ench ~= ench then n = { item = item, ench = ench, tries = 0 }; coatName[slot] = n end
-			-- names may still be loading: a few tries
-			if not n.id and n.tries < 5 then n.tries = n.tries + 1; n.id = nameOn(slot) end
-			on[slot] = { ends = ends, id = n.id or ench and A.char.coatItem and A.char.coatItem[ench] }
-		else
-			coatWas[slot], coatName[slot] = nil, nil
+			coatWas[slot] = now
+			for _, c in ipairs(list) do
+				if not c.id then
+					local key = slot .. ":" .. (c.ench or 0)
+					local n = coatName[key]
+					if not n or n.item ~= item then n = { item = item, tries = 0 }; coatName[key] = n end
+					-- names may still be loading: a few tries
+					if not n.id and n.tries < 5 then n.tries = n.tries + 1; n.id = nameOn(slot, taken) end
+					c.id = n.id
+				end
+				-- poison: true, false, or nil when it could be either
+				if c.id then c.poison = isPoison(c.id)
+				elseif c.type == ENCH.Imbue then c.poison = class == "ROGUE"
+				elseif c.type then c.poison = false end
+			end
+			if #list > 0 then
+				local first = list[1]
+				for _, c in ipairs(list) do if c.poison then first = c break end end
+				on[slot] = { ends = first.ends, id = first.id, all = list }
+			end
 		end
 	end
 	return on
+end
+
+-- The weapons you hold without a poison, or without anything else (stones, oils): the two
+-- count apart. { [16] = true, ... }; nil: can't tell.
+local function bareWeapons(poison, on)
+	local bare = {}
+	for _, slot in ipairs({ MAIN, OFF }) do
+		local item = GetInventoryItemID("player", slot)
+		if hidden(item) then return nil end
+		if item then
+			local _, _, _, _, _, class, subclass = C_Item.GetItemInfoInstant(item)
+			if class == 2 and subclass == 20 then return {} end   -- fishing
+			if class == 2 then
+				if not enchantsOn(slot) then return nil end
+				local found = false
+				for _, c in ipairs(on[slot] and on[slot].all or {}) do
+					if c.poison == nil or c.poison == poison then found = true end
+				end
+				if not found then bare[slot] = true end
+			end
+		end
+	end
+	return bare
 end
 A.WeaponCoatings = coatings   -- combat text: which poison did that
 -- two ranks of one thing
@@ -1059,9 +1119,9 @@ local function readBuff(b)
 end
 
 -- up: true, false, or nil when unknown or not a buff
-local function consUp(b)
+local function consUp(b, on)
 	if b.kind == "weapon" then
-		local bare = bareWeapons()
+		local bare = bareWeapons(isPoison(b.id), on)
 		if not bare then return nil end
 		return next(bare) == nil
 	end
@@ -1081,15 +1141,17 @@ local function updateCons()
 			local n = itemCount(b.id)
 			if n then b.count:SetText(n); b.has = n > 0 end
 			b.count:SetTextColor(1, b.has and 1 or 0.35, b.has and 1 or 0.3)
-			local up, ends = consUp(b)
+			local up, ends = consUp(b, on)
 			-- out of them, dead, or food in a fight: nothing you could do about it
 			local missing = up == false and reminds(b.id, b.entry.name) and b.has and not dead and not (b.kind == "food" and fighting) or false
 			b.icon:SetDesaturated(not b.has)
 			b.setGlow(missing)
 			-- time left; of two weapons, the one that runs out first
 			local till = b.kind ~= "weapon" and up and ends or nil
-			for _, c in pairs(b.kind == "weapon" and on or {}) do
-				if c.id and sameFamily(c.id, b.id) and (not till or c.ends < till) then till = c.ends end
+			for _, w in pairs(b.kind == "weapon" and on or {}) do
+				for _, c in ipairs(w.all) do
+					if c.id and sameFamily(c.id, b.id) and (not till or c.ends < till) then till = c.ends end
+				end
 			end
 			local left = till and till < math.huge and till - GetTime()
 			b.time:SetText(A.db.consTime ~= false and left and left > 0 and shortTime(left) or "")
@@ -1138,11 +1200,15 @@ local function consButton(i)
 		pcall(GameTooltip.SetItemByID, GameTooltip, self.id)
 		if self.kind == "weapon" then
 			local swap = A.db.consSwap
-			local bare, on = bareWeapons() or {}, coatings()
+			local on, poison = coatings(), isPoison(self.id)
+			local bare = bareWeapons(poison, on) or {}
 			local function hand(slot)
-				local c = on[slot]
+				local c   -- the one of this kind
+				for _, x in ipairs(on[slot] and on[slot].all or {}) do
+					if x.poison == nil or x.poison == poison then c = x end
+				end
 				local what = c and c.id and C_Item.GetItemNameByID(c.id)
-				return (slot == MAIN and "main hand" or "off hand") .. (bare[slot] and "  |cffff9933nothing on it|r"
+				return (slot == MAIN and "main hand" or "off hand") .. (bare[slot] and (poison and "  |cffff9933no poison|r" or "  |cffff9933no stone or oil|r")
 					or c and "  |cffffffff" .. (what and what .. ", " or "") .. shortTime(c.ends - GetTime()) .. "|r" or "")
 			end
 			GameTooltip:AddLine("|cffffd100Left-click|r " .. hand(swap and OFF or MAIN), 0.65, 0.85, 1)

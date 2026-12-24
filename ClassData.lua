@@ -55,6 +55,20 @@ A.WEAPON_FAMILIES = {
 	{ 23122 },                               -- Consecrated Sharpening Stone (undead)
 	{ 12643, 7965, 3241, 3240, 3239 },       -- Weightstone: Dense .. Rough
 }
+-- The game's number for each one once it is on a weapon
+A.COAT_ITEM = {
+	[323] = 6947, [324] = 6949, [325] = 6950, [623] = 8926, [624] = 8927, [625] = 8928,   -- Instant
+	[7] = 2892, [8] = 2893, [626] = 8984, [627] = 8985, [2630] = 20844,                   -- Deadly
+	[703] = 10918, [704] = 10920, [705] = 10921, [706] = 10922,                           -- Wound
+	[22] = 3775, [603] = 3776, [35] = 5237, [23] = 6951, [643] = 9186,                    -- Crippling, Mind-numbing
+	[7542] = 226374, [7254] = 217345, [7255] = 217346, [7256] = 217347,                   -- Occult, Sebacious, Numbing, Atrophic
+	[2623] = 20744, [2626] = 20746, [2627] = 20750, [2628] = 20749,                       -- Wizard Oil
+	[2624] = 20745, [2625] = 20747, [2629] = 20748, [2685] = 23123,                       -- Mana Oil, Blessed Wizard Oil
+	[25] = 3824, [26] = 3829,                                                             -- Shadow, Frost Oil
+	[40] = 2862, [13] = 2863, [14] = 2871, [483] = 7964, [1643] = 12404,                  -- Sharpening Stone
+	[2506] = 18262, [2684] = 23122,                                                       -- Elemental, Consecrated
+	[19] = 3239, [20] = 3240, [21] = 3241, [484] = 7965, [1703] = 12643,                  -- Weightstone
+}
 -- The poison families as "auto:poison1"...: the best rank of each you carry
 A.POISON_FAMILIES = 9
 for i = 1, A.POISON_FAMILIES do A.AUTO_ITEMS["poison" .. i] = A.WEAPON_FAMILIES[i] end

@@ -325,9 +325,19 @@ local function slider(parent, text, lo, hi, step, get, set, fmt, onRelease, defa
 	fill:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.8)
 	local thumb = sl:CreateTexture(nil, "OVERLAY")
 	thumb:SetSize(12, 12)
-	thumb:SetColorTexture(1, 0.86, 0.5, 1)
-	thumb:SetRotation(math.rad(45))
+	thumb:SetColorTexture(0, 0, 0, 0)
 	sl:SetThumbTexture(thumb)
+	-- the diamond follows the thumb, on a frame of its own: the trough's edge lines
+	-- are on a child frame and would cross a texture of the slider
+	local top = CreateFrame("Frame", nil, sl)
+	top:SetAllPoints()
+	top:EnableMouse(false)
+	top:SetFrameLevel(fr:GetFrameLevel() + 1)
+	local gem = top:CreateTexture(nil, "OVERLAY")
+	gem:SetSize(12, 12)
+	gem:SetPoint("CENTER", thumb, "CENTER")
+	gem:SetColorTexture(1, 0.86, 0.5, 1)
+	gem:SetRotation(math.rad(45))
 
 	local function show(v)
 		local t = fmt and fmt(v) or tostring(v)
@@ -345,6 +355,8 @@ local function slider(parent, text, lo, hi, step, get, set, fmt, onRelease, defa
 	end
 	local quiet, last = false, nil
 	sl:SetScript("OnValueChanged", function(_, v)
+		-- the game drags with the right button too: that one only resets
+		if not quiet and IsMouseButtonDown("RightButton") then holder.refresh() return end
 		v = math.floor(v / step + 0.5) * step
 		show(v)
 		last = v
@@ -359,12 +371,12 @@ local function slider(parent, text, lo, hi, step, get, set, fmt, onRelease, defa
 	if default ~= nil then
 		-- right-click: back to the default
 		sl:HookScript("OnMouseUp", function(_, btn)
-			if btn ~= "RightButton" or get() == default then return end
-			set(default)
+			if btn ~= "RightButton" then return end
+			if get() ~= default then set(default) end
 			holder.refresh()
 		end)
 		sl:HookScript("OnEnter", function(self)
-			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT", 34, -20)   -- beside the window, off the label
 			GameTooltip:SetText(text, 1, 1, 1)
 			if tip then GameTooltip:AddLine(tip, A.C.text[1], A.C.text[2], A.C.text[3], true) end
 			GameTooltip:AddLine("Default: " .. (fmt and fmt(default) or tostring(default)) .. ". Right-click to reset.",
@@ -880,7 +892,8 @@ GROUPS = {
 	{ name = "Hide anything", items = function()   -- built when the window opens (needs saved settings)
 		local items = {}
 		for _, e in ipairs(A.HIDEABLE or {}) do
-			if e.section then
+			if e.page then   -- on that part's own page
+			elseif e.section then
 				items[#items + 1] = { "heading", e.section }
 			else
 				items[#items + 1] = { "check", e.label,
@@ -1181,13 +1194,29 @@ GROUPS = {
 		{ "slider", "Result stays for", 3, 60, 1, function() return A.db.loot.rollTime end,
 			function(v) A.db.loot.rollTime = v end, function(v) return v .. " s" end, nil, A.defaults.loot.rollTime, needs = lootOn("rolls") },
 	} },
-	{ name = "Chat", part = "chat", items = {
+	{ name = "Chat", part = "chat", items = function()
+		local items = {
 		{ "check", "Hide chat", function() return A.char.chatHidden end,
 			function(v) if A.SetChatHidden then A.SetChatHidden(v) end end },
 		{ "check", "Damage meter in a chat tab", function() return A.db.modules.meter ~= false end,
 			function(v) A.db.modules.meter = v; markReload() end },
 		{ "button", "Rebuild chat tabs", function() if A.SetupChatTabs then A.SetupChatTabs() end end },
-	} },
+		{ "heading", "Side buttons" },
+		}
+		for _, e in ipairs(A.HIDEABLE) do
+			if e.page == "Chat" then
+				items[#items + 1] = { "check", e.label, function() return A.Hidden(e.key) end, function(v)
+					A.db.hide[e.key] = v and true or false
+					if v then A.ApplyHides() return end
+					if not A.UnhideEntry(e.key) then markReload() end
+					-- it may have been put away while the whole chat was hidden
+					for _, fr in pairs(e.frames()) do fr:Show() end
+					if A.char.chatHidden and A.SetChatHidden then A.SetChatHidden(true) end
+				end, e.tip }
+			end
+		end
+		return items
+	end },
 	{ name = "Buffs", part = "buffs", items = {
 		{ "button", "Preview", function() A.PreviewBuffs() end },
 	} },

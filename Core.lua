@@ -681,16 +681,19 @@ A.HIDEABLE = {
 	{ key = "raidmanager", label = "Raid manager tab (left edge)", frames = function() return { CompactRaidFrameManager } end },
 	{ key = "tracker", label = "Quest tracker", frames = function() return { ObjectiveTrackerFrame } end },
 
-	{ section = "Action bars and chat" },
+	{ section = "Action bars and portrait" },
 	{ key = "bararts", label = "Action bar background art", frames = function()
 		local m = MainActionBar or MainMenuBar
 		return { m and m.BorderArt, m and m.Background, MainMenuBarArtFrameBackground }
 	end },
-	{ key = "chatbuttons", label = "Chat side buttons (menu, channels, social)", frames = function()
-		return { ChatFrameMenuButton, ChatFrameChannelButton, QuickJoinToastButton }
-	end },
 	{ key = "combaticon", label = "Combat icon on your portrait", flag = true },
 	{ key = "pvpicon", label = "PvP badge on your portrait", flag = true },
+
+	-- on the Chat page instead
+	{ key = "chatsocial", page = "Chat", label = "Hide friends button", frames = function() return { QuickJoinToastButton } end },
+	{ key = "chatchannels", page = "Chat", label = "Hide channels button", frames = function() return { ChatFrameChannelButton } end },
+	{ key = "chatmenu", page = "Chat", label = "Hide chat menu button", frames = function() return { ChatFrameMenuButton } end,
+	  tip = "Languages, emotes and chat types." },
 }
 
 -- A debuff of yours (or your pet's)? Read through "HARMFUL", not "HARMFUL|PLAYER":
@@ -1470,6 +1473,13 @@ local MIGRATIONS = {
 		end
 		if type(db.ct) == "table" then db.ct.worldFont = nil end
 		if type(db.upcoming) == "table" then db.upcoming.chat = nil end
+	end,
+	-- 13: the chat's side buttons hide one by one
+	function(db)
+		local h = type(db.hide) == "table" and db.hide
+		if not h then return end
+		if h.chatbuttons then h.chatsocial, h.chatchannels, h.chatmenu = true, true, true end
+		h.chatbuttons = nil
 	end,
 }
 
