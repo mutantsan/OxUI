@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1
+
+New
+
+- Nameplates show threat in a group or with a pet: a glow around the health bar before you pull a mob (or, as the tank, before you lose it), and your threat in percent.
+
 ## 0.5.0
 
 New

@@ -1027,6 +1027,13 @@ GROUPS = {
 		{ "choice", "Text on the health bar", function()
 			return { { "percent", "Percent" }, { "value", "Health" }, { "both", "Both" }, { "none", "None" } }
 		end, function() return A.db.np.healthText end, function(v) A.db.np.healthText = v; npRefresh() end },
+		{ "choice", "Threat glow", function()
+			return { { "auto", "By group role" }, { "dps", "Damage or healer" }, { "tank", "Tank" }, { "off", "Off" } }
+		end, function() return A.db.np.threat or "auto" end, function(v) A.db.np.threat = v; npRefresh() end },
+		{ "check", "Threat percent", function() return A.db.np.threatPct ~= false end,
+			function(v) A.db.np.threatPct = v; npRefresh() end,
+			"Beside the health bar; at 100% the mob comes for you. Not shown for tanks or once it is on you.",
+			needs = function() return A.db.np.threat ~= "off" end },
 		{ "slider", "Your debuffs shown", 0, 8, 1, function() return A.db.np.auras end,
 			function(v) A.db.np.auras = v; npRefresh() end, function(v) return v == 0 and "none" or tostring(v) end, nil, A.defaults.np.auras },
 		{ "slider", "Other plates while you have a target", 20, 100, 5, function() return A.db.np.fade end,

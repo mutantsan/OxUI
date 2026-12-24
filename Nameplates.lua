@@ -9,6 +9,9 @@
 --     interrupted); red for a moment when someone interrupts it, with their name
 --   * your own debuffs on it, with their timers
 --   * your combo points on your target (rogue, cat form), under the health bar
+--   * threat, in a group or with a pet out: a glow around the health bar, yellow to
+--     red, before you pull the mob (or, as the tank, before you lose it), and your
+--     threat in percent beside it
 --   * raid marker; plates other than your target fade a little
 -- Friendly units get just their name (and an NPC's title), or a full plate, or
 -- Blizzard's own, as set. With Plater loaded this part stays out of the way.
@@ -79,6 +82,23 @@ local function build(plate)
 	f.edge:SetPoint("TOPLEFT", -1, 1)
 	f.edge:SetPoint("BOTTOMRIGHT", 1, -1)
 	f.edge:SetFrameLevel(hp:GetFrameLevel() + 2)
+
+	-- threat: a band just outside the frame line, and the percent right of the bar
+	local band = {}
+	for i = 1, 4 do band[i] = hp:CreateTexture(nil, "BACKGROUND", nil, -8) end
+	band[1]:SetPoint("BOTTOMLEFT", hp, "TOPLEFT", -3, 1); band[1]:SetPoint("BOTTOMRIGHT", hp, "TOPRIGHT", 3, 1)
+	band[2]:SetPoint("TOPLEFT", hp, "BOTTOMLEFT", -3, -1); band[2]:SetPoint("TOPRIGHT", hp, "BOTTOMRIGHT", 3, -1)
+	band[3]:SetPoint("TOPRIGHT", hp, "TOPLEFT", -1, 1); band[3]:SetPoint("BOTTOMRIGHT", hp, "BOTTOMLEFT", -1, -1)
+	band[4]:SetPoint("TOPLEFT", hp, "TOPRIGHT", 1, 1); band[4]:SetPoint("BOTTOMLEFT", hp, "BOTTOMRIGHT", 1, -1)
+	for i, t in ipairs(band) do
+		if i <= 2 then t:SetHeight(2) else t:SetWidth(2) end
+		t:SetColorTexture(1, 1, 1, 1)
+		t:Hide()
+	end
+	f.band = band
+	f.threat = hp:CreateFontString(nil, "OVERLAY")
+	f.threat:SetFont(A.FONT_BODY, A.FS(10), "OUTLINE")
+	f.threat:SetPoint("LEFT", hp, "RIGHT", 6, 0)
 
 	f.pct = hp:CreateFontString(nil, "OVERLAY")
 	f.pct:SetFont(A.FONT_BODY, A.FS(8), "OUTLINE")
@@ -352,14 +372,72 @@ local function updateRaid(f)
 	lend(f, ok)   -- hidden value: Blizzard's icon knows
 end
 
--- Edge: amber on your target, red when the mob is after you, plain otherwise.
+-- Threat. The setting: "auto" (by your group role), "dps", "tank" or "off".
+-- Damage and healers see how close they are to pulling the mob; the tank, how close
+-- the next one is to taking it. Alone there is nobody to share threat with.
+local THREAT = { { 1, 0.9, 0.2 }, { 1, 0.5, 0.05 }, { 1, 0.1, 0.1 } }   -- close, very close, on you / lost
+local threatWarn = 80   -- percent
+
+local function threatMode()
+	local m = S().threat or "auto"
+	if m == "auto" then
+		m = UnitGroupRolesAssigned and flag(UnitGroupRolesAssigned, "player") == "TANK" and "tank" or "dps"
+	end
+	return m
+end
+
+local function threatOn()
+	return threatMode() ~= "off" and (IsInGroup() or UnitExists("pet")) and true or false
+end
+
+local function paintBand(f, r, g, b, a)
+	for _, t in ipairs(f.band) do
+		if r then t:SetVertexColor(r, g, b, a or 1) end
+		t:SetShown(r ~= nil)
+	end
+end
+
+-- level: 0 none, 1-3 as THREAT; pct: number to show, or nil
+local function drawThreat(f, level, pct)
+	local c = THREAT[level]
+	if c then paintBand(f, c[1], c[2], c[3]) else paintBand(f) end
+	if c then f.threat:SetTextColor(c[1], c[2], c[3]) else f.threat:SetTextColor(0.8, 0.8, 0.8) end
+	f.threat:SetText("")
+	if pct ~= nil and S().threatPct ~= false then pcall(f.threat.SetFormattedText, f.threat, "%.0f%%", pct) end
+end
+
+local function updateThreat(f)
+	local u = f.unit
+	if f.nameOnly or not threatOn() or flag(UnitIsPlayer, u) or flag(UnitIsDead, u) then return drawThreat(f, 0) end
+	if threatMode() == "tank" then
+		-- mobs fighting us only: not those of strangers nearby
+		local t = u .. "target"
+		local ours = flag(UnitIsUnit, t, "player") or flag(UnitInParty, t) or flag(UnitInRaid, t)
+		local okS, mine = pcall(UnitThreatSituation, "player", u)
+		if not (ours or okS and mine ~= nil) or flag(UnitAffectingCombat, u) == false then return drawThreat(f, 0) end
+		local ok, status = pcall(UnitThreatLeadSituation, "player", u)
+		if not ok or status == nil then return drawThreat(f, 0) end
+		return drawThreat(f, readable(status) and status or 0)
+	end
+	local ok, status = pcall(UnitThreatSituation, "player", u)
+	if not ok or status == nil then return drawThreat(f, 0) end   -- not on its list
+	local okD, _, _, scaled = pcall(UnitDetailedThreatSituation, "player", u)
+	if not okD then scaled = nil end
+	if not readable(status) then return drawThreat(f, 0, scaled) end   -- hidden by the client: it can still print the percent
+	if status >= 2 then return drawThreat(f, 3) end   -- it is on you: no percent needed
+	local level = status == 1 and 2 or readable(scaled) and scaled >= threatWarn and 1 or 0
+	drawThreat(f, level, scaled)
+end
+
+-- Edge: amber on your target, red when the mob is after you, plain otherwise. For a
+-- tank in a group that is as it should be: no red, the threat glow tells the rest.
 local function updateEdge(f)
 	local u = f.unit
 	local isTarget = flag(UnitIsUnit, u, "target")
 	local onMe = flag(UnitIsUnit, u .. "target", "player")
 	local c
 	if isTarget then c = A.C.amber
-	elseif onMe and flag(UnitAffectingCombat, u) then c = { 0.9, 0.25, 0.2 }
+	elseif onMe and flag(UnitAffectingCombat, u) and not (threatOn() and threatMode() == "tank") then c = { 0.9, 0.25, 0.2 }
 	else c = A.C.gold end
 	f.edge:SetBackdropBorderColor(c[1], c[2], c[3], 1)
 	local hasTarget = UnitExists("target")
@@ -540,6 +618,7 @@ local function layout(f)
 	A.SetNameFont(f.title, A.FONT_BODY, A.FS(math.max(7, (s.friendNameSize or 12) - 2)), "OUTLINE")
 	f.level:SetFont(A.FONT_BODY, A.FS(s.nameSize), "OUTLINE")
 	f.pct:SetFont(A.FONT_BODY, A.FS(math.max(7, s.height - 2)), "OUTLINE")
+	f.threat:SetFont(A.FONT_BODY, A.FS(s.nameSize), "OUTLINE")
 	local up = A.FS(s.nameSize) + 7   -- clear of the name, whatever its size
 	if f.auraRow and f.auraUp ~= up then
 		f.auraUp = up
@@ -645,7 +724,7 @@ local function updateAll(f)
 		updateFriendName(f); updateRaid(f); updateEdge(f)
 		return
 	end
-	updateHealth(f); updateName(f); updateRaid(f); updateEdge(f); updateAuras(f); updateCast(f)
+	updateHealth(f); updateName(f); updateRaid(f); updateEdge(f); updateThreat(f); updateAuras(f); updateCast(f)
 end
 
 ---------------------------------------------------------------------------
@@ -744,7 +823,7 @@ end
 -- builder and layout, following every setting on the page.
 ---------------------------------------------------------------------------
 local SAMPLES = {
-	{ name = "Defias Pillager", level = 14, tag = "", hp = 0.64, health = "412", react = "hostile", target = true,
+	{ name = "Defias Pillager", level = 14, tag = "", hp = 0.64, health = "412", react = "hostile", target = true, threat = true,
 	  cast = { "Fireball", "Spell_Fire_FlameBolt" },
 	  auras = { "Ability_Rogue_Rupture", "Ability_Gouge", "Spell_Nature_CorrosiveBreath", "Ability_Warrior_Sunder",
 	            "Spell_Shadow_CurseOfTounges", "Spell_Fire_Immolation", "Spell_Frost_FrostNova", "Spell_Shadow_ShadowWordPain" } },
@@ -752,6 +831,7 @@ local SAMPLES = {
 	{ name = "Elunara", last = "Moonwhisper", level = 18, tag = "", hp = 0.8, health = "980", react = "friendly", class = "PRIEST", friend = true },
 }
 
+local STAGE_PCT = { [0] = 45, [1] = 85, [2] = 97 }   -- on you: no percent
 local function drawSample(f, d)
 	local s = S()
 	local mode = s.friendlyMode or "name"
@@ -788,6 +868,16 @@ local function drawSample(f, d)
 		or s.healthText == "both" and (d.health .. " · " .. pct) or pct)
 	local e = d.target and A.C.amber or A.C.gold
 	f.edge:SetBackdropBorderColor(e[1], e[2], e[3], 1)
+
+	-- the first plate goes through every threat stage, two seconds each
+	drawThreat(f, 0)
+	f:SetScript("OnUpdate", d.threat and threatMode() ~= "off" and function(self)
+		local stage = math.floor(GetTime() / 2) % 4
+		if self.stage == stage then return end
+		self.stage = stage
+		drawThreat(self, stage, threatMode() == "dps" and STAGE_PCT[stage] or nil)
+	end or nil)
+	f.stage = nil
 
 	for i, a in ipairs(f.auras) do
 		local icon = d.auras and i <= (s.auras or 5) and d.auras[i]
@@ -894,8 +984,13 @@ A.Tunable("Nameplates", "np.aura", "Debuff icon size", 18, 10, 32, 1, { fmt = A.
 	A.NameplatesRefresh()
 end })
 
+A.Tunable("Nameplates", "np.threatWarn", "Threat warning from", 80, 50, 100, 5, { fmt = function(v) return v .. "%" end, live = function(v)
+	threatWarn = v
+	A.NameplatesRefresh()
+end })
+
 A.Module("nameplates", function()
-	CAST_H, AURA = A.Tune("np.castH"), A.Tune("np.aura")
+	CAST_H, AURA, threatWarn = A.Tune("np.castH"), A.Tune("np.aura"), A.Tune("np.threatWarn")
 	if not C_NamePlate or not C_NamePlate.GetNamePlateForUnit then return end
 	-- Plater draws every plate itself; two addons on the same plates would fight
 	local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
@@ -914,13 +1009,14 @@ A.Module("nameplates", function()
 		end
 		if e == "UNIT_HEALTH" or e == "UNIT_MAXHEALTH" or e == "UNIT_FLAGS" then
 			updateHealth(f)
+			if e == "UNIT_FLAGS" then updateThreat(f) end   -- into or out of combat, dead
 			if f.pips and f.pips:IsShown() then updatePips(f) end   -- it died
 		elseif e == "UNIT_AURA" then updateAuras(f)
 		elseif e == "UNIT_FACTION" then
 			-- became friendly (or hostile): hand the plate over again
 			removed(unit); added(unit)
 		elseif e == "UNIT_NAME_UPDATE" or e == "UNIT_LEVEL" or e == "UNIT_CLASSIFICATION_CHANGED" then updateName(f)
-		elseif e == "UNIT_TARGET" or e == "UNIT_THREAT_LIST_UPDATE" then updateEdge(f)
+		elseif e == "UNIT_TARGET" or e == "UNIT_THREAT_LIST_UPDATE" then updateEdge(f); updateThreat(f)
 		else
 			updateCast(f)
 			if S().cast and A.IsKick(e, by) then A.ShowKick(f.cast, unit, spellID, by) end
@@ -943,11 +1039,19 @@ A.Module("nameplates", function()
 	                     "UNIT_SPELLCAST_INTERRUPTIBLE", "UNIT_SPELLCAST_NOT_INTERRUPTIBLE" }) do
 		pcall(ev.RegisterEvent, ev, e)
 	end
+	-- your own standing changed (these name you, not the mob), or who you share threat with
+	local own = CreateFrame("Frame")
+	pcall(own.RegisterUnitEvent, own, "UNIT_THREAT_SITUATION_UPDATE", "player")
+	pcall(own.RegisterUnitEvent, own, "UNIT_PET", "player")
+	for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED" }) do pcall(own.RegisterEvent, own, e) end
+	own:SetScript("OnEvent", function()
+		for _, f in pairs(plates) do pcall(updateEdge, f); pcall(updateThreat, f) end
+	end)
 	ev:SetScript("OnEvent", function(_, e, unit, _, spellID, by)
 		if e == "NAME_PLATE_UNIT_ADDED" then added(unit) return end
 		if e == "NAME_PLATE_UNIT_REMOVED" then removed(unit) return end
 		if e == "PLAYER_TARGET_CHANGED" or e == "PLAYER_REGEN_ENABLED" or e == "PLAYER_REGEN_DISABLED" then
-			for _, f in pairs(plates) do pcall(updateEdge, f); pcall(updatePips, f) end
+			for _, f in pairs(plates) do pcall(updateEdge, f); pcall(updateThreat, f); pcall(updatePips, f) end
 			return
 		end
 		if e == "RAID_TARGET_UPDATE" then

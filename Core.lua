@@ -315,6 +315,7 @@ local defaults = {
 	hide = { othercoords = true },   -- Hide anything page (A.HIDEABLE keys)
 	np = { width = 124, height = 10, nameSize = 10, healthText = "percent", level = true,
 	       classColors = true, cast = true, auras = 5, fade = 70, targetScale = 110,
+	       threat = "auto", threatPct = true,   -- threat glow: "auto" (by group role), "dps", "tank", "off"
 	       friendlyMode = "name", friendNameSize = 12 },   -- friendly plates: "name" only, "full" plate, or "blizzard"
 	timers = { bars = true, quests = true },   -- breath, fatigue and Feign Death; timed quests
 	combo = { shape = "diamond", color = "style", place = "panel", empty = true, plates = true },   -- combo points (place: in the class "panel" or "free")

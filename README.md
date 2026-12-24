@@ -22,7 +22,7 @@ one thing back. Move mode locks itself when combat starts.
   heals past the end of the health bar, and firelight on your portrait while you rest by a campfire.
 - **Party frames**: OxUI's own, with debuffs (colored by dispel type), leader icon and range fading.
 - **Raid frames**: Blizzard's, restyled in place.
-- **Nameplates**: OxUI's own, with cast bar, your debuffs, level and class colors. Friendly players and NPCs can
+- **Nameplates**: OxUI's own, with cast bar, your debuffs, threat, level and class colors. Friendly players and NPCs can
   show just their name.
 - **Class panel**: above the action bars, for every class. Your self-buffs and their reminders (stance, aspect,
   armor, blessings, totems), one main bar (Slice and Dice, seal, Battle Shout, Auto Shot, swing timer, the
