@@ -18,7 +18,7 @@ one thing back. Move mode locks itself when combat starts.
 
 - **Styles**: Forged iron, Gold, and five flat themes: Tokyo Night (default), Nord, One Dark Pro,
   Black'n'White and Neon. Bar colors, fonts and title strips follow the theme.
-- **Unit frames**: player, target, target of target and pet, with optional blood-red health bars, incoming
+- **Unit frames**: player, target, target of target, focus and pet, with optional blood-red health bars, incoming
   heals past the end of the health bar, and firelight on your portrait while you rest by a campfire.
 - **Party frames**: OxUI's own, with debuffs (colored by dispel type), leader icon and range fading.
 - **Raid frames**: Blizzard's, restyled in place.
@@ -38,7 +38,7 @@ one thing back. Move mode locks itself when combat starts.
 - **Highlighter**: herbs, ore, chests and quest objects in front of you get an icon above them (English client).
 - **Waypoint**: click a quest in the tracker and a pillar of light in the world shows the way, with the distance.
 - **Chat, tooltips, quest tracker, XP bar, buffs, level-up banner**: all in the same look.
-- **Character sheet**: the enchant on each item, written next to its slot.
+- **Character sheet**: the enchant on each item (or that it lacks one) written next to its slot, with item level and durability on the icon.
 - **Upcoming**: one more tab in the spell book (P) with the new spells and higher ranks ahead of you, by level,
   with prices.
 - **Bug grabber**: Lua errors from any addon, kept in a chat tab of their own.

@@ -1,4 +1,4 @@
--- OxUI Unit Frames: player, target, target of target.
+-- OxUI Unit Frames: player, target, target of target, focus.
 --
 --   ╔═══════╤════════════════════════════╗
 --   ║       │ Name               Elite 60║  <- parchment strip
@@ -7,7 +7,8 @@
 --   ╚═══════╧════════════════════════════╝
 --
 -- Blizzard's player, pet and target frames are retired; a small pet frame sits under the player. Target gets a cast bar and
--- auras (your debuffs on enemies, buffs on friends). Values may be "secret" on this client,
+-- auras (your debuffs on enemies, buffs on friends);
+-- so does the smaller focus frame (the unit you /focus). Values may be "secret" on this client,
 -- so numbers go straight into widgets, and any math is done only on readable values.
 
 local _, A = ...
@@ -35,6 +36,7 @@ local DEFAULT_POS = {
 	player = { "CENTER", "UIParent", "CENTER", -235, -200 },
 	target = { "CENTER", "UIParent", "CENTER", 235, -200 },
 	tot    = { "CENTER", "UIParent", "CENTER", 450, -207 },
+	focus  = { "CENTER", "UIParent", "CENTER", 235, -72 },   -- over the target, room for its auras and the target's cast bar between
 	-- left of center, its debuff column clear of the player frame (which ends at x -370)
 	party  = { "TOPRIGHT", "UIParent", "CENTER", -510, 60 },
 	pet    = { "TOPLEFT", "OxUI_player", "BOTTOMLEFT", 0, -16 },   -- under the player
@@ -756,11 +758,12 @@ local function playerExtras(f)
 end
 
 ---------------------------------------------------------------------------
--- Target extras: cast bar, auras
+-- Target and focus extras: cast bar, auras. f.changed: the event for "another unit now".
 ---------------------------------------------------------------------------
-local MAX_AURAS, AURA_SZ = 12, 24
+local AURAS = { target = { sz = 24, max = 12 }, focus = { sz = 20, max = 8 } }   -- icon size, how many
 local AURA_CAP = 16                -- the slider's top: buttons made up front
-local targetAuras                  -- the built aura row, for live resizing
+local auraRows = {}                -- [frame key] = function: lay the row out again and refill it
+local function refreshAuras() for _, fn in pairs(auraRows) do fn() end end
 
 local function buildCastBar(f)
 	local cb = CreateFrame("StatusBar", nil, f)
@@ -840,7 +843,7 @@ local function buildCastBar(f)
 		return true
 	end
 	local function refresh(_, e, _, _, spellID, by)
-		if e == "PLAYER_TARGET_CHANGED" then A.EndKick(cb) end
+		if e == f.changed then A.EndKick(cb) end
 		if not (start(false) or start(true) or cb.kickEnds) then cb:Hide() end
 		if A.IsKick(e, by) then A.ShowKick(cb, unit, spellID, by) end
 	end
@@ -877,12 +880,13 @@ local function buildCastBar(f)
 	                     "UNIT_SPELLCAST_INTERRUPTIBLE", "UNIT_SPELLCAST_NOT_INTERRUPTIBLE" }) do
 		pcall(ev.RegisterUnitEvent, ev, e, unit)
 	end
-	ev:RegisterEvent("PLAYER_TARGET_CHANGED")
+	ev:RegisterEvent(f.changed)
 	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 	ev:SetScript("OnEvent", refresh)
 end
 
 local function buildAuras(f)
+	local cfg = AURAS[f.key]
 	local row = CreateFrame("Frame", nil, f)
 	row:SetPoint("TOPLEFT", f, "BOTTOMLEFT", -2, -8)
 	row.buttons = {}
@@ -919,11 +923,11 @@ local function buildAuras(f)
 		row.buttons[i] = b
 	end
 	local function layout()
-		row:SetSize(math.max(1, MAX_AURAS) * (AURA_SZ + 3), AURA_SZ)
+		row:SetSize(math.max(1, cfg.max) * (cfg.sz + 3), cfg.sz)
 		for i, b in ipairs(row.buttons) do
-			b:SetSize(AURA_SZ, AURA_SZ)
+			b:SetSize(cfg.sz, cfg.sz)
 			b:ClearAllPoints()
-			b:SetPoint("LEFT", (i - 1) * (AURA_SZ + 3), 0)
+			b:SetPoint("LEFT", (i - 1) * (cfg.sz + 3), 0)
 		end
 	end
 	layout()
@@ -931,7 +935,7 @@ local function buildAuras(f)
 	-- rows the client fills itself (works in combat, where reading auras is
 	-- refused): your debuffs on enemies, buffs on friends
 	local function mk(filter)
-		local c = A.AuraContainer(row, { filter = filter, w = AURA_SZ, h = AURA_SZ, max = MAX_AURAS,
+		local c = A.AuraContainer(row, { filter = filter, w = cfg.sz, h = cfg.sz, max = cfg.max,
 			anchor = "TOPLEFT", down = true, tooltip = true, numbers = false, countSize = 10 })
 		if c then c:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0) end
 		return c
@@ -954,7 +958,7 @@ local function buildAuras(f)
 		local shown = 0
 		if UnitExists(unit) and C_UnitAuras then
 			for _, data in ipairs((A.UnitAuras(unit, filter, 40))) do
-				if shown >= MAX_AURAS then break end
+				if shown >= cfg.max then break end
 				if filter == "HELPFUL" or A.MyDebuff(data) then
 				shown = shown + 1
 				local b = row.buttons[shown]
@@ -985,15 +989,15 @@ local function buildAuras(f)
 
 	local ev = CreateFrame("Frame", nil, f)
 	pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", f.unit)
-	ev:RegisterEvent("PLAYER_TARGET_CHANGED")
+	ev:RegisterEvent(f.changed)
 	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 	ev:SetScript("OnEvent", update)
 
 	-- adjustments: new icon size / count, applied to what's on screen
-	targetAuras = function()
+	auraRows[f.key] = function()
 		layout()
 		for _, c in ipairs({ harmRow, helpRow }) do
-			if c and c.oxResize then c.oxResize(AURA_SZ, AURA_SZ, MAX_AURAS) end
+			if c and c.oxResize then c.oxResize(cfg.sz, cfg.sz, cfg.max) end
 		end
 		update()
 	end
@@ -1007,7 +1011,10 @@ local function retireBlizzard()
 	if PlayerCastingBarFrame and PlayerCastingBarFrame:GetParent() == PlayerFrame then
 		PlayerCastingBarFrame:SetParent(UIParent)
 	end
-	for _, fr in ipairs({ PlayerFrame, TargetFrame, PetFrame, ComboFrame }) do
+	local list = { PlayerFrame, TargetFrame, PetFrame }   -- (no gaps: ipairs stops at one)
+	if ComboFrame then list[#list + 1] = ComboFrame end
+	if FocusFrame and A.db.focusFrame ~= false then list[#list + 1] = FocusFrame end
+	for _, fr in ipairs(list) do
 		if fr then
 			fr:UnregisterAllEvents()
 			A.Retire(fr)
@@ -1036,7 +1043,7 @@ local function place(f)
 	f:SetPoint(p[1], _G[p[2]] or UIParent, p[3], p[4], p[5])
 end
 
-local LABEL = { player = "Player", target = "Target", tot = "Target of target", pet = "Pet", party = "Party" }
+local LABEL = { player = "Player", target = "Target", tot = "Target of target", focus = "Focus", pet = "Pet", party = "Party" }
 
 -- One handle each in the shared move mode (Core); hidden units show empty while unlocked.
 local function registerMovers()
@@ -1415,6 +1422,12 @@ local function small()
 	         hpFont = T("uf.smallFont"), powFont = 8, compact = true }
 end
 
+local function focusSize()
+	local T = A.Tune
+	return { width = T("uf.focusW"), portrait = "RIGHT", nameH = 16, hpH = T("uf.focusHpH"), powH = 7,
+	         hpFont = T("uf.focusFont"), powFont = 8, nameFont = 11, compact = true }
+end
+
 -- New sizes for a frame already built (outside combat: these are secure frames).
 local function resizeFrame(f, opts)
 	if not f or not f.area then return end
@@ -1472,6 +1485,7 @@ function A.ResizeUnitFrames()
 	resizeFrame(frames.target, big("RIGHT", "uf.targetW"))
 	resizeFrame(frames.tot, small())
 	resizeFrame(frames.pet, small())
+	resizeFrame(frames.focus, focusSize())
 	local header = frames.party
 	if header and header.members then
 		PARTY.width, PARTY_GAP = A.Tune("uf.partyW"), A.Tune("uf.partyGap")
@@ -1487,7 +1501,7 @@ function A.ResizeUnitFrames()
 end
 
 ---------------------------------------------------------------------------
--- Preview: the target, target of target, pet and party frames where they sit,
+-- Preview: the target, target of target, focus, pet and party frames where they sit,
 -- filled with made-up units. Frames that show somebody real are left alone.
 -- These are secure frames: outside combat only, and put back when one starts.
 ---------------------------------------------------------------------------
@@ -1497,6 +1511,8 @@ local SAMPLES = {
 	           auras = { "Ability_Rogue_Rupture", "Ability_Gouge", "Ability_Warrior_Sunder", "Spell_Fire_Immolation" } },
 	tot    = { name = "Borin", level = "12", hp = 0.85, max = 900, react = "friendly", pow = 0.3, powMax = 100, power = "RAGE" },
 	pet    = { name = "Wolf", level = "12", hp = 1, max = 640, react = "friendly", pow = 0.8, powMax = 100, power = "FOCUS" },
+	focus  = { name = "Defias Conjurer", level = "13", icon = "Spell_Frost_FrostBolt02", hp = 0.9, max = 420, react = "hostile", pow = 0.7, powMax = 600, power = "MANA",
+	           cast = true, auras = { "Spell_Nature_Polymorph" } },
 	{ name = "Borin Stonehelm", class = "WARRIOR", level = "17", hp = 0.45, max = 1650, react = "friendly", pow = 0.6, powMax = 100, power = "RAGE", lead = true, role = "TANK",
 	  buffs = { "Spell_Holy_Renew", "Spell_Holy_PowerWordShield" },
 	  debuffs = { { "Ability_Warrior_Sunder", nil, 3 }, { "Spell_Shadow_ShadowWordPain", "Magic" }, { "Ability_Poisons", "Poison" } } },
@@ -1507,6 +1523,7 @@ local SAMPLES = {
 	{ name = "Wren Holloway", class = "ROGUE", level = "17", hp = 0.7, max = 1200, react = "friendly", pow = 0.9, powMax = 100, power = "ENERGY", role = "DAMAGER",
 	  buffs = { "Spell_Holy_Renew" }, debuffs = { { "Ability_Gouge" }, { "Spell_Nature_NullifyDisease", "Disease" } } },
 }
+local SOLO = { "target", "tot", "focus", "pet" }
 local previewing   -- { timer, ... } while the samples show
 
 local function paintSample(f, d)
@@ -1552,7 +1569,7 @@ local function paintSample(f, d)
 	if f.sampleAuras then f.sampleAuras(d.buffs or {}, d.debuffs or {}) end
 	if d.auras and f.auraButtons then
 		for i, btn in ipairs(f.auraButtons) do
-			local icon = i <= MAX_AURAS and d.auras[i]
+			local icon = i <= AURAS[f.key].max and d.auras[i]
 			if icon then
 				btn.icon:SetTexture("Interface\\Icons\\" .. icon)
 				btn.auraID = nil
@@ -1573,7 +1590,7 @@ local function paintSample(f, d)
 end
 
 local function paintSamples()
-	for _, key in ipairs({ "target", "tot", "pet" }) do
+	for _, key in ipairs(SOLO) do
 		local f = frames[key]
 		if f and not UnitExists(f.unit) then paintSample(f, SAMPLES[key]) end
 	end
@@ -1586,7 +1603,7 @@ function A.EndUnitPreview()
 	if not previewing then return end
 	previewing:Cancel()
 	previewing = nil
-	for _, key in ipairs({ "target", "tot", "pet" }) do
+	for _, key in ipairs(SOLO) do
 		local f = frames[key]
 		if f then
 			if f.castBar and not UnitExists(f.unit) then f.castBar:Hide() end
@@ -1594,7 +1611,7 @@ function A.EndUnitPreview()
 			updateAll(f)
 		end
 	end
-	if targetAuras then targetAuras() end
+	refreshAuras()
 	if frames.party then
 		for _, f in ipairs(frames.party.members) do f.sampleAuras(); updateAll(f) end
 		frames.party.onLock()
@@ -1606,9 +1623,11 @@ function A.PreviewUnitFrames()
 	if InCombatLockdown() then A.Print("can't do that in combat") return end
 	if A.moving then A.Print("lock the frames first") return end
 	if not frames.target then return end
-	for _, key in ipairs({ "target", "tot", "pet" }) do
-		UnregisterUnitWatch(frames[key])
-		frames[key]:Show()
+	for _, key in ipairs(SOLO) do
+		if frames[key] then
+			UnregisterUnitWatch(frames[key])
+			frames[key]:Show()
+		end
 	end
 	if frames.party then frames.party.onUnlock() end
 	paintSamples()
@@ -1630,7 +1649,8 @@ local function build()
 
 	local target = create("target", "target", big("RIGHT", "uf.targetW"))
 	wire(target)
-	target:RegisterEvent("PLAYER_TARGET_CHANGED")
+	target.changed = "PLAYER_TARGET_CHANGED"
+	target:RegisterEvent(target.changed)
 	watch(target)
 	buildCastBar(target)
 	buildAuras(target)
@@ -1652,6 +1672,16 @@ local function build()
 	pcall(pet.RegisterUnitEvent, pet, "UNIT_PET", "player")
 	watch(pet)
 
+	if A.db.focusFrame ~= false then
+		local focus = create("focus", "focus", focusSize())
+		wire(focus)
+		focus.changed = "PLAYER_FOCUS_CHANGED"
+		focus:RegisterEvent(focus.changed)
+		watch(focus)
+		buildCastBar(focus)
+		buildAuras(focus)
+	end
+
 	if A.db.partyFrames ~= false then
 		retireBlizzardParty()
 		buildParty()
@@ -1665,11 +1695,11 @@ local function build()
 	for _, f in pairs(frames) do place(f) end
 	registerMovers()
 	updateAll(player)
-	if targetAuras then targetAuras() end
+	refreshAuras()
 end
 
 local P = "Unit frames"
-local MAIN, SMALL, GROUP = "Player and target", "Pet and target of target", "Party"
+local MAIN, SMALL, FOCUS, GROUP = "Player and target", "Pet and target of target", "Focus", "Party"
 A.Tunable(P, "uf.playerW",  "Player frame width", 270, 180, 400, 2, { group = MAIN, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
 A.Tunable(P, "uf.targetW",  "Target frame width", 270, 180, 400, 2, { group = MAIN, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
 A.Tunable(P, "uf.nameH",    "Name strip height", 18, 12, 28, 1, { group = MAIN, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
@@ -1681,13 +1711,22 @@ A.Tunable(P, "uf.powFont",  "Power text size", 11, 7, 18, 1, { group = MAIN, liv
 A.Tunable(P, "uf.smallW",   "Width", 130, 80, 240, 2, { group = SMALL, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
 A.Tunable(P, "uf.smallHpH", "Health bar height", 16, 8, 32, 1, { group = SMALL, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
 A.Tunable(P, "uf.smallFont","Text size", 10, 7, 16, 1, { group = SMALL, live = function() A.ResizeUnitFrames() end })
+local function readAuras()
+	AURAS.target.sz, AURAS.target.max = A.Tune("uf.auraSz"), A.Tune("uf.auraMax")
+	AURAS.focus.sz, AURAS.focus.max = A.Tune("uf.focusAuraSz"), A.Tune("uf.focusAuraMax")
+end
 local function liveAuras()
-	AURA_SZ, MAX_AURAS = A.Tune("uf.auraSz"), A.Tune("uf.auraMax")
-	if targetAuras then targetAuras() end
+	readAuras()
+	refreshAuras()
 	A.RepaintUnitPreview()
 end
 A.Tunable(P, "uf.auraSz",   "Target aura size", 24, 14, 40, 1, { group = MAIN, fmt = A.PX, live = liveAuras })
 A.Tunable(P, "uf.auraMax",  "Target auras shown", 12, 0, AURA_CAP, 1, { group = MAIN, live = liveAuras })
+A.Tunable(P, "uf.focusW",   "Width", 200, 120, 400, 2, { group = FOCUS, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.focusHpH", "Health bar height", 20, 10, 48, 1, { group = FOCUS, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.focusFont","Text size", 11, 7, 18, 1, { group = FOCUS, live = function() A.ResizeUnitFrames() end })
+A.Tunable(P, "uf.focusAuraSz", "Aura size", 20, 14, 40, 1, { group = FOCUS, fmt = A.PX, live = liveAuras })
+A.Tunable(P, "uf.focusAuraMax", "Auras shown", 8, 0, AURA_CAP, 1, { group = FOCUS, live = liveAuras })
 A.Tunable(P, "uf.partyW",   "Width", 180, 120, 300, 2, { group = GROUP, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
 A.Tunable(P, "uf.partyGap", "Spacing", 14, 4, 40, 1, { group = GROUP, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
 A.Tunable(P, "uf.roleSz",   "Role icon size", 18, 12, 32, 1, { group = GROUP, fmt = A.PX, live = function(v)
@@ -1701,7 +1740,7 @@ end })
 
 A.Module("unitframes", function()
 	local T = A.Tune
-	AURA_SZ, MAX_AURAS = T("uf.auraSz"), T("uf.auraMax")
+	readAuras()
 	ROLE_SZ = T("uf.roleSz")
 	PARTY.width, PARTY_GAP, DEBUFF_SZ = T("uf.partyW"), T("uf.partyGap"), T("uf.debuffSz")
 	if InCombatLockdown() then

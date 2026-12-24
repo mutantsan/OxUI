@@ -317,6 +317,7 @@ local defaults = {
 	       classColors = true, cast = true, auras = 5, fade = 70, targetScale = 110,
 	       threat = "auto", threatPct = true,   -- threat glow: "auto" (by group role), "dps", "tank", "off"
 	       friendlyMode = "name", friendNameSize = 12 },   -- friendly plates: "name" only, "full" plate, or "blizzard"
+	ch = { enchants = true, missing = "max", ilvl = true, durability = true },   -- character sheet (missing: "max" level, "always", "never")
 	timers = { bars = true, quests = true },   -- breath, fatigue and Feign Death; timed quests
 	combo = { shape = "diamond", color = "style", place = "panel", empty = true, plates = true },   -- combo points (place: in the class "panel" or "free")
 	tune = {},          -- adjustment values that differ from the defaults (A.Tune)

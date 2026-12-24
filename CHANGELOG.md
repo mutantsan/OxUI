@@ -5,6 +5,8 @@
 New
 
 - Nameplates show threat in a group or with a pet: a glow around the health bar before you pull a mob (or, as the tank, before you lose it), and your threat in percent.
+- Character sheet: item level and durability on each slot, and a "No enchant" mark where one is missing (at max level, at any level or never).
+- Focus frame: the unit you set with /focus, with its cast bar and your debuffs (or its buffs, on a friend).
 
 ## 0.5.0
 

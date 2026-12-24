@@ -791,6 +791,7 @@ local function lootRefresh() if A.db.modules.loot ~= false then A.LootRefresh() 
 local function lootOn(key) return function() return A.db.loot[key] end end
 local function ctOn(key) return function() return A.db.ct and A.db.ct[key] end end
 
+local function characterRefresh() if A.CharacterRefresh then A.CharacterRefresh() end end
 local function npRefresh() if A.NameplatesRefresh then A.NameplatesRefresh() end end
 
 local function refreshBars() if A.RefreshActionButtons then A.RefreshActionButtons() end end
@@ -992,6 +993,9 @@ GROUPS = {
 		{ "button", "Preview", function() A.PreviewUnitFrames() end },
 		{ "check", "Players' full names (first and last)", function() return A.db.ufFullNames ~= false end,
 			function(v) A.db.ufFullNames = v; if A.RefreshUnitNames then A.RefreshUnitNames() end end },
+		{ "check", "Focus frame", function() return A.db.focusFrame ~= false end,
+			function(v) A.db.focusFrame = v; markReload() end,
+			"The unit you set with /focus, with its cast bar and auras. Off: Blizzard's." },
 		{ "check", "Party frames", function() return A.db.partyFrames ~= false end,
 			function(v) A.db.partyFrames = v; markReload() end,
 			"With debuffs and a fade out of range. Hidden in raids. Off: Blizzard's." },
@@ -1248,7 +1252,17 @@ GROUPS = {
 	{ name = "Quest tracker", part = "tracker", items = {
 		{ "button", "Preview", function() A.PreviewTracker() end },
 	} },
-	{ name = "Character", part = "character", label = "Enchant labels on the character sheet", items = {} },
+	{ name = "Character", part = "character", label = "Item details on the character sheet", items = {
+		{ "check", "Enchants", function() return A.db.ch.enchants end,
+			function(v) A.db.ch.enchants = v; characterRefresh() end },
+		{ "choice", "Mark missing enchants", function()
+			return { { "max", "At max level" }, { "always", "At any level" }, { "never", "Never" } }
+		end, function() return A.db.ch.missing end, function(v) A.db.ch.missing = v; characterRefresh() end },
+		{ "check", "Item level", function() return A.db.ch.ilvl end,
+			function(v) A.db.ch.ilvl = v; characterRefresh() end },
+		{ "check", "Durability", function() return A.db.ch.durability end,
+			function(v) A.db.ch.durability = v; characterRefresh() end, "Shown on items below 100%." },
+	} },
 	{ name = "Upcoming", part = "upcoming", label = "Upcoming spells in the spell book", items = {
 		{ "choice", "Show", function()
 			return { { "all", "New spells and higher ranks" }, { "new", "New spells only" }, { "ranks", "Higher ranks only" } }
