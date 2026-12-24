@@ -311,13 +311,14 @@ local defaults = {
 	            tracker = true, meter = true, character = true,
 	            xpbar = true, buffs = true, levelup = true, castbar = true, timers = true, cooldowns = true,
 	            skins = true, raidframes = true, nameplates = true, gather = true, combattext = true,
-	            loot = true, upcoming = true, luaerrors = true, waypoint = true, combo = true },
+	            loot = true, upcoming = true, luaerrors = true, waypoint = true, combo = true, quickmenu = true },
 	hide = { othercoords = true },   -- Hide anything page (A.HIDEABLE keys)
 	np = { width = 124, height = 10, nameSize = 10, healthText = "percent", level = true,
 	       classColors = true, cast = true, auras = 5, fade = 70, targetScale = 110,
 	       threat = "auto", threatPct = true,   -- threat glow: "auto" (by group role), "dps", "tank", "off"
 	       friendlyMode = "name", friendNameSize = 12 },   -- friendly plates: "name" only, "full" plate, or "blizzard"
 	ch = { enchants = true, missing = "max", ilvl = true, durability = true },   -- character sheet (missing: "max" level, "always", "never")
+	quick = {},         -- quick menu: rows left out ([key] = false, A.QUICK keys)
 	timers = { bars = true, quests = true },   -- breath, fatigue and Feign Death; timed quests
 	combo = { shape = "diamond", color = "style", place = "panel", empty = true, plates = true },   -- combo points (place: in the class "panel" or "free")
 	tune = {},          -- adjustment values that differ from the defaults (A.Tune)

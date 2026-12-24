@@ -29,6 +29,8 @@ one thing back. Move mode locks itself when combat starts.
   five-second rule or a weapon imbue) and the cooldowns you've learned: short ones in one row, long ones in a
   larger row below. Trinkets, potions and your racial are there too, and a movable
   bar of clickable consumables that glow when missing. Pick and order everything in the settings. The cast bar sits inside it.
+- **Quick menu**: a button that opens on hover, for sound volumes, auto loot, nameplates and camera distance. A click
+  mutes the game.
 - **Timers**: breath, fatigue and Feign Death bars that match the cast bar, and a stopwatch bar for timed quests.
 - **Action bars**: one look for every bar, bars lined up under each other, size in percent.
 - **Minimap**: square, with the zone on a banner, clock and coordinates underneath, a drawer for addon

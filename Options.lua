@@ -396,6 +396,8 @@ local function slider(parent, text, lo, hi, step, get, set, fmt, onRelease, defa
 	return holder
 end
 
+A.UI = { button = button, check = check, slider = slider }   -- for the quick menu
+
 ---------------------------------------------------------------------------
 -- Groups. Each entry: a part key (its on/off switch, nil for General),
 -- then a list of items: check / slider / button / choice / heading / spells.
@@ -1249,6 +1251,14 @@ GROUPS = {
 		{ "check", "Hide unit tooltips in combat", function() return A.db.tip.hideCombat end,
 			function(v) A.db.tip.hideCombat = v end },
 	} },
+	{ name = "Quick menu", part = "quickmenu", items = function()
+		local items = { { "heading", "In the menu" } }
+		for _, e in ipairs(A.QUICK) do
+			items[#items + 1] = { "check", e.label, function() return A.db.quick[e.key] ~= false end,
+				function(v) A.db.quick[e.key] = v; A.QuickRefresh() end }
+		end
+		return items
+	end },
 	{ name = "Quest tracker", part = "tracker", items = {
 		{ "button", "Preview", function() A.PreviewTracker() end },
 	} },
