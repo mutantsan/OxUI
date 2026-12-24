@@ -854,6 +854,9 @@ GROUPS = {
 			"Stance or aura, blessings and self-buffs (armor, Fortitude, aspects...) glow when they're missing; seal, Battle Shout and weapon imbue pulse red in combat." },
 		{ "check", "Flash when a cooldown is ready", function() return A.db.cdFlash ~= false end,
 			function(v) A.db.cdFlash = v end },
+		{ "check", "Buff time, then cooldown", function() return A.db.cdBuffTime ~= false end,
+			function(v) A.db.cdBuffTime = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
+			"Blade Flurry, Evasion, trinkets...: the icon counts down the buff in amber while it lasts, then the cooldown." },
 		{ "button", "Preview", previewCooldowns },
 		{ "heading", "Spells and items" },
 		{ "spells", "Short cooldowns, long cooldowns, consumables, trinkets, potions, reminders, missing buffs, hidden spells" },
@@ -930,6 +933,8 @@ GROUPS = {
 			function(v) A.db.np.classColors = v; npRefresh() end },
 		{ "check", "Cast bar", function() return A.db.np.cast end,
 			function(v) A.db.np.cast = v; npRefresh() end },
+		{ "check", "Combo points on your target", function() return A.db.np.combo ~= false end,
+			function(v) A.db.np.combo = v; npRefresh() end },
 	} },
 	{ name = "Combat text", part = "combattext", label = "Scrolling combat text", items = {
 		{ "check", "Incoming (left of you)", function() return A.db.ct and A.db.ct.incoming end,
@@ -996,6 +1001,17 @@ GROUPS = {
 			function(v) A.db.gatherSize = v; if A.GatherResize then A.GatherResize() end end, function(v) return v .. "%" end },
 		{ "button", "Preview", function()
 			if A.db.modules.gather ~= false then A.PreviewGather() else A.Print("the highlighter is off") end
+		end },
+	} },
+	{ name = "Waypoint", part = "waypoint", label = "Show the way to the quest you follow", items = {
+		{ "check", "Pillar of light", function() return A.db.wpPillar ~= false end,
+			function(v) A.db.wpPillar = v; if A.WaypointRefresh then A.WaypointRefresh() end end },
+		{ "check", "Circle at its foot", function() return A.db.wpRing ~= false end,
+			function(v) A.db.wpRing = v; if A.WaypointRefresh then A.WaypointRefresh() end end },
+		{ "check", "Quest name", function() return A.db.wpName ~= false end,
+			function(v) A.db.wpName = v; if A.WaypointRefresh then A.WaypointRefresh() end end },
+		{ "button", "Preview", function()
+			if A.db.modules.waypoint ~= false then A.PreviewWaypoint() else A.Print("the waypoint part is off") end
 		end },
 	} },
 	{ name = "Bug grabber", part = "luaerrors", label = "Catch Lua errors", items = {

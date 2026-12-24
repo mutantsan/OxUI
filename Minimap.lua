@@ -658,6 +658,8 @@ end
 
 -- The buttons are laid out one by one in a single row: placing MicroMenu as a
 -- block breaks when its Edit Mode layout is vertical.
+-- Taken from MicroMenu's children, which they no longer are once placed: remembered.
+local microKept = {}
 local function microButtonList()
 	local list, seen = {}, {}
 	local function add(b)
@@ -670,7 +672,12 @@ local function microButtonList()
 		for _, name in ipairs(MICRO_BUTTONS) do add(_G[name]) end
 	end
 	if MicroMenu and #list == 0 then
-		for _, child in ipairs({ MicroMenu:GetChildren() }) do add(child) end
+		for _, b in ipairs(microKept) do add(b) end
+		for _, child in ipairs({ MicroMenu:GetChildren() }) do
+			if child.layoutIndex then add(child) end   -- the menu's own buttons have one
+		end
+		table.sort(list, function(a, b) return (a.layoutIndex or 0) < (b.layoutIndex or 0) end)
+		microKept = list
 	end
 	return list
 end
@@ -777,7 +784,10 @@ local function placeMicro()
 
 	local shown = {}
 	for _, b in ipairs(microButtonList()) do
-		if b:IsShown() then shown[#shown + 1] = b end
+		if b:IsShown() then shown[#shown + 1] = b
+		-- hidden ones come along: left behind without a position, they break
+		-- Blizzard's layout of the menu (GetEdgeButton compares their centers)
+		elseif b:GetParent() ~= micro then b:SetParent(micro) end
 	end
 	if #shown > 0 then
 		local bw, bh = shown[1]:GetWidth(), shown[1]:GetHeight()

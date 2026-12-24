@@ -642,10 +642,7 @@ local function buildCombo(f)
 		if not uses or not readable(max) or max <= 0 then holder:Hide() return end
 		holder:Show()
 
-		local lit = 0
-		local cur = UnitPower("player", CP)
-		local living = UnitExists("target") and not flag(UnitIsDead, "target")
-		if living and readable(cur) then lit = cur end
+		local lit = A.ComboOnTarget()
 
 		holder:SetWidth(max * STEP)
 		for i = 1, math.max(max, #holder.gems) do
@@ -678,6 +675,7 @@ local function buildCombo(f)
 	ev:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
 	ev:RegisterEvent("PLAYER_TARGET_CHANGED")
 	ev:SetScript("OnEvent", update)
+	A.OnCombo(update)
 	update()
 
 	-- fine-tuning: new gem size / spacing on the gems already made
@@ -923,6 +921,7 @@ local function buildCastBar(f)
 		edge:SetPoint("TOPLEFT", cb.icon, "TOPLEFT", -3, 3)
 		edge:SetPoint("BOTTOMRIGHT", 3, -3)
 	end
+	A.CastExtras(cb, 10)
 	cb:Hide()
 
 	local unit = f.unit
@@ -958,15 +957,18 @@ local function buildCastBar(f)
 		end
 		pcall(cb.text.SetText, cb.text, name)
 		pcall(cb.icon.SetTexture, cb.icon, tex)
-		local ok, locked = pcall(function() return notInt and true or false end)
-		if ok and locked then cb:SetStatusBarColor(0.66, 0.64, 0.60) else cb:SetStatusBarColor(A.C.amber[1], A.C.amber[2], A.C.amber[3]) end
+		A.EndKick(cb)
+		A.PaintKickable(cb, notInt)
 		cb:Show()
 		return true
 	end
-	local function refresh()
-		if not (start(false) or start(true)) then cb:Hide() end
+	local function refresh(_, e, _, _, spellID, by)
+		if e == "PLAYER_TARGET_CHANGED" then A.EndKick(cb) end
+		if not (start(false) or start(true) or cb.kickEnds) then cb:Hide() end
+		if A.IsKick(e, by) then A.ShowKick(cb, unit, spellID, by) end
 	end
 	cb:SetScript("OnUpdate", function(self)
+		if A.KickTick(self) then return end
 		if self.timer then return end
 		local ok, v = pcall(function()
 			local p = (GetTime() * 1000 - self.s) / (self.e - self.s)
@@ -994,7 +996,8 @@ local function buildCastBar(f)
 	for _, e in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED",
 	                     "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_DELAYED",
 	                     "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP",
-	                     "UNIT_SPELLCAST_CHANNEL_UPDATE" }) do
+	                     "UNIT_SPELLCAST_CHANNEL_UPDATE",
+	                     "UNIT_SPELLCAST_INTERRUPTIBLE", "UNIT_SPELLCAST_NOT_INTERRUPTIBLE" }) do
 		pcall(ev.RegisterUnitEvent, ev, e, unit)
 	end
 	ev:RegisterEvent("PLAYER_TARGET_CHANGED")

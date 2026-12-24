@@ -68,6 +68,9 @@ A.FOOD = {
 	18045, 13810, 13813, 21217, 21072, 13927,      -- Tender Wolf Steak, Blessed Sunfruit (+ Juice), Sagefish Delight, Smoked Sagefish, Glossy Mightfish
 }
 
+-- Buffs whose spell ID isn't the one you cast; others are learned (Cooldowns.lua).
+A.BUFF_IDS = { ["Berserking"] = 26635 }
+
 A.CLASS = {
 	PALADIN = {
 		stance = true, stanceSpell = " Aura$", stanceNeed = true,

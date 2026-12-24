@@ -36,6 +36,7 @@ one thing back. Move mode locks itself when combat starts.
 - **Loot**: a loot window at the cursor, a feed of what you looted that fades away, and roll cards showing who needed, who greeded and what they rolled. Try it alone with the Preview buttons.
 - **Combat text**: your hits, heals and what hits you, with icons, in place of Blizzard's floating numbers.
 - **Highlighter**: herbs, ore, chests and quest objects in front of you get an icon above them (English client).
+- **Waypoint**: click a quest in the tracker and a pillar of light in the world shows the way, with the distance.
 - **Chat, tooltips, quest tracker, XP bar, buffs, level-up banner**: all in the same look.
 - **Character sheet**: the enchant on each item, written next to its slot.
 - **Upcoming**: one more tab in the spell book (P) with the new spells and higher ranks ahead of you, by level,

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Waypoint, a new part: a pillar of light stands where the quest you follow wants you, with its name and distance, in place of the game's small icon. Click a quest in the tracker, or start tracking it in the quest log, to follow it. Click it again to stop. Where the game has no position for a quest, the map pin is put there, and your own pin comes back afterwards. Out of view, a gem at the edge of the screen points the way. Map pins and your corpse work too.
 - Unit tooltips: names in class or reaction color, the level in its difficulty color, a colored Elite, Rare or Boss mark, a dimmer guild, "Targeting: X" (red when it is you) and health in numbers on the bar, which is a little taller for it.
 - Item tooltips: the frame takes the item's quality color (uncommon and better), the icon stands beside the name, and how many you have and the vendor price are added, unless Syndicator, Auctionator, TradeSkillMaster or the game already shows them.
 - Tooltips: "Position" is a fixed spot, moved with Move frames, or at the mouse. "Hide unit tooltips in combat" is new, off by default.
@@ -14,7 +15,11 @@
 - XP bar: its tooltip shows this session: time, experience gained, levels, experience per hour and time to the next level. A reload doesn't reset it.
 - Consumables: food stops pulsing once you are Well Fed. Some foods were taken for an elixir and kept pulsing.
 - Combo points sit above the player frame, clear of the consumables row.
+- Nameplates: your combo points show under your target's health bar, for rogues and druids in cat form. "Combo points on your target" turns them off.
+- Nameplates and target frame: casts you can't interrupt are grey with a shield, also when the game hides that from addons; they could look interruptible before. An interrupted cast turns red for a moment and says who did it.
+- Micro menu: no more Blizzard_MicroMenu errors when one of its buttons hides, and a button that appears later takes its place in the row.
 - Class panel: rogues get a poison reminder for each weapon in the top row. It glows while nothing is on the weapon and shows the time left otherwise. It is under Reminders in the Cooldowns settings, to move or hide.
+- Class panel: a cooldown that gives you a buff (Blade Flurry, Evasion, a trinket) counts down the buff in amber while it lasts, then the cooldown. "Buff time, then cooldown" in the Cooldowns settings turns it off.
 
 ## 0.4.0
 

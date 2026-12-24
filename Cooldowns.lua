@@ -595,6 +595,80 @@ local function knownOf(names)
 	return list
 end
 
+-- The buff a cooldown gives (Blade Flurry, Evasion, a trinket): while it is on you, its
+-- own icon with the time left lies over the button, amber; the cooldown shows again
+-- under it when it ends. The client fills it in, so it works in combat too. A buff that
+-- lasts longer than the cooldown (Ice Barrier) is left out: it would hide the cooldown.
+local buffLater = false   -- refused in combat: again after it
+local buffFont
+local function buffSkin(_, cd, edge)
+	if not buffFont then
+		buffFont = CreateFont("OxUICooldownBuffFont")
+		buffFont:CopyFontObject("GameFontHighlightOutline")
+		buffFont:SetTextColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
+	end
+	pcall(cd.SetCountdownFont, cd, "OxUICooldownBuffFont")
+	edge:SetBackdropBorderColor(A.C.amber[1], A.C.amber[2], A.C.amber[3], 1)
+end
+
+local function showBuffTime(b, s, size)
+	local spell = s and A.db.cdBuffTime ~= false and (s.kind == "spell" and s.id or s.kind ~= "spell" and itemSpell(s.id)) or nil
+	local key
+	local ids, cap = {}, 60
+	if spell then
+		ids[spell] = true
+		local other = A.char.cdBuffIDs and A.char.cdBuffIDs[s.name] or A.BUFF_IDS[s.name]
+		if other then ids[other] = true end
+		local ok, ms = pcall(GetSpellBaseCooldown, spell)
+		if ok and ms and not (issecretvalue and issecretvalue(ms)) and ms > 0 then cap = math.max(10, ms / 1000) end   -- 10: Tiger's Fury
+		key = spell .. ":" .. (other or "") .. ":" .. cap
+	end
+	if b.buffKey == key then return end
+	local c, only = b.buff, { includeSpellIDs = ids, maxDuration = cap }
+	if not key then
+		if c then c.oxSetUnit(nil) end
+	elseif not c then
+		c = A.AuraContainer(b, { filter = "HELPFUL", w = size, h = size, max = 1, anchor = "TOPLEFT", down = true,
+			only = only, onButton = buffSkin })
+		if not c then b.buffKey = key return end
+		c:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
+		c:SetFrameLevel(b.edge:GetFrameLevel() + 4)
+		b.buff = c
+		c.oxSetUnit("player")
+	elseif c.oxSetOnly(only) then
+		c.oxSetUnit("player")
+	else
+		c.oxSetUnit(nil)
+		buffLater = true
+		b.buffKey = nil
+		return
+	end
+	b.buffKey = key
+end
+
+-- Out of combat the buff itself can be read: when its ID isn't the spell's own (another
+-- rank, or a different one altogether), remember it.
+local function learnBuff(spellID)
+	if InCombatLockdown() then return end
+	local ok, name = pcall(C_Spell.GetSpellName, spellID)
+	if not ok or not name or (issecretvalue and issecretvalue(name)) then return end
+	for _, b in ipairs(allButtons) do
+		local s = b.entry
+		if s and s.kind == "spell" and s.name == name and b:IsShown() then
+			local d = findBuff({ "^" .. name:gsub("%p", "%%%0") .. "$" })
+			local id = d and d.spellId
+			if id and not (issecretvalue and issecretvalue(id)) and id ~= s.id then
+				A.char.cdBuffIDs = A.char.cdBuffIDs or {}
+				if A.char.cdBuffIDs[name] ~= id then
+					A.char.cdBuffIDs[name] = id
+					A.CooldownsRelayout()
+				end
+			end
+			return
+		end
+	end
+end
+
 -- One group of icons from `y` down: the spells you know, as many per line as the
 -- panel is wide, every line centered. Returns where the next group starts.
 local function fillRow(pool, names, size, y)
@@ -615,6 +689,7 @@ local function fillRow(pool, names, size, y)
 			b.count:SetText("")
 			b.reactive = A.REACTIVE[s.name]
 			b.icon:SetTexture(s.icon)
+			showBuffTime(b, s, size)
 			local line, col = math.floor((i - 1) / per), (i - 1) % per
 			local count = math.min(per, n - line * per)
 			local x0 = (W - (count * size + (count - 1) * GAP)) / 2
@@ -1548,6 +1623,7 @@ local function onCast(spellID)
 	C_Timer.After(0.5, cooldownsSoon)
 	mainFromCast(spellID)
 	consFromCast(spellID)
+	C_Timer.After(0.3, function() learnBuff(spellID) end)
 	local auto = autoName(spellID)
 	local now = GetTime()
 	if auto then
@@ -1905,7 +1981,10 @@ local function liveTune()
 	mainIcon:SetSize(ICON, ICON)
 	for _, b in ipairs(buttons) do b:SetSize(ICON, ICON) end
 	for _, b in ipairs(longButtons) do b:SetSize(LONG_SZ, LONG_SZ) end
-	for _, b in ipairs(allButtons) do b.flash = nil end   -- made again at the new size
+	for _, b in ipairs(allButtons) do
+		b.flash = nil   -- made again at the new size
+		if b.buff then b.buff.oxResize(b:GetWidth(), b:GetHeight()) end
+	end
 	auraIcon:SetSize(TOP_SZ, TOP_SZ)
 	for _, l in ipairs({ blessIcons, groupIcons, poisonIcons, remindIcons, totemIcons }) do
 		for _, b in ipairs(l) do b:SetSize(TOP_SZ, TOP_SZ) end
@@ -2016,7 +2095,7 @@ A.Module("cooldowns", function()
 		if (e == "UNIT_AURA" and not fighting) or e == "BAG_UPDATE_COOLDOWN" then consSoon = true end
 		if e == "PLAYER_REGEN_ENABLED" then
 			fighting = false
-			if consLater then A.CooldownsRelayout() end
+			if consLater or buffLater then buffLater = false; A.CooldownsRelayout() end
 		end
 		if e == "BAG_UPDATE_DELAYED" or e == "PLAYER_EQUIPMENT_CHANGED" then return A.CooldownsRelayout() end
 		if e == "ITEM_DATA_LOAD_RESULT" or e == "SPELL_DATA_LOAD_RESULT" then

@@ -20,6 +20,7 @@ Nameplates.lua
 Gather.lua
 ActionBars.lua
 Tracker.lua
+Waypoint.lua
 Meter.lua
 Character.lua
 XPBar.lua

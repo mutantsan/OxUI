@@ -5,8 +5,10 @@
 --     someone else tapped it, a thin frame that turns amber on your target and red
 --     when the mob is after you
 --   * name, level in its difficulty color (skull for bosses), elite/rare mark
---   * cast bar with icon and spell name (grey when it can't be interrupted)
+--   * cast bar with icon and spell name (grey with a shield when it can't be
+--     interrupted); red for a moment when someone interrupts it, with their name
 --   * your own debuffs on it, with their timers
+--   * your combo points on your target (rogue, cat form), under the health bar
 --   * raid marker; plates other than your target fade a little
 -- Friendly units get just their name (and an NPC's title), or a full plate, or
 -- Blizzard's own, as set. With Plater loaded this part stays out of the way.
@@ -140,6 +142,7 @@ local function build(plate)
 	cb.text:SetWordWrap(false)
 	cb.text:SetParent(cedge)
 	cb:Hide()
+	A.CastExtras(cb, 8)
 	f.cast = cb
 	f.sizedCast = CAST_H
 
@@ -429,17 +432,19 @@ local function startCast(f, channel)
 	end
 	pcall(cb.text.SetText, cb.text, name)
 	pcall(cb.icon.SetTexture, cb.icon, tex)
-	local okL, locked = pcall(function() return notInt and true or false end)
-	if okL and locked then cb:SetStatusBarColor(0.6, 0.6, 0.6) else cb:SetStatusBarColor(A.C.amber[1], A.C.amber[2], A.C.amber[3]) end
+	A.EndKick(cb)
+	A.PaintKickable(cb, notInt)
 	cb:Show()
 	return true
 end
 
 local function updateCast(f)
-	if not S().cast or not (startCast(f, false) or startCast(f, true)) then f.cast:Hide() end
+	if S().cast and (startCast(f, false) or startCast(f, true) or f.cast.kickEnds) then return end
+	f.cast:Hide()
 end
 
 local function castTick(self)
+	if A.KickTick(self) then return end
 	if self.timer then return end
 	local ok, v = pcall(function()
 		local p = (GetTime() * 1000 - self.s) / (self.e - self.s)
@@ -459,6 +464,62 @@ local function castTick(self)
 		self:Hide() return
 	end
 	self:SetValue(v)
+end
+
+-- Combo points: small diamonds under your target's health bar, below the cast bar
+-- while there is one. Nothing at none: the player frame has the empty sockets.
+local PIP, PIP_STEP = 8, 14
+local CLASS = select(2, UnitClass("player"))
+local COMBO_CLASS = CLASS == "ROGUE" or CLASS == "DRUID"
+
+local function placePips(f)
+	f.pips:ClearAllPoints()
+	f.pips:SetPoint("TOP", f.hp, "BOTTOM", 0, f.cast:IsShown() and -(CAST_H + 7) or -3)
+end
+
+local function drawPips(f, lit, max)
+	local row = f.pips
+	if lit <= 0 then
+		if row then row:Hide() end
+		return
+	end
+	if not row then
+		row = CreateFrame("Frame", nil, f)
+		row.pip = {}
+		f.pips = row
+		f.cast:HookScript("OnShow", function() placePips(f) end)
+		f.cast:HookScript("OnHide", function() placePips(f) end)
+	end
+	row:SetSize(max * PIP_STEP, PIP + 4)
+	for i = 1, math.max(max, #row.pip) do
+		local p = row.pip[i]
+		if not p then
+			p = { row:CreateTexture(nil, "BORDER"), row:CreateTexture(nil, "ARTWORK") }
+			for k, t in ipairs(p) do
+				t:SetSize(PIP + (k == 1 and 3 or 0), PIP + (k == 1 and 3 or 0))
+				t:SetPoint("CENTER", row, "LEFT", (i - 0.5) * PIP_STEP, 0)
+				t:SetRotation(math.rad(45))
+			end
+			p[1]:SetColorTexture(0, 0, 0, 0.85)
+			row.pip[i] = p
+		end
+		local c = i <= lit and A.C.amber or A.C.trough
+		p[2]:SetColorTexture(c[1], c[2], c[3], 1)
+		p[1]:SetShown(i <= max)
+		p[2]:SetShown(i <= max)
+	end
+	placePips(f)
+	row:Show()
+end
+
+local function updatePips(f)
+	if not COMBO_CLASS then return end
+	local lit, max = 0, 0
+	if S().combo ~= false and not f.nameOnly and flag(UnitIsUnit, f.unit, "target")
+		and (CLASS == "ROGUE" or flag(function() return (select(2, UnitPowerType("player"))) end) == "ENERGY") then
+		lit, max = A.ComboOnTarget()
+	end
+	drawPips(f, max > 0 and lit or 0, max)
 end
 
 -- sizes from the settings; on build and whenever a setting changes
@@ -569,6 +630,7 @@ end
 local function updateAll(f)
 	layout(f)
 	nameMode(f, f.nameOnly == true)
+	updatePips(f)
 	if f.nameOnly then
 		updateFriendName(f); updateRaid(f); updateEdge(f)
 		return
@@ -734,6 +796,7 @@ local function drawSample(f, d)
 	else
 		f.cast:Hide()
 	end
+	drawPips(f, d.target and COMBO_CLASS and s.combo ~= false and 3 or 0, 5)
 end
 
 local preview = A.SidePreview(function(board)
@@ -832,21 +895,26 @@ A.Module("nameplates", function()
 	end
 
 	-- one plate's unit event (named, so no closure is made per event)
-	local function dispatch(f, e, unit)
+	local function dispatch(f, e, unit, spellID, by)
 		if f.nameOnly then
 			if e == "UNIT_NAME_UPDATE" then updateFriendName(f)
 			elseif e == "UNIT_TARGET" then updateEdge(f)
 			elseif e == "UNIT_FACTION" then removed(unit); added(unit) end
 			return
 		end
-		if e == "UNIT_HEALTH" or e == "UNIT_MAXHEALTH" or e == "UNIT_FLAGS" then updateHealth(f)
+		if e == "UNIT_HEALTH" or e == "UNIT_MAXHEALTH" or e == "UNIT_FLAGS" then
+			updateHealth(f)
+			if f.pips and f.pips:IsShown() then updatePips(f) end   -- it died
 		elseif e == "UNIT_AURA" then updateAuras(f)
 		elseif e == "UNIT_FACTION" then
 			-- became friendly (or hostile): hand the plate over again
 			removed(unit); added(unit)
 		elseif e == "UNIT_NAME_UPDATE" or e == "UNIT_LEVEL" or e == "UNIT_CLASSIFICATION_CHANGED" then updateName(f)
 		elseif e == "UNIT_TARGET" or e == "UNIT_THREAT_LIST_UPDATE" then updateEdge(f)
-		else updateCast(f) end
+		else
+			updateCast(f)
+			if S().cast and A.IsKick(e, by) then A.ShowKick(f.cast, unit, spellID, by) end
+		end
 	end
 
 	local ev = CreateFrame("Frame")
@@ -865,11 +933,11 @@ A.Module("nameplates", function()
 	                     "UNIT_SPELLCAST_INTERRUPTIBLE", "UNIT_SPELLCAST_NOT_INTERRUPTIBLE" }) do
 		pcall(ev.RegisterEvent, ev, e)
 	end
-	ev:SetScript("OnEvent", function(_, e, unit)
+	ev:SetScript("OnEvent", function(_, e, unit, _, spellID, by)
 		if e == "NAME_PLATE_UNIT_ADDED" then added(unit) return end
 		if e == "NAME_PLATE_UNIT_REMOVED" then removed(unit) return end
 		if e == "PLAYER_TARGET_CHANGED" or e == "PLAYER_REGEN_ENABLED" or e == "PLAYER_REGEN_DISABLED" then
-			for _, f in pairs(plates) do pcall(updateEdge, f) end
+			for _, f in pairs(plates) do pcall(updateEdge, f); pcall(updatePips, f) end
 			return
 		end
 		if e == "RAID_TARGET_UPDATE" then
@@ -879,9 +947,14 @@ A.Module("nameplates", function()
 		-- unit events come for every unit in the world; only plates go on
 		local f = unit and plates[unit]
 		if not f then return end
-		local ok, err = pcall(dispatch, f, e, unit)
+		local ok, err = pcall(dispatch, f, e, unit, spellID, by)
 		if not ok then removed(unit); fail(f:GetParent(), err) end
 	end)
+	if COMBO_CLASS then
+		A.OnCombo(function()
+			for _, f in pairs(plates) do pcall(updatePips, f) end
+		end)
+	end
 	-- plates already up (a /reload with mobs around)
 	for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
 		local u = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)

@@ -309,7 +309,7 @@ local defaults = {
 	            tracker = true, meter = true, character = true,
 	            xpbar = true, buffs = true, levelup = true, castbar = true, cooldowns = true,
 	            skins = true, raidframes = true, nameplates = true, gather = true, combattext = true,
-	            loot = true, upcoming = true, luaerrors = true },
+	            loot = true, upcoming = true, luaerrors = true, waypoint = true },
 	hide = { othercoords = true },   -- Hide anything page (A.HIDEABLE keys)
 	np = { width = 124, height = 10, nameSize = 10, healthText = "percent", level = true,
 	       classColors = true, cast = true, auras = 5, fade = 70, targetScale = 110,
@@ -330,6 +330,9 @@ local defaults = {
 	gatherChest = true, -- and chests
 	gatherSize = 100,   -- herb and ore highlight icon size, percent
 	gatherRange = 15,   -- herb and ore highlight reach, yards   -- nameplates
+	wpPillar = true,    -- waypoint: the pillar of light
+	wpRing = true,      -- the circle at its foot
+	wpName = true,      -- and the quest's name under it
 	dayNightPaths = {}, -- the day/night disc, wherever this client keeps it
 	pos = {},           -- saved positions of movable frames
 }
@@ -703,7 +706,8 @@ end
 -- read auras in combat on this client, but an AuraContainer made from
 -- CustomAuraContainerTemplate is filled by the client, so nothing is read here.
 -- o: filter, w, h, max, gap, left (grow leftward), down (grow downward),
---    anchor, tooltip. Returns the container, or nil where the client lacks it.
+--    anchor, tooltip, only (candidate filters: includeSpellIDs, maxDuration...),
+--    onButton (more skin for each icon). Returns the container, or nil where the client lacks it.
 A.HAS_AURA_CONTAINER = C_XMLUtil and C_XMLUtil.GetTemplateInfo
 	and C_XMLUtil.GetTemplateInfo("CustomAuraContainerTemplate") and true or false
 
@@ -734,6 +738,7 @@ local function skinAuraButton(b, o)
 	b.Count:SetFont(A.FONT_BODY, A.FS(o.countSize or 8), "OUTLINE")
 	b.Count:SetPoint("BOTTOMRIGHT", 1, -1)
 	try(b.SetApplicationCount, b, b.Count)
+	if o.onButton then o.onButton(b, cd, e) end
 end
 
 function A.AuraContainer(parent, o)
@@ -752,6 +757,7 @@ function A.AuraContainer(parent, o)
 	local okG, err = pcall(function()
 		c:AddAuraGroup("ox", o.filter, {
 			maxFrameCount = o.max or 8,
+			candidateFilters = o.only,
 			sortMethod = AuraContainerSortMethod and AuraContainerSortMethod.Expiration,
 			sortDirection = AuraContainerSortDirection and AuraContainerSortDirection.Normal,
 			initializeFrame = function(b)
@@ -787,6 +793,10 @@ function A.AuraContainer(parent, o)
 			if b.Icon then b.Icon:SetTexCoord(0.08, 0.92, 0.08 + crop, 0.92 - crop) end
 		end
 		if c.oxUnit then pcall(c.UpdateAllAuras, c) end
+	end
+	-- other spells to show; false when the client refuses right now (combat)
+	function c.oxSetOnly(only)
+		return (pcall(c.SetAuraGroupCandidateFilters, c, "ox", only))
 	end
 	-- point it at a unit (nil switches it off)
 	function c.oxSetUnit(unit)
@@ -1765,4 +1775,191 @@ SlashCmdList.OXUI = function(msg)
 	elseif A.ToggleOptions then
 		A.ToggleOptions()
 	end
+end
+
+---------------------------------------------------------------------------
+-- Combo points sit on one enemy, but the game's count doesn't say which: it stays
+-- up when you switch targets. The one you had targeted when it last changed has them.
+-- Kept by GUID, and by nameplate for when GUIDs can't be read.
+---------------------------------------------------------------------------
+local CP = Enum and Enum.PowerType and Enum.PowerType.ComboPoints or 4
+local comboCount, comboGUID, comboPlate, comboSwitch = nil, nil, nil, 0
+local comboFns = {}
+
+local function plain(fn, ...)
+	local ok, v = pcall(fn, ...)
+	if ok and v ~= nil and not (issecretvalue and issecretvalue(v)) then return v end
+end
+
+local function claimCombo()
+	if not plain(UnitExists, "target") then return end
+	comboGUID, comboPlate = plain(UnitGUID, "target"), nil
+	for _, p in ipairs(C_NamePlate and C_NamePlate.GetNamePlates and C_NamePlate.GetNamePlates() or {}) do
+		local u = p.namePlateUnitToken or (p.UnitFrame and p.UnitFrame.unit)
+		if u and plain(UnitIsUnit, u, "target") then comboPlate = u break end
+	end
+end
+
+-- Your points on your living target, and the most there can be.
+function A.ComboOnTarget()
+	local cur, max = plain(UnitPower, "player", CP), plain(UnitPowerMax, "player", CP) or 0
+	if not cur then return 0, max end
+	if cur ~= comboCount then
+		comboCount = cur
+		if cur > 0 then claimCombo() else comboGUID, comboPlate = nil, nil end
+	end
+	if cur == 0 or not plain(UnitExists, "target") or plain(UnitIsDead, "target") then return 0, max end
+	local guid = plain(UnitGUID, "target")
+	local mine
+	if guid and comboGUID then mine = guid == comboGUID
+	else mine = comboPlate and plain(UnitIsUnit, comboPlate, "target") end
+	return mine and cur or 0, max
+end
+
+-- fn runs when the points, or whom they are on, may have changed
+function A.OnCombo(fn) comboFns[#comboFns + 1] = fn end
+
+local _, comboClass = UnitClass("player")
+if comboClass == "ROGUE" or comboClass == "DRUID" then
+	local ev = CreateFrame("Frame")
+	for _, e in ipairs({ "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }) do
+		pcall(ev.RegisterUnitEvent, ev, e, "player")
+	end
+	for _, e in ipairs({ "PLAYER_TARGET_CHANGED", "COMBO_TARGET_CHANGED", "NAME_PLATE_UNIT_REMOVED" }) do
+		pcall(ev.RegisterEvent, ev, e)
+	end
+	ev:SetScript("OnEvent", function(_, e, unit, power)
+		if e == "NAME_PLATE_UNIT_REMOVED" then
+			if unit == comboPlate then comboPlate = nil end   -- the next mob may get the same one
+			return
+		end
+		if e == "UNIT_POWER_FREQUENT" and not (issecretvalue and issecretvalue(power))
+			and power ~= "COMBO_POINTS" then return end   -- energy ticks
+		if e == "PLAYER_TARGET_CHANGED" then comboSwitch = GetTime()
+		-- moved with the count unchanged (one on each); not when only your target changed
+		elseif e == "COMBO_TARGET_CHANGED" and GetTime() - comboSwitch > 0.3 then claimCombo() end
+		for _, fn in ipairs(comboFns) do pcall(fn) end
+	end)
+end
+
+---------------------------------------------------------------------------
+-- Enemy cast bars (nameplates, target frame): what can be kicked, and who kicked it
+---------------------------------------------------------------------------
+local LOCKED, KICK_HOLD = { 0.6, 0.6, 0.6 }, 1.5
+
+function A.CastExtras(cb, fontSize)
+	-- a shield on the icon's corner: can't be interrupted
+	local over = CreateFrame("Frame", nil, cb)
+	over:SetAllPoints(cb.icon)
+	over:SetFrameLevel(cb:GetFrameLevel() + 6)
+	local s = over:CreateTexture(nil, "OVERLAY")
+	s:SetPoint("TOPLEFT", over, "CENTER", -2, 2)
+	s:SetPoint("BOTTOMRIGHT", over, "BOTTOMRIGHT", 5, -5)
+	if plain(C_Texture.GetAtlasInfo, "nameplates-InterruptShield") then s:SetAtlas("nameplates-InterruptShield")
+	else s:SetTexture("Interface\\PetBattles\\PetBattle-LockIcon") end
+	s:SetAlpha(0)
+	cb.shield = s
+	-- interrupted: a red bar that says by whom, for a moment
+	local k = CreateFrame("Frame", nil, cb)
+	k:SetAllPoints()
+	k:SetFrameLevel(cb:GetFrameLevel() + 7)
+	local bg = k:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints()
+	bg:SetColorTexture(A.C.blood[1], A.C.blood[2], A.C.blood[3], 1)
+	k.text = k:CreateFontString(nil, "OVERLAY")
+	A.SetNameFont(k.text, A.FONT_BODY, A.FS(fontSize), "OUTLINE")
+	k.text:SetPoint("CENTER")   -- may be wider than the bar
+	k:Hide()
+	cb.kick = k
+	cb:HookScript("OnHide", A.EndKick)
+end
+
+function A.EndKick(cb)
+	cb.kickEnds, cb.kickNamed = nil, nil
+	cb.kick:Hide()
+end
+
+-- notInt can be hidden from us: then the client picks the color and the shield itself.
+function A.PaintKickable(cb, notInt)
+	local amber = A.C.amber
+	cb:SetStatusBarColor(amber[1], amber[2], amber[3])
+	cb.shield:SetAlpha(0)
+	if issecretvalue and issecretvalue(notInt) then
+		local tex = cb:GetStatusBarTexture()
+		if tex and tex.SetVertexColorFromBoolean then
+			pcall(tex.SetVertexColorFromBoolean, tex, notInt, CreateColor(LOCKED[1], LOCKED[2], LOCKED[3]),
+				CreateColor(amber[1], amber[2], amber[3]))
+		end
+		if cb.shield.SetAlphaFromBoolean then pcall(cb.shield.SetAlphaFromBoolean, cb.shield, notInt, 1, 0) end
+	elseif notInt then
+		cb:SetStatusBarColor(LOCKED[1], LOCKED[2], LOCKED[3])
+		cb.shield:SetAlpha(1)
+	end
+end
+
+-- Who used an interrupt last, you or your group: the guess for when the game doesn't
+-- say who stopped a cast.
+local KICKS = { ["Kick"] = true, ["Pummel"] = true, ["Shield Bash"] = true, ["Counterspell"] = true,
+	["Counterspell - Silenced"] = true, ["Earth Shock"] = true, ["Wind Shear"] = true, ["Silence"] = true,
+	["Spell Lock"] = true, ["Silencing Shot"] = true, ["Feral Charge"] = true, ["Hammer of Justice"] = true,
+	["Rebuke"] = true, ["Skull Bash"] = true }
+local kicker, kickedAt = nil, 0
+local kicks = CreateFrame("Frame")
+kicks:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+kicks:SetScript("OnEvent", function(_, _, unit, _, spellID)
+	pcall(function()
+		if unit ~= "player" and unit ~= "pet" and not unit:find("^party") and not unit:find("^raid") then return end
+		if KICKS[C_Spell.GetSpellName(spellID)] then kicker, kickedAt = unit, GetTime() end
+	end)
+end)
+
+-- A cast on this bar was interrupted. by: the GUID of who did it, may be nil or hidden.
+function A.ShowKick(cb, unit, spellID, by)
+	local name, last, class
+	if type(by) == "string" and UnitNameFromGUID then
+		local ok, n, l = pcall(UnitNameFromGUID, by)
+		if ok then name, last = n, l end
+		local okC, _, c = pcall(UnitClassFromGUID, by)
+		if okC then class = c end
+	end
+	if type(name) == "nil" and kicker and GetTime() - kickedAt < 0.5
+		and plain(UnitIsUnit, kicker .. "target", unit) ~= false then
+		local ok, n, l = pcall(UnitName, kicker)
+		if ok then name, last = n, l end
+		local okC, _, c = pcall(UnitClass, kicker)
+		if okC then class = c end
+	end
+	local named = type(name) ~= "nil"
+	if cb.kickEnds and cb.kickNamed and not named then return end   -- told twice, once without the name
+	local hex = "ffffffff"
+	if class and not (issecretvalue and issecretvalue(class)) then
+		local r, g, b = A.ClassColor(class)
+		if r then hex = ("ff%02x%02x%02x"):format(r * 255, g * 255, b * 255) end
+	end
+	local t = cb.kick.text
+	-- surname second, as UnitName gives it; both may be hidden, which SetFormattedText takes
+	if not (named and pcall(t.SetFormattedText, t, type(last) ~= "nil" and "Interrupted by |c%s%s %s|r" or "Interrupted by |c%s%s|r",
+		hex, name, last)) then t:SetText("Interrupted") end
+	local okT, icon = pcall(C_Spell.GetSpellTexture, spellID)
+	if okT and type(icon) ~= "nil" then pcall(cb.icon.SetTexture, cb.icon, icon) end
+	cb.timer = nil
+	cb.shield:SetAlpha(0)
+	cb.kickEnds, cb.kickNamed = GetTime() + KICK_HOLD, named
+	cb.kick:Show()
+	cb:Show()
+end
+
+-- For the bar's OnUpdate: true while that shows; hides the bar when its time is up.
+function A.KickTick(cb)
+	if not cb.kickEnds then return false end
+	if GetTime() > cb.kickEnds then cb:Hide() end
+	return true
+end
+
+-- Is this event an interrupt? A channel's end is one only when it says who did it.
+function A.IsKick(e, by)
+	if e == "UNIT_SPELLCAST_INTERRUPTED" then return true end
+	if e ~= "UNIT_SPELLCAST_CHANNEL_STOP" or type(by) ~= "string" or not UnitNameFromGUID then return false end
+	local ok, name = pcall(UnitNameFromGUID, by)   -- may be an empty GUID on a normal end
+	return ok and type(name) ~= "nil"
 end
