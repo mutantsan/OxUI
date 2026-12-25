@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0
+
+New
+
+- Blizzard's popups and the Esc menu in the OxUI look. Each can be switched off on the Integrations page.
+
+Fixed
+
+- OxUI's button in the Esc menu no longer interferes with Blizzard's own (Log Out, Exit Game, Edit Mode).
+- Sizing, lining up or moving the action bars no longer causes blocked bars in combat and cooldown errors. OxUI asks for a reload afterwards, before you open Edit Mode.
+
 ## 0.6.0
 
 New

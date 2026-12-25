@@ -296,15 +296,25 @@ local function allBars()
 	return t
 end
 
+-- Bars are only ever touched through the plain frame methods Edit Mode keeps as
+-- "...Base": its own versions write Lua fields, and written by an addon those taint
+-- Blizzard's bar code (blocked bars in combat, cooldown errors) until a reload.
+local function rawHide(f) (f.HideBase or f.Hide)(f) end
+local function rawScale(f, v) (f.SetScaleBase or f.SetScale)(f, v) end
+local function rawPlace(f, x, y)
+	(f.ClearAllPointsBase or f.ClearAllPoints)(f);
+	(f.SetPointBase or f.SetPoint)(f, "BOTTOMLEFT", UIParent, "BOTTOMLEFT", x, y)
+end
+
 -- The pet bar (10 slots) and possess bar (2 slots) belong on screen only with
 -- a pet / while possessing. Re-applying an Edit Mode layout can leave them shown
 -- empty, so put them away when they have no business being there.
 local function tidyBars()
 	if InCombatLockdown() then return end
 	local pet = PetActionBar
-	if pet and pet:IsShown() and not (UnitExists("pet") and PetHasActionBar and PetHasActionBar()) then pet:Hide() end
+	if pet and pet:IsShown() and not (UnitExists("pet") and PetHasActionBar and PetHasActionBar()) then rawHide(pet) end
 	local pos = PossessActionBar or PossessBar
-	if pos and pos:IsShown() and not (IsPossessBarVisible and IsPossessBarVisible()) then pos:Hide() end
+	if pos and pos:IsShown() and not (IsPossessBarVisible and IsPossessBarVisible()) then rawHide(pos) end
 end
 A.TidyBars = tidyBars
 
@@ -317,8 +327,7 @@ local function placeTopBars()
 		local bar = _G[name]
 		if bar then
 			local k = UIParent:GetEffectiveScale() / bar:GetEffectiveScale()
-			bar:ClearAllPoints()
-			bar:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", p[1] * k, p[2] * k)
+			rawPlace(bar, p[1] * k, p[2] * k)
 			if not bar.oxTopHooked then
 				bar.oxTopHooked = true
 				hooksecurefunc(bar, "SetPoint", function()
@@ -345,8 +354,8 @@ local function numPresets()
 end
 
 -- Returns true if the active Edit Mode layout took the size.
--- Writes Icon Size into the layout data itself (C_EditMode.GetLayouts/SaveLayouts),
--- then hands the updated layouts to Edit Mode so it applies them now.
+-- Writes Icon Size into the layout data itself (C_EditMode.GetLayouts/SaveLayouts);
+-- applyLive shows it now, and Edit Mode applies it itself from the next load on.
 local SYS_ACTIONBAR = Enum.EditModeSystem and Enum.EditModeSystem.ActionBar or 0
 local SET_ICONSIZE  = Enum.EditModeActionBarSetting and Enum.EditModeActionBarSetting.IconSize or 3
 
@@ -404,6 +413,10 @@ local function activeLayout(asIs)
 	return info, layout
 end
 
+-- The saved layout has something only a reload can show (a restored layout, a new bar
+-- shape): the bars on screen don't match it, so nothing is lined up from them.
+local reloadPending = false
+
 -- Put the layout back the way it was before OxUI first wrote to it.
 function A.RestoreEditLayout()
 	if InCombatLockdown() then A.Print("can't change Edit Mode in combat.") return end
@@ -415,23 +428,57 @@ function A.RestoreEditLayout()
 	info.layouts[idx] = CopyTable(saved)
 	local ok, err = pcall(C_EditMode.SaveLayouts, info)
 	if not ok then A.Print("Edit Mode refused: " .. tostring(err)) return end
-	local m = EditModeManagerFrame
-	if m and m.UpdateLayoutInfo then pcall(m.UpdateLayoutInfo, m, C_EditMode.GetLayouts()) end
+	reloadPending = true
 	A.db.layoutBackup[backupKey(layout)] = nil
 	-- what Line up and move mode remembered belongs to the arrangement that's gone.
 	-- (barsAligned stays: without it the bars would be lined up again at once)
-	local placed = A.db.topBars and next(A.db.topBars) ~= nil
 	A.db.topBars, A.db.barsOffsetX, A.db.barBlock, A.db.barsHome = nil, nil, nil, nil
-	C_Timer.After(0.3, relayout)
-	A.Print("Edit Mode layout \"" .. tostring(layout.layoutName) .. "\" restored."
-		.. (placed and " Reload the UI to put the stance and pet bars back too." or ""))
+	if A.MarkReload then A.MarkReload() end
+	A.Print("Edit Mode layout \"" .. tostring(layout.layoutName) .. "\" restored. Reload the UI to see it.")
+end
+
+-- Shows the layout's icon sizes and places on the bars now. Never through
+-- EditModeManagerFrame:UpdateLayoutInfo: called from an addon, it taints every bar.
+local function applyLive(layout)
+	local bars = {}
+	for _, bar in ipairs(allBars()) do
+		if bar.system ~= nil and bar.systemIndex then bars[bar.system .. ":" .. bar.systemIndex] = bar end
+	end
+	for _, sys in ipairs(layout.systems or {}) do
+		local bar = sys.system == SYS_ACTIONBAR and bars[sys.system .. ":" .. tostring(sys.systemIndex)]
+		if bar then
+			local scale
+			for _, st in ipairs(sys.settings or {}) do
+				if st.setting == SET_ICONSIZE then scale = toPct(st.value) / 100 end
+			end
+			-- the icon size is the scale of the button containers; the bar is as large as they are
+			local first = bar.actionButtons and bar.actionButtons[1]
+			local old = first and first.container and first.container:GetScale()
+			if scale and old and old > 0 and math.abs(old - scale) > 0.001 then
+				local w, h = bar:GetSize()
+				for _, b in pairs(bar.actionButtons) do b.container:SetScale(scale) end
+				bar:SetSize(w * scale / old, h * scale / old)
+			end
+			local at = sys.anchorInfo
+			if at and not sys.isInDefaultPosition and not sys.anchorInfo2
+				and at.point == "BOTTOMLEFT" and at.relativePoint == "BOTTOMLEFT" and at.relativeTo == "UIParent" then
+				rawScale(bar, 1)
+				rawPlace(bar, at.offsetX, at.offsetY)
+			end
+		end
+	end
 end
 
 local function saveAndApply(info)
 	local ok, err = pcall(C_EditMode.SaveLayouts, info)
 	if not ok then return false, "Edit Mode refused the change: " .. tostring(err) end
-	local m = EditModeManagerFrame
-	if m and m.UpdateLayoutInfo then pcall(m.UpdateLayoutInfo, m, C_EditMode.GetLayouts()) end
+	applyLive(info.layouts[info.activeLayout - numPresets()])
+	-- Edit Mode itself still holds the old layout, and saving there would bring it back
+	if A.MarkReload then A.MarkReload() end
+	if not A.barsReloadSaid then
+		A.barsReloadSaid = true
+		A.Print("action bars changed. Reload the UI before you open Edit Mode.")
+	end
 	tidyBars()
 	C_Timer.After(0.3, relayout)
 	return true
@@ -461,6 +508,7 @@ end
 function A.LineUpBars(quiet)
 	local function fail(msg) if not quiet then A.Print(msg) end return false end
 	if InCombatLockdown() then return fail("can't do that in combat") end
+	if reloadPending then return fail("reload the UI first") end
 	local info, layout, why = activeLayout()
 	if not info then return fail(why) end
 
@@ -621,6 +669,7 @@ end
 -- Move every bar of the block by dx, dy (UIParent units).
 function A.ShiftBars(dx, dy)
 	if InCombatLockdown() then return false end
+	if reloadPending then A.Print("reload the UI first") return false end
 	local info, layout, why = activeLayout()
 	if not info then A.Print(why) return false end
 	local byIndex = {}
@@ -719,6 +768,7 @@ function A.SetBarSize(pct, quiet)
 	local function fail(msg) if not quiet then A.Print(msg) end return false end
 	pct = math.max(50, math.min(200, math.floor(pct / 10) * 10))   -- Edit Mode steps of 10
 	if InCombatLockdown() then return fail("can't do that in combat") end
+	if reloadPending then return fail("reload the UI first") end
 	local info, layout, why = activeLayout()
 	if not info then return fail(why) end
 	local n = 0
@@ -851,7 +901,7 @@ end
 -- in OxUI's layout, if it is still where Blizzard put it.
 local lineUps = 0
 local function lineUpNew()
-	if lineUps >= 20 or InCombatLockdown() or (EditModeManagerFrame and EditModeManagerFrame:IsShown()) then return end
+	if reloadPending or lineUps >= 20 or InCombatLockdown() or (EditModeManagerFrame and EditModeManagerFrame:IsShown()) then return end
 	local info, layout = activeLayout(true)
 	if not info or layout.layoutName ~= OWN then return end
 	local new, shaped = false, false
@@ -872,8 +922,12 @@ local function lineUpNew()
 	if not new then return end
 	lineUps = lineUps + 1   -- a stop, should Edit Mode keep putting a bar back
 	if not shaped then A.LineUpBars(true) return end
-	-- their new shape first, then the places
-	if saveAndApply(info) then C_Timer.After(0.2, function() A.LineUpBars(true) end) end
+	-- their new shape first; it shows after a reload, and then they get their places
+	if pcall(C_EditMode.SaveLayouts, info) then
+		reloadPending = true
+		if A.MarkReload then A.MarkReload() end
+		A.Print("reload the UI to put the new side bar in place.")
+	end
 end
 local newBarSoon
 local function barShown()
@@ -928,7 +982,7 @@ A.Module("actionbars", function()
 		skinAll()
 		-- undo the scale earlier versions forced on the bars
 		for _, bar in ipairs(allBars()) do
-			if math.abs(bar:GetScale() - 1) > 0.001 then bar:SetScale(1) end
+			if math.abs(bar:GetScale() - 1) > 0.001 then rawScale(bar, 1) end
 		end
 		local sizer = CreateFrame("Frame")
 		sizer:RegisterEvent("PLAYER_ENTERING_WORLD")

@@ -1,4 +1,5 @@
--- OxUI Skins: other addons' windows in the OxUI look. Each skin waits for its
+-- OxUI Skins: other addons' windows, and Blizzard's popups and Esc menu, in the
+-- OxUI look. Each skin waits for its
 -- addon to load, then restyles the window once it exists: Blizzard template art
 -- (frame, insets, buttons, input boxes, checkboxes, scroll bars) faded out and
 -- OxUI's panel, frames, title strip and fonts put in its place. Nothing in the
@@ -6,15 +7,16 @@
 
 local _, A = ...
 
-local skins, notes = {}, {}
+local skins, notes, labels = {}, {}, {}
 -- A.RegisterSkin("AddonName", function() ... end, "note"): runs once the addon
 -- is loaded, unless switched off on the Integrations page (A.db.skinsOff).
-function A.RegisterSkin(addon, fn, note) skins[addon], notes[addon] = fn, note end
+-- label: what a window of Blizzard's is called there, in place of the addon's name.
+function A.RegisterSkin(addon, fn, note, label) skins[addon], notes[addon], labels[addon] = fn, note, label end
 
--- for the Integrations page: { name, note } sorted by name
+-- for the Integrations page: { name, note, label } sorted by name
 function A.SkinList()
 	local t = {}
-	for name in pairs(skins) do t[#t + 1] = { name = name, note = notes[name] } end
+	for name in pairs(skins) do t[#t + 1] = { name = name, note = notes[name], label = labels[name] } end
 	table.sort(t, function(a, b) return a.name:lower() < b.name:lower() end)
 	return t
 end
@@ -42,10 +44,11 @@ local function buttonFonts()
 end
 
 -- UIPanelButtonTemplate (and the close button): aged-paper face, thin edge.
-local function skinButton(b, text)
+-- gap: kept free above and below, for buttons that touch.
+local function skinButton(b, text, gap)
 	if b.oxSkin then return end
 	b.oxSkin = true
-	for _, k in ipairs({ "Left", "Middle", "Right" }) do fade(b[k]) end
+	for _, k in ipairs({ "Left", "Middle", "Center", "Right" }) do fade(b[k]) end
 	for _, get in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetHighlightTexture", "GetDisabledTexture" }) do
 		if b[get] then fade(b[get](b)) end
 	end
@@ -56,15 +59,17 @@ local function skinButton(b, text)
 		end) end
 	end
 	local bg = b:CreateTexture(nil, "BACKGROUND", nil, -7)
-	bg:SetPoint("TOPLEFT", 2, -2)
-	bg:SetPoint("BOTTOMRIGHT", -2, 2)
+	gap = gap or 0
+	bg:SetPoint("TOPLEFT", 2, -2 - gap)
+	bg:SetPoint("BOTTOMRIGHT", -2, 2 + gap)
 	bg:SetTexture(A.PARCHMENT)
 	local edge = A.Frame(b, 8, true)
-	edge:SetAllPoints()
+	edge:SetPoint("TOPLEFT", 0, -gap)
+	edge:SetPoint("BOTTOMRIGHT", 0, gap)
 	edge:SetFrameLevel(b:GetFrameLevel() + 1)
 	local hl = b:CreateTexture(nil, "HIGHLIGHT")
-	hl:SetPoint("TOPLEFT", 3, -3)
-	hl:SetPoint("BOTTOMRIGHT", -3, 3)
+	hl:SetPoint("TOPLEFT", 3, -3 - gap)
+	hl:SetPoint("BOTTOMRIGHT", -3, 3 + gap)
 	hl:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.18)
 	buttonFonts()
 	if b.SetNormalFontObject then
@@ -578,6 +583,81 @@ A.RegisterSkin("RXPGuides", function()
 	end
 	setup()
 end, "Its guide window, step list and arrow, through an \"OxUI\" theme in RestedXP's own theme list.")
+
+---------------------------------------------------------------------------
+-- Blizzard's popups and Esc menu. Only painted: no script, no size and no field
+-- Blizzard reads is touched, as their buttons do protected things (log out, release).
+-- Both windows measure their own direct children, so the art hangs on a child of
+-- theirs (BG, Border) and never on the window itself.
+---------------------------------------------------------------------------
+local function dress(holder, around)
+	for _, r in ipairs({ holder:GetRegions() }) do fade(r) end
+	local bg = A.Panel(holder, 0.98, -8)
+	bg:SetAllPoints(around)
+	return A.Wrap(holder, around, 16)
+end
+
+local function sameSize(fs, font)
+	if not fs then return end
+	local _, size, flags = fs:GetFont()
+	if size then fs:SetFont(font, size, flags or "") end
+end
+
+A.RegisterSkin("Blizzard_StaticPopup_Game", function()
+	for i = 1, 4 do
+		local d = _G["StaticPopup" .. i]
+		if d and d.BG then
+			fade(d.NineSlice); fade(d.Border); fade(d.Bg)
+			dress(d.BG, d)
+			sameSize(d.Text, A.FONT_BODY)
+			sameSize(d.ConfirmText, A.FONT_BODY)
+			for _, b in ipairs(d.ButtonContainer and d.ButtonContainer.Buttons or {}) do skinButton(b) end
+			if d.ExtraButton then skinButton(d.ExtraButton) end
+			if d.CloseButton then skinButton(d.CloseButton, "X") end
+			local e = d.EditBox
+			if e then
+				fade(e.NineSlice)
+				local slot = e:CreateTexture(nil, "BACKGROUND", nil, -7)
+				slot:SetAllPoints()
+				slot:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
+				A.Frame(e, 8, true):SetAllPoints()
+			end
+		end
+	end
+end, "Confirmations, invites, Release Spirit and the like.", "Popups")
+
+A.RegisterSkin("Blizzard_GameMenu", function()
+	local m = GameMenuFrame
+	if not (m and m.Border and m.Layout) then return end
+	dress(m.Border, m)
+	local strip = CreateFrame("Frame", nil, m.Border)
+	strip:SetPoint("TOPLEFT", m)
+	strip:SetPoint("TOPRIGHT", m)
+	strip:SetHeight(28)
+	A.Parchment(strip, "BOTTOM")
+	local h = m.Header
+	if h then
+		for _, r in ipairs({ h:GetRegions() }) do
+			if r:IsObjectType("Texture") then fade(r) end
+		end
+		h:SetFrameLevel(strip:GetFrameLevel() + 2)
+		if h.Text then
+			h.Text:SetFont(A.FONT_TITLE, A.FS(16), "")
+			A.Ink(h.Text)
+			h.Text:ClearAllPoints()
+			h.Text:SetPoint("CENTER", strip)
+		end
+	end
+	-- the buttons come from a pool, taken as the menu opens
+	local function buttons()
+		if m.buttonPool then
+			for b in m.buttonPool:EnumerateActive() do skinButton(b, nil, 3) end
+		end
+		if A.menuButton then skinButton(A.menuButton, nil, 3) end
+	end
+	hooksecurefunc(m, "Layout", buttons)
+	buttons()
+end, "The game menu on Escape.", "Esc menu")
 
 ---------------------------------------------------------------------------
 A.Module("skins", function()

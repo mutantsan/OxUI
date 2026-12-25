@@ -17,6 +17,7 @@ local function markReload()
 	pending = true
 	showPending()
 end
+A.MarkReload = markReload
 
 ---------------------------------------------------------------------------
 -- Widgets in the OxUI style
@@ -1142,15 +1143,14 @@ GROUPS = {
 		end },
 		{ "button", "Clear error log", function() A.ClearErrors() end },
 	} },
-	{ name = "Integrations", part = "skins", label = "Restyle other addons", items = function()
+	{ name = "Integrations", part = "skins", noSwitch = true, items = function()
 		local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
-		local items = {
-			{ "heading", "Addons" },
-		}
+		local items, addons = { { "heading", "Blizzard" } }, { { "heading", "Addons" } }
 		for _, sk in ipairs(A.SkinList and A.SkinList() or {}) do
 			local name = sk.name
-			local label = loaded(name) and name or (name .. "  |cff888888(not loaded)|r")
-			items[#items + 1] = { "check", label,
+			local label = sk.label or (loaded(name) and name or (name .. "  |cff888888(not loaded)|r"))
+			local into = sk.label and items or addons
+			into[#into + 1] = { "check", label,
 				function() return not (A.db.skinsOff and A.db.skinsOff[name]) end,
 				function(v)
 					A.db.skinsOff = A.db.skinsOff or {}
@@ -1159,6 +1159,7 @@ GROUPS = {
 				end,
 				sk.note }
 		end
+		for _, it in ipairs(addons) do items[#items + 1] = it end
 		return items
 	end },
 	{ name = "Minimap", part = "minimap", items = {
@@ -1343,7 +1344,7 @@ local function buildPage(parent, g)
 		y = y - height
 		page:SetHeight(-y + 10)
 	end
-	if g.part then
+	if g.part and not g.noSwitch then   -- noSwitch: only on the Modules page
 		local key = g.part
 		put(check(page, g.label or "Enabled",
 			function() return A.db.modules[key] ~= false end,
@@ -1725,10 +1726,23 @@ local menu = CreateFrame("Frame")
 menu:RegisterEvent("PLAYER_LOGIN")
 menu:SetScript("OnEvent", function()
 	if not GameMenuFrame then return end
-	if GameMenuFrame.InitButtons and GameMenuFrame.AddButton then
-		-- current menu: rebuilt each time it opens
-		hooksecurefunc(GameMenuFrame, "InitButtons", function(self)
-			self:AddButton("|cffffb84dOx|rUI", openFromMenu)
+	if GameMenuFrame.InitButtons and GameMenuFrame.Layout then
+		-- current menu: a button of our own under the last one. Not through its AddButton:
+		-- called from an addon, that taints the menu, and with it Log Out and Edit Mode.
+		local b = CreateFrame("Button", "OxUIMenuButton", GameMenuFrame.Border or GameMenuFrame, "GameMenuFrameButtonTemplate")
+		b:SetText("|cffffb84dOx|rUI")
+		b:SetScript("OnClick", openFromMenu)
+		b:Hide()
+		A.menuButton = b
+		hooksecurefunc(GameMenuFrame, "Layout", function(self)
+			local last = self.closeButton
+			b:SetShown(last ~= nil)
+			if not last then return end
+			b:SetFrameLevel(last:GetFrameLevel())
+			b:ClearAllPoints()
+			b:SetPoint("TOP", last, "BOTTOM")
+			-- each layout sets the height anew, so this never adds up
+			self:SetHeight(self:GetHeight() + b:GetHeight())
 		end)
 	elseif GameMenuButtonAddons then
 		-- older menu: fixed buttons, add one under AddOns
