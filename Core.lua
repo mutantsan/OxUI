@@ -1786,6 +1786,8 @@ local MIGRATIONS = {
 		if h.chatbuttons then h.chatsocial, h.chatchannels, h.chatmenu = true, true, true end
 		h.chatbuttons = nil
 	end,
+	-- 14: other people's hits were shown unless switched off; now it's the other way round
+	function(db) if type(db.ct) == "table" then db.ct.others = false end end,
 }
 
 -- Exports and stored profiles came with step 4: one without a number is from then.

@@ -2,9 +2,9 @@
 --   Incoming  left of your character: damage you take (school-colored), heals,
 --             power gains, and what you avoided (Dodge, Parry, Resist...);
 --             your pet's in a smaller, dimmer hand.
---   Outgoing  right of your character: hits on your target (off by default:
---             this client has no combat log, so UNIT_COMBAT on the target
---             counts everyone's hits, not just yours).
+--   Outgoing  right of your character: your hits. UNIT_COMBAT reports everyone's
+--             hits on the target; the log (CombatLog.lua) tells which are yours,
+--             and without it your casts and swing timer do. Others' are an option.
 --   Notices   above: entering / leaving combat, low health and mana, and
 --             reactive strikes coming up (Riposte, Overpower, Execute...).
 -- Blizzard's own scrolling text over your character is switched off while the
@@ -519,20 +519,34 @@ local function incoming(unit, action, flag, amount, school)
 	add(lane, text, opts)
 end
 
--- In a group every hit on your target arrives here. A hit is taken as yours if
--- it matched one of your casts, or is physical while you auto-attack and at
--- least ~80% of your swing time has passed since the last one counted.
-local lastWhite = 0
+-- Without the log every hit on your target arrives here, whoever made it. One is taken as
+-- yours if it matched one of your casts, or is physical while you auto-attack (or your pet
+-- is on your target) and a swing was due: ~80% of its time has passed since the last one.
+local swung = {}   -- "main", "off", "pet" -> when that weapon's last hit was counted
+local function due(hand, speed)
+	speed = plain(speed)
+	if type(speed) ~= "number" or speed <= 0 then return false end
+	local now = GetTime()
+	if now - (swung[hand] or 0) < speed * 0.8 then return false end
+	swung[hand] = now
+	return true
+end
+local function attacking()
+	local ok, on = pcall(IsCurrentSpell, 6603)
+	return ok and plain(on) and true or false
+end
 local function ownHit(physical, icon)
-	if not IsInGroup() then return true end
 	if icon then return true end
 	if not physical then return false end
-	local okA, attacking = pcall(IsCurrentSpell, 6603)
-	if not (okA and plain(attacking)) then return false end
-	local okS, spd = pcall(UnitAttackSpeed, "player")
-	spd = okS and plain(spd) or 2
-	local now = GetTime()
-	if now - lastWhite >= spd * 0.8 then lastWhite = now return true end
+	if attacking() then
+		local ok, main, off = pcall(UnitAttackSpeed, "player")
+		if due("main", ok and plain(main) or 2) or (ok and due("off", off)) then return true end
+	end
+	local okP, same = pcall(UnitIsUnit, "pettarget", "target")
+	if okP and plain(same) and UnitAffectingCombat("pet") then
+		local ok, speed = pcall(UnitAttackSpeed, "pet")
+		return due("pet", ok and plain(speed) or 2)
+	end
 	return false
 end
 
@@ -605,7 +619,13 @@ local function outgoing(action, flag, amount, school, line, plate, at)
 	local text, opts
 	-- what the target avoided: bright when it was yours, dim when someone else's
 	local function avoided(why)
-		if logged and not own then
+		local mine = own
+		if not logged then
+			local s = plain(school)
+			local physical = s == nil or s == 1
+			mine = ownHit(physical, take(harmful, physical, at))
+		end
+		if not mine then
 			if not ct.others then return end
 			text, opts = AVOIDED_T[why], { color = DIM, scale = 0.7 }
 		else
@@ -635,6 +655,7 @@ local function outgoing(action, flag, amount, school, line, plate, at)
 			else
 				-- no log: a tick of one of your DoTs first, then the cast it most likely came from
 				icon = dotTick(physical) or not (ALL_PHYSICAL and not physical) and take(harmful, physical, at) or nil
+				if not icon and ALL_PHYSICAL and s == 8 and attacking() then icon = poisonIcon(false) end
 				if not ownHit(physical, icon) then
 					if not ct.others then return end
 					opts.color, opts.scale, opts.pop = DIM, 0.7, nil   -- someone else's, most likely
@@ -663,7 +684,7 @@ local function outgoing(action, flag, amount, school, line, plate, at)
 	elseif action and AVOIDED_T[action] then
 		avoided(action)
 	elseif action == nil then
-		if logged and not own then return end
+		if not own and not ct.others then return end   -- no telling whose
 		text, opts = number(amount), { color = DIM }
 	end
 	if text and not tooSmall(action, amount, ct.minOut) then add(lane, text, opts) end
@@ -933,7 +954,7 @@ local defaults = {
 	incoming = true, outgoing = true, notices = true,
 	heals = true, power = true, pet = true, reactive = true,
 	size = 20,
-	iconsIn = true, iconsOut = true, others = true,
+	iconsIn = true, iconsOut = true, others = false,
 	logFilter = true,   -- select OxUI's combat log filter at logout (CombatLog.lua)
 }
 A.CT_DEFAULTS = defaults   -- the import checks against these
@@ -1025,18 +1046,25 @@ A.Module("combattext", function()
 				end
 			end
 			local logged = A.CombatLog.Active()
-			for _, r in ipairs(list) do
-				local line
-				if logged then
-					local class = (plain(r[1]) == "WOUND" and plain(r[3]) ~= 0) and "damage" or "miss"
-					local s = plain(r[4])
-					local physical
-					if s ~= nil then physical = s == 1 end
-					line = A.CombatLog.Claim(r.at, class, physical)
-					-- a hidden amount may be a hidden zero
-					if not line and class == "damage" and plain(r[3]) == nil then line = A.CombatLog.Claim(r.at, "miss") end
+			-- the hits that came together with a line first: someone else's just before
+			-- yours must not take your line
+			for _, window in ipairs(logged and { 0.005, 0.1 } or {}) do
+				for _, r in ipairs(list) do
+					if not r.line then
+						local class = (plain(r[1]) == "WOUND" and plain(r[3]) ~= 0) and "damage" or "miss"
+						local s = plain(r[4])
+						local physical
+						if s ~= nil then physical = s == 1 end
+						r.line = A.CombatLog.Claim(r.at, class, physical, window)
+						-- a hidden amount may be a hidden zero
+						if not r.line and class == "damage" and plain(r[3]) == nil then
+							r.line = A.CombatLog.Claim(r.at, "miss", nil, window)
+						end
+					end
 				end
-				outgoing(r[1], r[2], r[3], r[4], line, r.plate, r.at)
+			end
+			for _, r in ipairs(list) do
+				outgoing(r[1], r[2], r[3], r[4], r.line, r.plate, r.at)
 			end
 		end
 		tev:SetScript("OnEvent", function(_, _, unit, action, flag, amount, school)

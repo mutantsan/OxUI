@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.1
+
+Fixed
+
+- The quest timer under the minimap overlapped the quest tracker's header when the gap between them was small. It now sits in the middle of that gap, a little smaller if it has to, and clear of the minimap frame's spikes.
+- Quick menu: muted sound was easy to miss. The button now turns red with a crossed-out speaker, and the menu's mute row lights up.
+- Combat text showed other people's hits on your target. It now shows yours and your pet's only; "Others' hits on your target" is off until you tick it.
+
 ## 0.13.0
 
 New

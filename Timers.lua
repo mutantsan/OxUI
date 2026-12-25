@@ -329,10 +329,47 @@ local function questieTracks()
 	return p and p.trackerEnabled
 end
 
+-- Room between the map and the quest tracker's header, in UIParent units; nil when
+-- the tracker isn't right below the map.
+local function roomBelow(map)
+	local head = ObjectiveTrackerFrame and ObjectiveTrackerFrame.Header
+	if not (head and head:IsVisible() and head:GetTop() and map:GetBottom()) then return end
+	local ui, hs, ms = UIParent:GetEffectiveScale(), head:GetEffectiveScale(), map:GetEffectiveScale()
+	if head:GetRight() * hs < map:GetLeft() * ms or head:GetLeft() * hs > map:GetRight() * ms then return end
+	local room = (map:GetBottom() * ms - head:GetTop() * hs) / ui - 4   -- 4: the header's own frame
+	if room > 0 and room < 60 then return room end
+end
+
+local function placeTimers()
+	local map = A.MinimapEdge
+	if map and not map:IsVisible() then map = nil end
+	local o = A.Outset(8)   -- the edges of icon and bar line up with the map's
+	local w = map and (map:GetWidth() or 0) * map:GetEffectiveScale() / UIParent:GetEffectiveScale() or 0
+	local p = A.db.pos.timedquests
+	local room = map and not p and roomBelow(map)
+	if room and A.OwnArt() and A.db.warHorns ~= false then o = o + 12 end   -- clear of the map's spikes
+	-- the row with its casing; a little smaller when the gap is tight
+	local tall = math.max(TIMER_ICON + 4, A.Iron() and TIMER_H * 28 / 12 or TIMER_H + 6)
+	local s = room and math.max(0.7, math.min(1, room / tall)) or 1
+	timerHolder:SetScale(s)
+	timerHolder:SetSize((w > 80 and w - 2 * o or TIMER_W) / s, TIMER_ICON)
+	timerHolder:ClearAllPoints()
+	if p then
+		timerHolder:SetPoint(p[1], UIParent, p[3], p[4], p[5])
+	elseif room then   -- in the middle of the gap
+		timerHolder:SetPoint("LEFT", map, "BOTTOMLEFT", o / s, -room / 2 / s)
+	elseif map then
+		timerHolder:SetPoint("TOPLEFT", map, "BOTTOMLEFT", o, A.Iron() and -12 or -6)
+	else
+		timerHolder:SetPoint("BOTTOMRIGHT", ObjectiveTrackerFrame or UIParent, "TOPRIGHT", 0, 12)
+	end
+end
+
 local function drawTimers()
 	if not timerHolder then return end
 	local list = questieTracks() and {} or readTimers()
 	if #list == 0 and timerSample then list[1] = { nil, 1600 } end
+	if #list > 0 and not A.moving then placeTimers() end   -- the tracker may have moved
 	local gap = 8
 	local w = (timerHolder:GetWidth() - (#list - 1) * gap) / math.max(1, #list)
 	for i, t in ipairs(list) do
@@ -345,23 +382,6 @@ local function drawTimers()
 		row:Show()
 	end
 	for i = #list + 1, #timerRows do timerRows[i]:Hide() end
-end
-
-local function placeTimers()
-	local map = A.MinimapEdge
-	if map and not map:IsVisible() then map = nil end
-	local o = A.Outset(8)   -- the edges of icon and bar line up with the map's
-	local w = map and (map:GetWidth() or 0) * map:GetEffectiveScale() / UIParent:GetEffectiveScale() or 0
-	timerHolder:SetSize(w > 80 and w - 2 * o or TIMER_W, TIMER_ICON)
-	timerHolder:ClearAllPoints()
-	local p = A.db.pos.timedquests
-	if p then
-		timerHolder:SetPoint(p[1], UIParent, p[3], p[4], p[5])
-	elseif map then
-		timerHolder:SetPoint("TOPLEFT", map, "BOTTOMLEFT", o, A.Iron() and -12 or -6)
-	else
-		timerHolder:SetPoint("BOTTOMRIGHT", ObjectiveTrackerFrame or UIParent, "TOPRIGHT", 0, 12)
-	end
 end
 
 local function buildTimers()

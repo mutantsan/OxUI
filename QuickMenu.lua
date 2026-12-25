@@ -1,7 +1,7 @@
 -- OxUI Quick menu: a small button that opens a menu while the mouse is over it, for
 -- the game settings worth changing on the fly: sound, nameplates, auto loot, camera.
 -- A click on the button mutes the game or brings the sound back; while muted it is
--- grey with a red line through it. Each row can be left out on the settings page.
+-- a red button with a crossed-out speaker. Each row can be left out on the settings page.
 -- The values are the game's own (its CVars): nothing is stored here.
 
 local _, A = ...
@@ -62,8 +62,12 @@ local function shown(e) return A.db.quick[e.key] ~= false end
 ---------------------------------------------------------------------------
 local function paintButton()
 	local m = muted()
-	btn.icon:SetDesaturated(m)
-	btn.strike:SetShown(m)
+	btn.icon:SetShown(not m)
+	btn.red:SetShown(m)
+	btn.mute:SetShown(m)
+	if m then btn.edge:SetBackdropBorderColor(1, 0.25, 0.18, 1)
+	else btn.edge:SetBackdropBorderColor(A.C.gold[1], A.C.gold[2], A.C.gold[3], 1) end
+	if rows.muteGlow then rows.muteGlow:SetShown(m) end
 end
 
 local function refresh()
@@ -104,6 +108,13 @@ local function buildMenu()
 			w:SetWidth(WIDTH)
 		else
 			w = A.UI.button(menu, e.label, WIDTH, e.click)
+		end
+		if e.key == "mute" then   -- the row lights up red while muted
+			local g = w:CreateTexture(nil, "BACKGROUND")
+			g:SetPoint("TOPLEFT", -6, 0)
+			g:SetPoint("BOTTOMRIGHT", 6, 0)
+			g:SetColorTexture(0.75, 0.12, 0.08, 0.55)
+			rows.muteGlow = g
 		end
 		if e.line then
 			w.rule = menu:CreateTexture(nil, "ARTWORK")
@@ -170,7 +181,6 @@ end
 
 local function resize()
 	btn:SetSize(SIZE, SIZE)
-	btn.strike:SetThickness(math.max(2, SIZE / 12))
 end
 
 A.Tunable("Quick menu", "qm.size", "Button size", 30, 18, 60, 1, { fmt = A.PX, live = function(v)
@@ -188,14 +198,17 @@ A.Module("quickmenu", function()
 	btn.icon:SetPoint("BOTTOMRIGHT", -2, 2)
 	btn.icon:SetTexture("Interface\\Icons\\INV_Misc_Gear_01")
 	btn.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-	btn.strike = btn:CreateLine(nil, "OVERLAY")
-	btn.strike:SetColorTexture(0.95, 0.2, 0.15, 1)
-	btn.strike:SetStartPoint("BOTTOMLEFT", btn, 4, 4)
-	btn.strike:SetEndPoint("TOPRIGHT", btn, -4, -4)
+	btn.red = btn:CreateTexture(nil, "ARTWORK")
+	btn.red:SetAllPoints(btn.icon)
+	btn.red:SetColorTexture(0.48, 0.05, 0.04, 1)
+	btn.mute = btn:CreateTexture(nil, "OVERLAY")
+	btn.mute:SetPoint("TOPLEFT", 3, -3)
+	btn.mute:SetPoint("BOTTOMRIGHT", -3, 3)
+	btn.mute:SetTexture(A.MEDIA .. "mute")
 	local hl = btn:CreateTexture(nil, "HIGHLIGHT")
 	hl:SetAllPoints(btn.icon)
 	hl:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.18)
-	A.Wrap(btn, btn, 8, true)
+	btn.edge = A.Wrap(btn, btn, 8, true)
 	resize()
 
 	btn:SetScript("OnEnter", open)
