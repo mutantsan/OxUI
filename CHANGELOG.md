@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0
+
+New
+
+- **Third War**, a look after the Warcraft III interface, with its own art: castle stone and twisted gold frames with set gems, hanging from iron chains, blue brocade titles with gold lettering, a rune circle carved in slate behind the content, a purple experience bar and a gem-set keystone with gold scrolls on the windows. "Frame ornaments" turns the chains, spikes and keystone off.
+
 ## 0.12.0
 
 New

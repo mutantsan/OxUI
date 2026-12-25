@@ -18,7 +18,7 @@ one thing back. Move mode locks itself when combat starts.
 
 - **Styles**: Forged iron, Gold, Warcamp (blackened steel, horns, dark cloth and hide),
   Warband (riveted iron, ivory horns, red cloth), Dead Channel (cyberpunk HUD with cut corners and holograms),
-  Void (obsidian shards, violet light and a black sun), Shinobi (lacquer and red cord, paper scrolls, kunai and a fox mask), and five flat themes: Tokyo Night (default), Nord, One Dark Pro,
+  Void (obsidian shards, violet light and a black sun), Shinobi (lacquer and red cord, paper scrolls, kunai and a fox mask), Third War (Warcraft III: castle stone, gold, gems and chains), and five flat themes: Tokyo Night (default), Nord, One Dark Pro,
   Black'n'White and Neon. Bar colors, fonts and title strips follow the theme.
 - **Unit frames**: player, target, target of target, focus and pet, with optional blood-red health bars, incoming
   heals past the end of the health bar, and firelight on your portrait while you rest by a campfire.

@@ -47,7 +47,9 @@ A.C = {
 --           on the panels, a black sun on the windows.
 --   shinobi Shinobi: ninja. Black lacquer rods lashed with red cord, kunai, scorched
 --           paper strips with dark ink, a moonlit ink wash, a nine-tailed fox mask.
---           These five use their own frame builder (artFrame) and art, Media/<key>-*.tga
+--   thirdwar Third War: after the Warcraft III interface. Castle stone with twisted gold,
+--           set gems, iron chains, blue brocade titles, a gem-set keystone.
+--           These six use their own frame builder (artFrame) and art, Media/<key>-*.tga
 -- Flat themes (after the editor color schemes): 1px borders (accent on main
 -- frames, muted on small ones), solid panels, a mono font, no art or shadows.
 -- Each has Media/<key>-title.tga and <key>-panel.tga, solid fills.
@@ -67,6 +69,7 @@ A.STYLES = {
 	{ key = "wire",    name = "Dead Channel" },
 	{ key = "void",    name = "Void" },
 	{ key = "shinobi", name = "Shinobi" },
+	{ key = "thirdwar", name = "Third War" },
 	{ key = "nord",    name = "Nord" },
 	{ key = "onedark", name = "One Dark Pro" },
 	{ key = "bw",      name = "Black'n'White" },
@@ -196,7 +199,7 @@ local PALETTES = {
 }
 
 -- Styles with colors of their own that are drawn with art, not flat
-local ART_STYLE = { warcamp = true, warband = true, wire = true, void = true, shinobi = true }
+local ART_STYLE = { warcamp = true, warband = true, wire = true, void = true, shinobi = true, thirdwar = true }
 PALETTES.wire = {   -- bar colors are bright: the fill art darkens all but its lower line
 	amber     = hex("45d3dc"),   -- accent: hologram cyan
 	bronze    = hex("7d2530"),   -- rules: dim signal red
@@ -219,6 +222,28 @@ PALETTES.wire = {   -- bar colors are bright: the fill art darkens all but its l
 	rage      = hex("e0451c"),
 	energy    = hex("d0a514"),
 	focus     = hex("d0641f"),
+}
+PALETTES.thirdwar = {
+	amber     = hex("d8a83a"),   -- accent: old gold
+	bronze    = hex("6e5220"),
+	ink       = hex("f0c850"),   -- gold lettering, on the blue strips
+	umber     = hex("12141a"),
+	slot      = hex("0a0b10"),
+	edge2     = hex("d0a860"),   -- tints the small frames gold
+	edge2iron = hex("d0a860"),
+	steel     = hex("7a45b8"),   -- progress fills: the hero's purple experience bar
+	text      = hex("e6e0d0"),
+	trough    = hex("0a0b10"),
+	blood     = hex("b0241c"),
+	health    = hex("3f9a2e"),
+	friendly  = hex("3f9a2e"),
+	hostile   = hex("b0241c"),
+	neutral   = hex("b48a24"),
+	tapped    = hex("74747c"),
+	mana      = hex("2f5fc4"),
+	rage      = hex("c23a1c"),
+	energy    = hex("c09c2c"),
+	focus     = hex("b8662a"),
 }
 PALETTES.shinobi = {
 	amber     = hex("dd7a26"),   -- accent: spirit fire
@@ -310,7 +335,7 @@ PALETTES.warcamp = {
 }
 
 function A.Style() return (A.db and A.db.style) or "tokyo" end
--- Warcamp, Warband, Dead Channel, Void and Shinobi: same construction, each with its own art
+-- Warcamp, Warband, Dead Channel, Void, Shinobi and Third War: same construction, each with its own art
 function A.OwnArt() return ART_STYLE[A.Style()] == true end
 local function ownArt(name) return A.MEDIA .. A.Style() .. "-" .. name end
 -- Cased bars (finials at both ends); gold and flat styles use plain frames.
@@ -428,6 +453,9 @@ function A.ApplyStyle()
 		A.FELT       = ownArt("panel")
 		if A.Style() == "warcamp" or A.Style() == "void" then
 			A.BLOOD = A.BAR
+		elseif A.Style() == "thirdwar" then
+			A.BLOOD = A.BAR
+			A.FONT_TITLE = A.FONT_BODY   -- Friz Quadrata throughout, as in the original
 		elseif A.Style() == "wire" then
 			A.BLOOD = A.BAR
 			A.FONT_TITLE = A.MEDIA .. "mono-bold.ttf"
@@ -445,7 +473,7 @@ local defaults = {
 	minimapMenu = true, -- the ox on the minimap banner, opens the settings
 	coords  = true,     -- coordinates in the minimap footer
 	hideBags = true,    -- hide the bag buttons next to the micro menu
-	style = "tokyo",    -- look: a flat theme, "iron", "gold", "warcamp", "warband", "wire", "void" or "shinobi"; see A.STYLES
+	style = "tokyo",    -- look: a flat theme, "iron", "gold", "warcamp", "warband", "wire", "void", "shinobi" or "thirdwar"; see A.STYLES
 	bloodHealth = true, -- crimson liquid health fills (reaction shown as a thin top strip)
 	barScale = 0.7,     -- action bar size (Edit Mode icon size, steps of 10)
 	showEmpty = true,   -- empty action slots drawn faded (false: invisible)
@@ -709,7 +737,7 @@ local function artFrame(parent, f, size)
 	dropShadow(parent, f)
 end
 
--- The same looks: the horned helm, skull, ox hologram, black sun or fox mask on top of a window's frame. Nothing in other styles.
+-- The same looks: the horned helm, skull, ox hologram, black sun, fox mask or keystone on top of a window's frame. Nothing in other styles.
 function A.Crest(edge, width)
 	if not A.OwnArt() or A.db.warHorns == false then return end
 	width = width or 84
