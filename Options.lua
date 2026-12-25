@@ -837,7 +837,7 @@ GROUPS = {
 		end, function() return A.Style() end, function(v) A.db.style = v; markReload() end },
 		{ "check", "Frame ornaments", function() return A.db.warHorns ~= false end,
 			function(v) A.db.warHorns = v; markReload() end,
-			"Horns, spikes, HUD marks, floating shards and the crest on top of windows. Warcamp, Warband, Dead Channel and Void looks only." },
+			"Horns, spikes, HUD marks, floating shards, kunai and the crest on top of windows. Warcamp, Warband, Dead Channel, Void and Shinobi looks only." },
 		{ "check", "Blood health bars", function() return A.db.bloodHealth ~= false end,
 			function(v) A.db.bloodHealth = v; markReload() end,
 			"On unit frames, party and raid frames, nameplates and tooltips. Off: health colored by reaction." },

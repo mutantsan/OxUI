@@ -45,7 +45,9 @@ A.C = {
 --           skyline, circuit-ended bars, an ox hologram; the flat themes' mono font.
 --   void    Void: floating obsidian shards with violet light in the cracks, a nebula
 --           on the panels, a black sun on the windows.
---           These four use their own frame builder (artFrame) and art, Media/<key>-*.tga
+--   shinobi Shinobi: ninja. Black lacquer rods lashed with red cord, kunai, scorched
+--           paper strips with dark ink, a moonlit ink wash, a nine-tailed fox mask.
+--           These five use their own frame builder (artFrame) and art, Media/<key>-*.tga
 -- Flat themes (after the editor color schemes): 1px borders (accent on main
 -- frames, muted on small ones), solid panels, a mono font, no art or shadows.
 -- Each has Media/<key>-title.tga and <key>-panel.tga, solid fills.
@@ -64,6 +66,7 @@ A.STYLES = {
 	{ key = "warband", name = "Warband" },
 	{ key = "wire",    name = "Dead Channel" },
 	{ key = "void",    name = "Void" },
+	{ key = "shinobi", name = "Shinobi" },
 	{ key = "nord",    name = "Nord" },
 	{ key = "onedark", name = "One Dark Pro" },
 	{ key = "bw",      name = "Black'n'White" },
@@ -193,7 +196,7 @@ local PALETTES = {
 }
 
 -- Styles with colors of their own that are drawn with art, not flat
-local ART_STYLE = { warcamp = true, warband = true, wire = true, void = true }
+local ART_STYLE = { warcamp = true, warband = true, wire = true, void = true, shinobi = true }
 PALETTES.wire = {   -- bar colors are bright: the fill art darkens all but its lower line
 	amber     = hex("45d3dc"),   -- accent: hologram cyan
 	bronze    = hex("7d2530"),   -- rules: dim signal red
@@ -216,6 +219,28 @@ PALETTES.wire = {   -- bar colors are bright: the fill art darkens all but its l
 	rage      = hex("e0451c"),
 	energy    = hex("d0a514"),
 	focus     = hex("d0641f"),
+}
+PALETTES.shinobi = {
+	amber     = hex("dd7a26"),   -- accent: spirit fire
+	bronze    = hex("6b2c16"),
+	ink       = hex("2a1a12"),   -- brush ink, on paper
+	umber     = hex("12131c"),
+	slot      = hex("0b0c13"),
+	edge2     = hex("d6c8b4"),   -- tints the small frames
+	edge2iron = hex("d6c8b4"),
+	steel     = hex("2f6fae"),   -- progress fills: steel blue
+	text      = hex("f2ead8"),
+	trough    = hex("0c0d14"),
+	blood     = hex("bf241a"),
+	health    = hex("4f8a3c"),
+	friendly  = hex("4f8a3c"),
+	hostile   = hex("bf241a"),
+	neutral   = hex("c08a1c"),
+	tapped    = hex("77727a"),
+	mana      = hex("2f6fae"),
+	rage      = hex("c2421e"),
+	energy    = hex("c0902a"),
+	focus     = hex("c86a20"),
 }
 PALETTES.void = {   -- bar colors a little bright: the fill art darkens them
 	amber     = hex("a67cff"),   -- accent: void light
@@ -285,7 +310,7 @@ PALETTES.warcamp = {
 }
 
 function A.Style() return (A.db and A.db.style) or "tokyo" end
--- Warcamp, Warband, Dead Channel and Void: same construction, each with its own art
+-- Warcamp, Warband, Dead Channel, Void and Shinobi: same construction, each with its own art
 function A.OwnArt() return ART_STYLE[A.Style()] == true end
 local function ownArt(name) return A.MEDIA .. A.Style() .. "-" .. name end
 -- Cased bars (finials at both ends); gold and flat styles use plain frames.
@@ -293,7 +318,7 @@ function A.Iron() return A.Style() == "iron" or A.OwnArt() end
 -- Flat: 1px borders, no art, no shadows.
 function A.Flat() return PALETTES[A.Style()] ~= nil and not ART_STYLE[A.Style()] end
 -- Title and name strips are dark, so their text is light (no ink on paper).
-function A.DarkStrips() return A.Flat() or A.OwnArt() end
+function A.DarkStrips() return A.Flat() or (A.OwnArt() and A.Style() ~= "shinobi") end
 
 -- text sizes go through A.FS so the "Text size" setting scales them all
 function A.FS(n)
@@ -408,6 +433,7 @@ function A.ApplyStyle()
 			A.FONT_TITLE = A.MEDIA .. "mono-bold.ttf"
 			A.FONT_BODY  = A.MEDIA .. "mono.ttf"
 		else
+			if A.Style() == "shinobi" then A.BLOOD = A.BAR end
 			local skurri = "Fonts\\SKURRI.TTF"
 			if CreateFont("OxUIFontProbe"):SetFont(skurri, 12, "") ~= false then A.FONT_TITLE = skurri end
 		end
@@ -419,7 +445,7 @@ local defaults = {
 	minimapMenu = true, -- the ox on the minimap banner, opens the settings
 	coords  = true,     -- coordinates in the minimap footer
 	hideBags = true,    -- hide the bag buttons next to the micro menu
-	style = "tokyo",    -- look: a flat theme, "iron", "gold", "warcamp", "warband", "wire" or "void"; see A.STYLES
+	style = "tokyo",    -- look: a flat theme, "iron", "gold", "warcamp", "warband", "wire", "void" or "shinobi"; see A.STYLES
 	bloodHealth = true, -- crimson liquid health fills (reaction shown as a thin top strip)
 	barScale = 0.7,     -- action bar size (Edit Mode icon size, steps of 10)
 	showEmpty = true,   -- empty action slots drawn faded (false: invisible)
@@ -683,7 +709,7 @@ local function artFrame(parent, f, size)
 	dropShadow(parent, f)
 end
 
--- The same looks: the horned helm, skull, ox hologram or black sun on top of a window's frame. Nothing in other styles.
+-- The same looks: the horned helm, skull, ox hologram, black sun or fox mask on top of a window's frame. Nothing in other styles.
 function A.Crest(edge, width)
 	if not A.OwnArt() or A.db.warHorns == false then return end
 	width = width or 84

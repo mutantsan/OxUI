@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0
+
+New
+
+- **Shinobi**, a ninja look with its own art: black lacquer rods lashed with red cord, kunai and tassels on the corners, scorched paper titles with dark ink, a moonlit ink wash behind the content and a porcelain fox mask with nine tails of fire on the windows. "Frame ornaments" turns the kunai, tassels and mask off.
+
 ## 0.11.0
 
 New
