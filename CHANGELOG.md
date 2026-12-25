@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.10.0
+
+New
+
+- **Dead Channel**, a cyberpunk look with its own art: red HUD frames with cut corners, yellow and cyan markings, a neon grid under a dark skyline, neon-lined bars with circuit ends, a mono font and a glitching ox hologram on the windows.
+
+Changed
+
+- "Horns and crests" is now "Frame ornaments" and covers Dead Channel's markings and hologram too.
+
+Fixed
+
+- The PvP badge was half hidden under the frame in Warcamp and Warband. It now sits on the frame's corner, in place of the ornament there.
+
 ## 0.9.0
 
 New

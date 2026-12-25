@@ -835,9 +835,9 @@ GROUPS = {
 			for _, st in ipairs(A.STYLES) do o[#o + 1] = { st.key, st.name, A.StyleSwatch(st.key) } end
 			return o
 		end, function() return A.Style() end, function(v) A.db.style = v; markReload() end },
-		{ "check", "Horns and crests", function() return A.db.warHorns ~= false end,
+		{ "check", "Frame ornaments", function() return A.db.warHorns ~= false end,
 			function(v) A.db.warHorns = v; markReload() end,
-			"Warcamp and Warband looks only. Off: just the metal, cloth and hide." },
+			"Horns, spikes, HUD marks and the crest on top of windows. Warcamp, Warband and Dead Channel looks only." },
 		{ "check", "Blood health bars", function() return A.db.bloodHealth ~= false end,
 			function(v) A.db.bloodHealth = v; markReload() end,
 			"On unit frames, party and raid frames, nameplates and tooltips. Off: health colored by reaction." },

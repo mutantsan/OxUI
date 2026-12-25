@@ -703,6 +703,16 @@ local function buildPvP(f)
 	b:SetSize(24, 24)
 	b:SetPoint("CENTER", p, "TOPLEFT", 3, -3)
 	b:SetFrameLevel(f:GetFrameLevel() + 6)
+	if A.OwnArt() and f.border then
+		-- these frames are thick: on their very corner, above them, instead of half under
+		b:SetSize(20, 20)
+		b:ClearAllPoints()
+		b:SetPoint("CENTER", f.border, "TOPLEFT", 3, -5)
+		b:SetFrameLevel(f:GetFrameLevel() + 10)
+		b:SetScript("OnShow", function() f.border.SetBadged(true) end)
+		b:SetScript("OnHide", function() f.border.SetBadged(false) end)
+		f.border.SetBadged(b:IsShown())
+	end
 	local t = b:CreateTexture(nil, "OVERLAY")
 	t:SetAllPoints()
 	t:SetTexCoord(0, 0.62, 0, 0.62)   -- the badge sits in the art's top-left

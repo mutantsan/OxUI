@@ -17,7 +17,7 @@ one thing back. Move mode locks itself when combat starts.
 ## What it changes
 
 - **Styles**: Forged iron, Gold, Warcamp (blackened steel, horns, dark cloth and hide),
-  Warband (riveted iron, ivory horns, red cloth), and five flat themes: Tokyo Night (default), Nord, One Dark Pro,
+  Warband (riveted iron, ivory horns, red cloth), Dead Channel (cyberpunk HUD with cut corners and holograms), and five flat themes: Tokyo Night (default), Nord, One Dark Pro,
   Black'n'White and Neon. Bar colors, fonts and title strips follow the theme.
 - **Unit frames**: player, target, target of target, focus and pet, with optional blood-red health bars, incoming
   heals past the end of the health bar, and firelight on your portrait while you rest by a campfire.
