@@ -62,6 +62,7 @@ local function build()
 	local panel = A.Panel(banner, 0.96)
 	panel:SetAllPoints()
 	local frame = A.Wrap(banner, banner, 22)
+	A.Crest(frame, 120)
 	frame:SetFrameLevel(banner:GetFrameLevel() + 2)
 
 	-- aged-paper header strip carrying "You've Reached"
@@ -80,7 +81,7 @@ local function build()
 	level = banner:CreateFontString(nil, "OVERLAY")
 	level:SetFont(A.FONT_TITLE, A.FS(38), "")
 	level:SetPoint("TOP", strip, "BOTTOM", 0, -6)
-	if A.Flat() then level:SetTextColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
+	if A.DarkStrips() then level:SetTextColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
 	else level:SetTextColor(1, 0.84, 0.36) end
 	level:SetShadowColor(0, 0, 0, 1)
 	level:SetShadowOffset(2, -2)

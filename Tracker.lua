@@ -75,7 +75,7 @@ local BUTTON   = { 0.42, 0.28, 0.14 }     -- the fold button, on paper
 
 -- flat themes: the same steps in the theme's own text and accent colors
 local function themeColors()
-	if not A.Flat() then return end
+	if not A.DarkStrips() then return end
 	local t = A.C.text
 	local function shade(k) return { t[1] * k, t[2] * k, t[3] * k } end
 	local function code(c) return ("ff%02x%02x%02x"):format(c[1] * 255 + 0.5, c[2] * 255 + 0.5, c[3] * 255 + 0.5) end

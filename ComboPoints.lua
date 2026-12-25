@@ -86,7 +86,7 @@ local function gem(i)
 	if g then return g end
 	-- the setting's metal; flat themes: their own border and trough colors
 	local rim, bevel, socket = { 1.00, 0.84, 0.46 }, { 0.62, 0.42, 0.14 }, { 0.16, 0.09, 0.04 }
-	if A.Flat() then rim, bevel, socket = A.C.edge2, A.C.umber, A.C.slot end
+	if A.DarkStrips() then rim, bevel, socket = A.C.edge2, A.C.umber, A.C.slot end
 	g = CreateFrame("Frame", nil, holder)
 	g.layers = {}
 	layer(g, "BACKGROUND", 0, -3, 0, 0, 0, 0.55)                  -- shadow

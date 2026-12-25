@@ -364,7 +364,7 @@ local function updateName(f)
 	if name == nil or not pcall(f.name.SetText, f.name, name) then f.name:SetText("") end
 	-- players: name in their class color
 	local cc = flag(UnitIsPlayer, u) and classColor(u)
-	if A.Flat() then
+	if A.DarkStrips() then
 		-- dark name strip: plain white reads best (darkened class colors vanished)
 		f.name:SetTextColor(1, 1, 1)
 	elseif cc then
@@ -384,13 +384,13 @@ local function updateName(f)
 		if lvl < 0 then
 			f.level:SetText(tag .. "??")
 			local r = A.C.hostile
-			if A.Flat() then f.level:SetTextColor(1, 0.4, 0.35) else f.level:SetTextColor(r[1] * 0.85, r[2] * 0.85, r[3] * 0.85) end
+			if A.DarkStrips() then f.level:SetTextColor(1, 0.4, 0.35) else f.level:SetTextColor(r[1] * 0.85, r[2] * 0.85, r[3] * 0.85) end
 		else
 			f.level:SetText(tag .. lvl)
 			local c = f.key ~= "player" and GetCreatureDifficultyColor and GetCreatureDifficultyColor(lvl)
 			if c then
 				-- darkened for ink on paper; flat themes have dark strips, so full color there
-				local k = A.Flat() and 1 or 0.62
+				local k = A.DarkStrips() and 1 or 0.62
 				f.level:SetTextColor(c.r * k, c.g * k, c.b * k)
 			else
 				f.level:SetTextColor(A.C.ink[1], A.C.ink[2], A.C.ink[3])
@@ -1531,7 +1531,7 @@ local function paintSample(f, d)
 	f.name:SetText(d.name)
 	local r, g, b
 	if d.class then r, g, b = A.ClassColor(d.class) end
-	local ink = A.Flat() and { 1, 1, 1 } or r and inkOnPaper({ r, g, b }) or A.C.ink
+	local ink = A.DarkStrips() and { 1, 1, 1 } or r and inkOnPaper({ r, g, b }) or A.C.ink
 	f.name:SetTextColor(ink[1], ink[2], ink[3])
 	f.level:SetText(d.level)
 	f.level:SetTextColor(A.C.ink[1], A.C.ink[2], A.C.ink[3])

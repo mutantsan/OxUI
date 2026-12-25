@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0
+
+New
+
+- **Warcamp**, a new look with its own art: blackened steel frames with bladed corners, horns and spikes, dark war cloth for titles, charred hide panels, spiked bars and a horned helm on the windows. Pick it under General > Look.
+- **Warband**, its brighter and rougher sibling: riveted iron, ivory horns, red war cloth, scarred leather and a horned skull.
+- "Horns and crests" turns the horns, spikes, helms and skulls of both looks off.
+
 ## 0.8.0
 
 New

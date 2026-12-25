@@ -39,6 +39,9 @@ A.C = {
 -- applied once at load before any part builds, so a change needs a reload.
 --   iron    forged iron frames, aged paper, charcoal
 --   gold    the same with thin gold frames
+--   warcamp Warcamp: blackened steel blades, horns, dark war cloth, charred hide.
+--   warband Warband: the brighter, rougher take: riveted iron, ivory horns, red cloth.
+--           Both use their own frame builder (warFrame) and art, Media/<key>-*.tga
 -- Flat themes (after the editor color schemes): 1px borders (accent on main
 -- frames, muted on small ones), solid panels, a mono font, no art or shadows.
 -- Each has Media/<key>-title.tga and <key>-panel.tga, solid fills.
@@ -53,6 +56,8 @@ A.STYLES = {
 	{ key = "tokyo",   name = "Tokyo Night" },   -- the default
 	{ key = "iron",    name = "Forged iron" },
 	{ key = "gold",    name = "Gold" },
+	{ key = "warcamp", name = "Warcamp" },
+	{ key = "warband", name = "Warband" },
 	{ key = "nord",    name = "Nord" },
 	{ key = "onedark", name = "One Dark Pro" },
 	{ key = "bw",      name = "Black'n'White" },
@@ -181,11 +186,63 @@ local PALETTES = {
 	},
 }
 
+-- Styles with colors of their own that are drawn with art, not flat
+local ART_STYLE = { warcamp = true, warband = true }
+PALETTES.warband = {
+	amber     = hex("ff8a2b"),   -- accent: ember
+	bronze    = hex("7a3318"),   -- rules: rust
+	ink       = hex("f3e3c3"),   -- bone, on the dark red cloth
+	umber     = hex("1c1410"),
+	slot      = hex("120c09"),
+	edge2     = hex("a89684"),   -- small frames: worn iron
+	edge2iron = hex("a89684"),
+	steel     = hex("9c3f14"),   -- progress fills: embers
+	text      = hex("eadcc2"),
+	trough    = hex("150d0a"),
+	blood     = hex("94130c"),
+	health    = hex("5c7a22"),   -- orc green
+	friendly  = hex("5c7a22"),
+	hostile   = hex("a8230f"),
+	neutral   = hex("96691a"),
+	tapped    = hex("6e6258"),
+	mana      = hex("35589c"),
+	rage      = hex("a8230f"),
+	energy    = hex("96691a"),
+	focus     = hex("a0561c"),
+}
+PALETTES.warcamp = {
+	amber     = hex("c08a4e"),   -- accent: tarnished brass
+	bronze    = hex("4a342a"),   -- rules: old rust
+	ink       = hex("d9ccb4"),   -- bone, on the dark cloth
+	umber     = hex("12100f"),
+	slot      = hex("0b0a09"),
+	edge2     = hex("d8cec2"),   -- tints the small frames' own dark steel
+	edge2iron = hex("d8cec2"),
+	steel     = hex("7a3016"),   -- progress fills: dying embers
+	text      = hex("cfc4b0"),
+	trough    = hex("0d0b0a"),
+	blood     = hex("8a1812"),
+	health    = hex("55682c"),
+	friendly  = hex("55682c"),
+	hostile   = hex("8f2417"),
+	neutral   = hex("80602a"),
+	tapped    = hex("5e5852"),
+	mana      = hex("3b5078"),
+	rage      = hex("8f2417"),
+	energy    = hex("80602a"),
+	focus     = hex("80492a"),
+}
+
 function A.Style() return (A.db and A.db.style) or "tokyo" end
--- Iron casing art (bar finials etc.); gold and flat styles use plain frames.
-function A.Iron() return A.Style() == "iron" end
+-- Warcamp and Warband: same construction, each with its own art
+function A.War() return ART_STYLE[A.Style()] == true end
+local function warArt(name) return A.MEDIA .. A.Style() .. "-" .. name end
+-- Cased bars (finials at both ends); gold and flat styles use plain frames.
+function A.Iron() return A.Style() == "iron" or A.War() end
 -- Flat: 1px borders, no art, no shadows.
-function A.Flat() return PALETTES[A.Style()] ~= nil end
+function A.Flat() return PALETTES[A.Style()] ~= nil and not ART_STYLE[A.Style()] end
+-- Title and name strips are dark, so their text is light (no ink on paper).
+function A.DarkStrips() return A.Flat() or A.War() end
 
 -- text sizes go through A.FS so the "Text size" setting scales them all
 function A.FS(n)
@@ -289,6 +346,16 @@ function A.ApplyStyle()
 		A.BLOOD      = A.WHITE
 		A.PARCHMENT  = A.MEDIA .. A.Style() .. "-title"
 		A.FELT       = A.MEDIA .. A.Style() .. "-panel"
+	elseif A.War() then
+		A.BAR        = warArt("bar")
+		A.PARCHMENT  = warArt("title")
+		A.FELT       = warArt("panel")
+		if A.Style() == "warcamp" then
+			A.BLOOD = A.BAR
+		else
+			local skurri = "Fonts\\SKURRI.TTF"
+			if CreateFont("OxUIFontProbe"):SetFont(skurri, 12, "") ~= false then A.FONT_TITLE = skurri end
+		end
 	end
 end
 
@@ -297,12 +364,13 @@ local defaults = {
 	minimapMenu = true, -- the ox on the minimap banner, opens the settings
 	coords  = true,     -- coordinates in the minimap footer
 	hideBags = true,    -- hide the bag buttons next to the micro menu
-	style = "tokyo",    -- look: a flat theme, "iron" or "gold"; see A.STYLES
+	style = "tokyo",    -- look: a flat theme, "iron", "gold", "warcamp" or "warband"; see A.STYLES
 	bloodHealth = true, -- crimson liquid health fills (reaction shown as a thin top strip)
 	barScale = 0.7,     -- action bar size (Edit Mode icon size, steps of 10)
 	showEmpty = true,   -- empty action slots drawn faded (false: invisible)
 	showKeybinds = true, -- hotkey text on action buttons
 	showMacroNames = false,
+	warHorns = true,    -- Warcamp, Warband: horns, spikes and crests on the frames
 	windowArt = true,   -- line drawings in the quest and NPC windows
 	readyFlash = true,  -- flash a button once when its cooldown ends
 	consTime = true,    -- consumables: time left on the icon
@@ -410,11 +478,39 @@ function A.Unretire(obj)
 	return true
 end
 
+-- Call fn(w, h) now and on every resize. Sizes can be secret on this client (a
+-- tooltip around a secret text): those are skipped and the last look stays.
+local function onSize(f, fn)
+	local function run(_, w, h)
+		if issecretvalue and (issecretvalue(w) or issecretvalue(h)) then return end
+		if w and h and w > 0 and h > 0 then fn(w, h) end
+	end
+	f:HookScript("OnSizeChanged", run)
+	run(f, f:GetSize())
+end
+
 -- Strip: aged paper (Media\\parchment) with a bronze rule along one edge.
 function A.Parchment(frame, ruleEdge, sublevel)
 	local bg = frame:CreateTexture(nil, "BACKGROUND", nil, sublevel or 0)
 	bg:SetAllPoints()
 	bg:SetTexture(A.PARCHMENT)
+	if A.War() then
+		-- cloth keeps its weave at any width; a title's lower edge hangs torn
+		bg:SetTexture(A.PARCHMENT, "REPEAT", "CLAMP")
+		local hem
+		if ruleEdge == "BOTTOM" then
+			hem = frame:CreateTexture(nil, "BORDER")
+			hem:SetTexture(warArt("hem"), "REPEAT", "CLAMP")
+			hem:SetPoint("TOPLEFT", frame, "BOTTOMLEFT")
+			hem:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT")
+			hem:SetHeight(9)
+		end
+		onSize(frame, function(w, h)
+			bg:SetTexCoord(0, w / (h * 8), 0, 1)
+			if hem then hem:SetTexCoord(0, w / 144, 0, 1) end
+		end)
+		if hem then return bg end
+	end
 	if ruleEdge then
 		local rule = frame:CreateTexture(nil, "BORDER")
 		rule:SetColorTexture(A.C.bronze[1], A.C.bronze[2], A.C.bronze[3], 1)
@@ -440,6 +536,7 @@ function FrameMixin:SetBackdropBorderColor(r, g, b, a)
 		end
 	end
 	for _, t in ipairs(self.pieces) do t:SetVertexColor(r, g, b, a or 1) end
+	for _, t in ipairs(self.decor or {}) do t:SetAlpha(a or 1) end
 end
 
 -- Soft shadow ring around a main frame, drawn on the parent's background layer
@@ -467,6 +564,70 @@ local function dropShadow(parent, f)
 	right:SetPoint("TOPLEFT", tr, "BOTTOMLEFT"); right:SetPoint("BOTTOMRIGHT", br, "TOPRIGHT")
 end
 
+-- The main frame of Warcamp and Warband: metal bands that repeat instead of stretching, crossed
+-- blades on each corner and, on the larger frames, horns above and spikes below
+-- that reach out of the frame. Art: band 21px thick, corners 128px per
+-- quarter with the frame's own corner 48px in.
+local function warFrame(parent, f, size)
+	local function piece(file, layer, sub, wrapX, wrapY)
+		local x = f:CreateTexture(nil, layer, nil, sub)
+		x:SetTexture(warArt(file), wrapX, wrapY)
+		return x
+	end
+	local top, bottom = piece("edge-h", "BORDER", 0, "REPEAT", "CLAMP"), piece("edge-h", "BORDER", 0, "REPEAT", "CLAMP")
+	local left, right = piece("edge-v", "BORDER", 0, "CLAMP", "REPEAT"), piece("edge-v", "BORDER", 0, "CLAMP", "REPEAT")
+	top:SetPoint("TOPLEFT"); top:SetPoint("TOPRIGHT")
+	bottom:SetPoint("BOTTOMLEFT"); bottom:SetPoint("BOTTOMRIGHT")
+	left:SetPoint("TOPLEFT"); left:SetPoint("BOTTOMLEFT")
+	right:SetPoint("TOPRIGHT"); right:SetPoint("BOTTOMRIGHT")
+	f.pieces, f.decor = { top, bottom, left, right }, {}
+	local corners = {}
+	local function corner(file, sub, point, dx, dy, l, t)
+		local x = piece(file, "ARTWORK", sub)
+		x:SetTexCoord(l, l + 0.5, t, t + 0.5)
+		corners[#corners + 1] = { x, point, dx, dy }
+		return x
+	end
+	for _, c in ipairs({ { "TOPLEFT", -1, 1, 0, 0 }, { "TOPRIGHT", 1, 1, 0.5, 0 },
+		{ "BOTTOMLEFT", -1, -1, 0, 0.5 }, { "BOTTOMRIGHT", 1, -1, 0.5, 0.5 } }) do
+		f.pieces[#f.pieces + 1] = corner("corner", 0, unpack(c))
+		if size >= 16 and A.db.warHorns ~= false then
+			f.decor[#f.decor + 1] = corner("tusk", 1, unpack(c))
+		end
+	end
+	local function layout(w, h)
+		local short = math.min(w, h)
+		local k = math.min(size * 0.021, short / 128)   -- art px to screen px; small frames get finer iron
+		top:SetHeight(24 * k); bottom:SetHeight(24 * k)
+		left:SetWidth(24 * k); right:SetWidth(24 * k)
+		top:SetTexCoord(0, w / (512 * k), 0, 24 / 128)
+		bottom:SetTexCoord(0, w / (512 * k), 104 / 128, 1)
+		left:SetTexCoord(0, 24 / 128, 0, h / (512 * k))
+		right:SetTexCoord(104 / 128, 1, 0, h / (512 * k))
+		for _, c in ipairs(corners) do
+			local x, point, dx, dy = c[1], c[2], c[3], c[4]
+			x:SetSize(128 * k, 128 * k)
+			x:ClearAllPoints()
+			x:SetPoint(point, f, point, dx * 48 * k, dy * 48 * k)
+		end
+		for _, x in ipairs(f.decor) do x:SetShown(short >= 44) end
+	end
+	layout(200, 200)   -- until the real size is known
+	onSize(f, layout)
+	dropShadow(parent, f)
+end
+
+-- Warcamp and Warband: the horned helm or skull on top of a window's frame. Nothing in other styles.
+function A.Crest(edge, width)
+	if not A.War() or A.db.warHorns == false then return end
+	width = width or 84
+	local t = edge:CreateTexture(nil, "OVERLAY", nil, 2)
+	t:SetTexture(warArt("crest"))
+	t:SetSize(width, width * 144 / 256)
+	t:SetPoint("BOTTOM", edge, "TOP", 0, -width * 0.09)
+	return t
+end
+
 function A.Frame(parent, size, plain)
 	local f = CreateFrame("Frame", nil, parent)
 	f:EnableMouse(false)
@@ -488,9 +649,13 @@ function A.Frame(parent, size, plain)
 		f:SetBackdropBorderColor(A.C.gold[1], A.C.gold[2], A.C.gold[3], 1)
 		return f
 	end
+	if A.War() and not plain then
+		warFrame(parent, f, size)
+		return f
+	end
 	-- one art for all frames (the corner studs were dropped); main frames stay
 	-- full gold with a shadow, small ones are tinted bronze
-	local file = A.MEDIA .. (A.Iron() and "frame-iron" or "frame-plain")
+	local file = A.War() and warArt("thin") or A.MEDIA .. (A.Iron() and "frame-iron" or "frame-plain")
 	local c = 0.25
 	local function piece(l, r, t, b)
 		local x = f:CreateTexture(nil, "BORDER")
@@ -573,31 +738,46 @@ function A.BarCase(bar, parent, h)
 	f:SetFrameLevel(bar:GetFrameLevel() + 3)
 	local function piece(name)
 		local t = f:CreateTexture(nil, "OVERLAY")
-		t:SetTexture(A.MEDIA .. name)
+		t:SetTexture(A.MEDIA .. name, A.War() and "REPEAT" or nil, A.War() and "CLAMP" or nil)
 		return t
 	end
-	local l, r, m = piece("barcap-left"), piece("barcap-right"), piece("bar-mid")
+	local l, r, m
+	if A.War() then
+		l, r, m = piece(A.Style() .. "-cap-left"), piece(A.Style() .. "-cap-right"), piece(A.Style() .. "-mid")
+	else
+		l, r, m = piece("barcap-left"), piece("barcap-right"), piece("bar-mid")
+	end
 	m:SetPoint("TOPLEFT", l, "TOPRIGHT")
 	m:SetPoint("BOTTOMRIGHT", r, "BOTTOMLEFT")
 	m:SetTexCoord(0.25, 0.75, 0, 1)
 	f.pieces = { l, r, m }
+	local cap = 32
+	local function tile(w)   -- the iron repeats along the bar instead of stretching
+		if A.War() then m:SetTexCoord(0, math.max(w, 1) / (cap * 4), 0, 1) end
+	end
 	-- the casing is drawn for one bar height; this redraws it for another
 	function f.SetBarHeight(hh)
 		local kk = (hh and hh > 0 and hh or 12) / 12
-		local cap = 32 * kk
+		cap = 32 * kk
 		l:SetSize(cap, cap); r:SetSize(cap, cap)
 		l:ClearAllPoints(); r:ClearAllPoints()
 		l:SetPoint("TOPLEFT", bar, "TOPLEFT", -23 * kk, 10 * kk)
 		r:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 23 * kk, 10 * kk)
+		local w = bar:GetWidth()
+		if not (issecretvalue and issecretvalue(w)) then tile(w) end
 	end
 	f.SetBarHeight(h)
+	if A.War() then
+		f:SetAllPoints(bar)
+		onSize(f, tile)
+	end
 	return f
 end
 
 function A.Ink(fs)
 	fs:SetTextColor(A.C.ink[1], A.C.ink[2], A.C.ink[3])
-	if A.Flat() then
-		fs:SetShadowColor(0, 0, 0, 0.6)
+	if A.DarkStrips() then
+		fs:SetShadowColor(0, 0, 0, A.War() and 0.9 or 0.6)
 		fs:SetShadowOffset(1, -1)
 		return
 	end

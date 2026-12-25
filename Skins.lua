@@ -36,7 +36,7 @@ local function buttonFonts()
 	if btnFont then return end
 	btnFont = CreateFont("OxUISkinButtonFont")
 	btnFont:SetFont(A.FONT_BODY, A.FS(11), "")
-	local ink = A.Flat() and A.C.text or A.C.ink
+	local ink = A.DarkStrips() and A.C.text or A.C.ink
 	btnFont:SetTextColor(ink[1], ink[2], ink[3])
 	btnFontHi = CreateFont("OxUISkinButtonFontHi")
 	btnFontHi:SetFont(A.FONT_BODY, A.FS(11), "")
@@ -247,6 +247,7 @@ local function skinWindow(f, titleHeight)
 	local bg = A.Panel(f, 1)
 	bg:SetAllPoints()
 	local edge = A.Wrap(f, f, 18)
+	A.Crest(edge)
 	edge:SetFrameLevel(f:GetFrameLevel() + 20)
 
 	local strip = CreateFrame("Frame", nil, f)
@@ -322,7 +323,7 @@ local function paintTab(t)
 	end
 	local fs = t.GetFontString and t:GetFontString() or t.Text
 	if fs then
-		local c = t.oxSelected and (A.Flat() and A.C.text or A.C.ink) or A.C.text
+		local c = t.oxSelected and (A.DarkStrips() and A.C.text or A.C.ink) or A.C.text
 		fs:SetTextColor(c[1], c[2], c[3])
 	end
 end
@@ -451,6 +452,7 @@ local function skinBagWindow(f)
 	local bg = A.Panel(f, 0.96)
 	bg:SetAllPoints()
 	local edge = A.Wrap(f, f, 18)
+	A.Crest(edge)
 	edge:SetFrameLevel(f:GetFrameLevel() + 20)
 	local strip = CreateFrame("Frame", nil, f)
 	strip:SetPoint("TOPLEFT")
@@ -650,7 +652,7 @@ end, "Confirmations, invites, Release Spirit and the like.", "Popups")
 A.RegisterSkin("Blizzard_GameMenu", function()
 	local m = GameMenuFrame
 	if not (m and m.Border and m.Layout) then return end
-	dress(m.Border, m)
+	A.Crest(dress(m.Border, m), 110)
 	local strip = CreateFrame("Frame", nil, m.Border)
 	strip:SetPoint("TOPLEFT", m)
 	strip:SetPoint("TOPRIGHT", m)
