@@ -1,5 +1,5 @@
--- OxUI Skins: other addons' windows, and Blizzard's popups and Esc menu, in the
--- OxUI look. Each skin waits for its
+-- OxUI Skins: other addons' windows, and some of Blizzard's (popups, Esc menu,
+-- quests, gossip, vendor, mail, trainer), in the OxUI look. Each skin waits for its
 -- addon to load, then restyles the window once it exists: Blizzard template art
 -- (frame, insets, buttons, input boxes, checkboxes, scroll bars) faded out and
 -- OxUI's panel, frames, title strip and fonts put in its place. Nothing in the
@@ -7,17 +7,20 @@
 
 local _, A = ...
 
-local skins, notes, labels = {}, {}, {}
+local skins, notes, labels, owners = {}, {}, {}, {}
 -- A.RegisterSkin("AddonName", function() ... end, "note"): runs once the addon
 -- is loaded, unless switched off on the Integrations page (A.db.skinsOff).
 -- label: what a window of Blizzard's is called there, in place of the addon's name.
-function A.RegisterSkin(addon, fn, note, label) skins[addon], notes[addon], labels[addon] = fn, note, label end
+-- owner: the addon to wait for, when one addon has several windows with a switch each.
+function A.RegisterSkin(name, fn, note, label, owner)
+	skins[name], notes[name], labels[name], owners[name] = fn, note, label, owner or name
+end
 
 -- for the Integrations page: { name, note, label } sorted by name
 function A.SkinList()
 	local t = {}
 	for name in pairs(skins) do t[#t + 1] = { name = name, note = notes[name], label = labels[name] } end
-	table.sort(t, function(a, b) return a.name:lower() < b.name:lower() end)
+	table.sort(t, function(a, b) return (a.label or a.name):lower() < (b.label or b.name):lower() end)
 	return t
 end
 
@@ -92,21 +95,27 @@ local function skinButton(b, text, gap)
 end
 
 -- InputBoxTemplate / SearchBoxTemplate: dark field, thin edge, body font.
-local function skinEdit(e)
+-- keepFont: Blizzard's font stays. Never read GetFontObject and set it back after
+-- SetFont: the font can end up its own parent, and the game hangs while loading.
+-- gap: kept free above and below, for boxes that touch.
+local function skinEdit(e, keepFont, gap)
 	if e.oxSkin then return end
+	gap = gap or 0
 	e.oxSkin = true
 	for _, k in ipairs({ "Left", "Middle", "Right" }) do fade(e[k]) end
 	local bg = e:CreateTexture(nil, "BACKGROUND", nil, -7)
-	bg:SetPoint("TOPLEFT", -5, 0)
-	bg:SetPoint("BOTTOMRIGHT", 0, 0)
+	bg:SetPoint("TOPLEFT", -5, -gap)
+	bg:SetPoint("BOTTOMRIGHT", 0, gap)
 	bg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
 	local edge = A.Frame(e, 8, true)
 	edge:SetPoint("TOPLEFT", bg, "TOPLEFT")
 	edge:SetPoint("BOTTOMRIGHT", bg, "BOTTOMRIGHT")
 	edge:SetFrameLevel(math.max(0, e:GetFrameLevel() - 1))
 	e.oxEdge = edge
-	local _, size = e:GetFont()
-	e:SetFont(A.FONT_BODY, A.FS(size or 12), "")
+	if not keepFont then
+		local _, size = e:GetFont()
+		e:SetFont(A.FONT_BODY, A.FS(size or 12), "")
+	end
 	e:SetTextColor(A.C.text[1], A.C.text[2], A.C.text[3])
 	-- focused: accent edge
 	e:HookScript("OnEditFocusGained", function() edge:SetBackdropBorderColor(A.C.amber[1], A.C.amber[2], A.C.amber[3], 1) end)
@@ -377,28 +386,14 @@ local function skinSideTab(t)
 	edge:SetPoint("BOTTOMRIGHT", 2, -2)
 end
 
--- Item slots: square icon on a dark slot, thin edge in the item's quality color
--- (green and better; poor and common items, and empty slots, get the plain edge).
-local function skinItem(b, tags)
-	if b.oxSkin then return end
-	b.oxSkin = true
-	local icon = b.icon or b.Icon
-	if icon then
-		local m = icon.GetMaskTexture and icon:GetMaskTexture(1)
-		if m then icon:RemoveMaskTexture(m) end
-		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-	end
-	if b.ClearNormalTexture then b:ClearNormalTexture() elseif b.GetNormalTexture then fade(b:GetNormalTexture()) end
-	if b.SlotBackground and not (tags and tags.containerBag) then
-		b.SlotBackground:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
-		b.SlotBackground:ClearAllPoints()
-		b.SlotBackground:SetAllPoints(icon or b)
-	end
+-- Thin edge around an icon, in the item's quality color (green and better; poor and
+-- common items, and empty slots, get the plain edge).
+local function qualityEdge(b, icon)
 	local edge = A.Frame(b, 8, true)
 	-- slots can touch: the flat 1px lines stay inside, or they'd color the neighbours' edges
 	local out = A.Flat() and 0 or 1
-	edge:SetPoint("TOPLEFT", icon or b, "TOPLEFT", -out, out)
-	edge:SetPoint("BOTTOMRIGHT", icon or b, "BOTTOMRIGHT", out, -out)
+	edge:SetPoint("TOPLEFT", icon, "TOPLEFT", -out, out)
+	edge:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", out, -out)
 	edge:SetFrameLevel(b:GetFrameLevel() + 2)
 	local ib = b.IconBorder
 	if ib then
@@ -417,6 +412,32 @@ local function skinItem(b, tags)
 		if b.SetItemButtonQuality then hooksecurefunc(b, "SetItemButtonQuality", tint) end
 		tint()
 	end
+end
+
+-- Item slots: square icon on a dark slot, quality edge.
+-- tags.keepNormal: Blizzard's code recolors the normal texture, so it must stay (unseen).
+local function skinItem(b, tags)
+	if b.oxSkin then return end
+	b.oxSkin = true
+	local icon = b.icon or b.Icon
+	if icon then
+		local m = icon.GetMaskTexture and icon:GetMaskTexture(1)
+		if m then icon:RemoveMaskTexture(m) end
+		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	end
+	if tags and tags.keepNormal then
+		local n = b.GetNormalTexture and b:GetNormalTexture()
+		if n then
+			n:SetAlpha(0)
+			hooksecurefunc(n, "SetVertexColor", fade)
+		end
+	elseif b.ClearNormalTexture then b:ClearNormalTexture() elseif b.GetNormalTexture then fade(b:GetNormalTexture()) end
+	if b.SlotBackground and not (tags and tags.containerBag) then
+		b.SlotBackground:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
+		b.SlotBackground:ClearAllPoints()
+		b.SlotBackground:SetAllPoints(icon or b)
+	end
+	qualityEdge(b, icon or b)
 end
 
 -- A Baganator window (bags, bank, guild bank, settings): panel, frame, title strip.
@@ -478,7 +499,7 @@ local BAG = {
 	Button = function(b) skinButton(b) end,
 	IconButton = function(b) skinButton(b) end,
 	ItemButton = skinItem,
-	SearchBox = skinEdit,
+	SearchBox = function(e) skinEdit(e) end,
 	EditBox = function(e) if e.Left then skinEdit(e) end end,
 	TabButton = function(t) hookTabs(); skinTab(t) end,
 	TopTabButton = function(t) hookTabs(); skinTab(t) end,
@@ -660,13 +681,441 @@ A.RegisterSkin("Blizzard_GameMenu", function()
 end, "The game menu on Escape.", "Esc menu")
 
 ---------------------------------------------------------------------------
+-- Blizzard's quest and NPC windows: quest + gossip, vendor, mail, trainer.
+-- Painted only, like the popups. Blizzard's own typefaces stay for what people
+-- read there (quest text, letters); only the color changes, dark ink to light,
+-- as the parchment behind it goes.
+---------------------------------------------------------------------------
+-- Art Blizzard keeps recoloring: transparent, and again after each recolor.
+local function gone(r)
+	if not r or r.oxGone then return end
+	r.oxGone = true
+	r:SetAlpha(0)
+	if r.SetVertexColor then hooksecurefunc(r, "SetVertexColor", fade) end
+end
+
+-- every texture of a frame's own, but for the ones listed
+local function fadeArt(f, ...)
+	if not f then return end
+	local keep = {}
+	for i = 1, select("#", ...) do
+		local r = select(i, ...)
+		if r then keep[r] = true end
+	end
+	for _, r in ipairs({ f:GetRegions() }) do
+		if r:IsObjectType("Texture") and not keep[r] then r:SetAlpha(0) end
+	end
+end
+
+-- The drawings: size of the whole image, the part shown (left, right, top, bottom),
+-- opacity, distance from the corner.
+local ART = {
+	quest   = { 352, 0.03, 0.95, 0.05, 0.97, 0.24, 1, 1 },
+	vendor  = { 360, 0.04, 0.94, 0.1, 0.89, 0.24, 1, 1 },
+	mail    = { 345, 0.06, 0.87, 0.1, 0.9, 0.24, 24, 36 },
+	trainer = { 360, 0.03, 0.93, 0.08, 0.9, 0.24, 1, 1 },
+}
+
+-- A dark area for the content, over `around`, drawn on f itself so it stays
+-- below everything in the window.
+-- art: a line drawing (Media/art-<name>.tga, white, tinted here) set large and faint
+-- in the bottom right corner.
+local function well(f, around, art)
+	local bg = f:CreateTexture(nil, "BACKGROUND", nil, -6)
+	bg:SetAllPoints(around)
+	bg:SetColorTexture(0, 0, 0, 0.28)
+	A.Frame(f, 10, true):SetAllPoints(around)
+	if art and A.db.windowArt ~= false then
+		local t = f:CreateTexture(nil, "BACKGROUND", nil, -5)
+		t:SetTexture(A.MEDIA .. "art-" .. art)
+		local size, l, r, top, bottom, alpha, x, y = unpack(ART[art])
+		t:SetTexCoord(l, r, top, bottom)
+		t:SetSize(size * (r - l), size * (bottom - top))
+		t:SetPoint("BOTTOMRIGHT", around, "BOTTOMRIGHT", -x, y)
+		t:SetVertexColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
+		t:SetAlpha(alpha)
+	end
+end
+
+-- area: where the content is, for windows whose Inset doesn't cover all of it
+local function npcWindow(f, art, area)
+	skinWindow(f, 24)
+	-- the title made room for the portrait, which is gone
+	if f.TitleContainer then f.TitleContainer:SetPoint("TOPLEFT", f, "TOPLEFT", 24, -1) end
+	area = area or f.Inset
+	if area then well(f, area, art) end
+end
+
+local function buttons(...)
+	for i = 1, select("#", ...) do
+		local b = select(i, ...)
+		if b then skinButton(b) end
+	end
+end
+
+local function pageButton(b, text)
+	if not b then return end
+	for _, r in ipairs({ b:GetRegions() }) do r:SetAlpha(0) end   -- the "Prev" / "Next" beside it too: the arrow says it
+	skinButton(b, text, 5)
+end
+
+-- Bottom tabs. Blizzard overlaps them, which only works with its slanted art.
+local function bottomTabs(t1, t2)
+	hookTabs()
+	for _, t in ipairs({ t1, t2 }) do skinTab(t) end
+	if t1 and t2 then
+		t2:ClearAllPoints()
+		t2:SetPoint("LEFT", t1, "RIGHT", 2, 0)
+	end
+end
+
+local function skinDropdown(d)
+	if not d or d.oxSkin then return end
+	d.oxSkin = true
+	gone(d.Background)
+	local bg = d:CreateTexture(nil, "BACKGROUND", nil, -7)
+	bg:SetAllPoints()
+	bg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
+	A.Frame(d, 8, true):SetAllPoints()
+end
+
+local function slotBehind(f, icon)
+	local bg = f:CreateTexture(nil, "BACKGROUND", nil, -7)
+	bg:SetAllPoints(icon)
+	bg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
+end
+
+local KEEP = { keepNormal = true }
+
+-- An icon with a name beside it (rewards, required items): the name on a dark
+-- plate, so it reads on parchment too (the quest log's own popup shares these).
+local function skinReward(b)
+	if not b or b.oxSkin or not b.Icon then return end
+	gone(b.NameFrame)
+	skinItem(b, KEEP)
+	local plate = b:CreateTexture(nil, "BACKGROUND", nil, -7)
+	plate:SetPoint("TOPLEFT", b.Icon, "TOPRIGHT", 2, 0)
+	plate:SetPoint("BOTTOMLEFT", b.Icon, "BOTTOMRIGHT", 2, 0)
+	plate:SetWidth(104)
+	plate:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 0.85)
+end
+
+local function tint(fs, c) if fs then fs:SetTextColor(c[1], c[2], c[3]) end end
+
+-- Quest titles in lists carry a black color code in the text: a fixed color wins over it.
+local function tintRow(fs)
+	if not fs then return end
+	if fs.SetFixedColor then fs:SetFixedColor(true) end
+	tint(fs, A.C.text)
+end
+
+-- the dark texts under a frame, light; colored and white ones stay
+local function inkToLight(f)
+	if not f then return end
+	for _, r in ipairs({ f:GetRegions() }) do
+		if r:IsObjectType("FontString") then
+			local cr, cg, cb = r:GetTextColor()
+			if cr and math.max(cr, cg, cb) < 0.35 then tint(r, A.C.text) end
+		end
+	end
+	for _, c in ipairs({ f:GetChildren() }) do inkToLight(c) end
+end
+
+local function skinGossip()
+	local f = GossipFrame
+	if not f then return end
+	npcWindow(f, "quest")
+	local p = f.GreetingPanel
+	fadeArt(p)
+	buttons(p.GoodbyeButton)
+	skinScrollBar(p.ScrollBar)
+	-- rows announce their text as they are filled; the theme colors them after
+	local rows = {}
+	local function row(fs) if fs then rows[fs] = true; tintRow(fs) end end
+	if f.RegisterFontString then hooksecurefunc(f, "RegisterFontString", function(_, fs) row(fs) end) end
+	if f.UpdateTheme then
+		hooksecurefunc(f, "UpdateTheme", function()
+			fade(f.Background)
+			for fs in pairs(rows) do tintRow(fs) end
+		end)
+	end
+end
+
+local function skinQuest()
+	local f = QuestFrame
+	if not f then return end
+	npcWindow(f, "quest")
+	for _, p in ipairs({ QuestFrameRewardPanel, QuestFrameProgressPanel, QuestFrameDetailPanel, QuestFrameGreetingPanel }) do
+		fadeArt(p)
+	end
+	buttons(QuestFrameCompleteQuestButton, QuestFrameGoodbyeButton, QuestFrameCompleteButton,
+		QuestFrameDeclineButton, QuestFrameAcceptButton, QuestFrameGreetingGoodbyeButton)
+	for _, s in ipairs({ QuestRewardScrollFrame, QuestProgressScrollFrame, QuestDetailScrollFrame, QuestGreetingScrollFrame }) do
+		skinScrollBar(s.ScrollBar)
+	end
+	for i = 1, 6 do skinReward(_G["QuestProgressItem" .. i]) end
+
+	-- the picked reward: an accent frame in place of the glow
+	local hl = QuestInfoItemHighlight
+	if hl then
+		fadeArt(hl)
+		local edge = A.Frame(hl, 8, true)
+		edge:SetPoint("TOPLEFT", 6, -5)
+		edge:SetSize(151, 43)
+		edge:SetBackdropBorderColor(A.C.amber[1], A.C.amber[2], A.C.amber[3], 1)
+	end
+
+	-- The quest log shows quests with these same texts, on parchment: light only
+	-- inside this window, and back to Blizzard's colors for the others.
+	local ours = { [QuestDetailScrollChildFrame] = true, [QuestRewardScrollChildFrame] = true }
+	local light
+	local R = QuestInfoRewardsFrame
+	local function paintRewards(text, title)
+		tint(R.Header, title)
+		for _, k in ipairs({ "ItemChooseText", "ItemReceiveText", "PlayerTitleText", "QuestSessionBonusReward" }) do tint(R[k], text) end
+		tint(R.XPFrame and R.XPFrame.ReceiveText, text)
+		if R.spellHeaderPool then
+			for h in R.spellHeaderPool:EnumerateActive() do h:SetVertexColor(text[1], text[2], text[3]) end
+		end
+	end
+	local function paint(text, title)
+		for _, fs in ipairs({ QuestInfoTitleHeader, QuestInfoDescriptionHeader, QuestInfoObjectivesHeader }) do tint(fs, title) end
+		for _, fs in ipairs({ QuestInfoDescriptionText, QuestInfoObjectivesText, QuestInfoGroupSize, QuestInfoRewardText,
+			QuestInfoTimerText, QuestInfoSpellObjectiveLearnLabel }) do tint(fs, text) end
+		paintRewards(text, title)
+	end
+	local function skinRewards()
+		for _, b in ipairs(R.RewardButtons or {}) do skinReward(b) end
+		skinReward(R.HonorFrame)
+		skinReward(R.SkillPointFrame)
+		if R.reputationRewardPool then
+			for b in R.reputationRewardPool:EnumerateActive() do skinReward(b) end
+		end
+		if R.spellRewardPool then
+			for b in R.spellRewardPool:EnumerateActive() do
+				if not b.oxSkin then fadeArt(b, b.Icon); skinReward(b) end
+			end
+		end
+	end
+	hooksecurefunc("QuestInfo_Display", function(_, parent, _, material, mapView)
+		if not mapView then skinRewards() end
+		if ours[parent] then
+			light = true
+			paint(A.C.text, A.C.amber)
+			tint(QuestInfoQuestType, A.C.text)
+			tint(QuestInfoRequiredMoneyText, A.C.text)
+			for _, fs in ipairs(QuestInfoObjectivesFrame.Objectives or {}) do tint(fs, A.C.text) end
+		elseif light then
+			light = false
+			local dark = QuestTextContrast and QuestTextContrast.UseLightText()
+			paint(GetMaterialTextColors(dark and "Stone" or material))
+		end
+	end)
+	-- items that load late refresh the rewards alone
+	hooksecurefunc("QuestInfo_ShowRewards", function()
+		if QuestInfoFrame.rewardsFrame ~= R then return end
+		skinRewards()
+		if ours[R:GetParent()] then paintRewards(A.C.text, A.C.amber) end
+	end)
+
+	local function progress()
+		tint(QuestProgressTitleText, A.C.amber)
+		tint(QuestProgressRequiredItemsText, A.C.amber)
+		tint(QuestProgressText, A.C.text)
+		tint(QuestProgressRequiredMoneyText, A.C.text)
+	end
+	QuestFrameProgressPanel:HookScript("OnShow", progress)
+	hooksecurefunc("QuestFrameProgressItems_Update", progress)
+
+	local function greeting()
+		tint(GreetingText, A.C.text)
+		tint(CurrentQuestsText, A.C.amber)
+		tint(AvailableQuestsText, A.C.amber)
+		local pool = QuestFrameGreetingPanel.titleButtonPool
+		if pool then
+			for b in pool:EnumerateActive() do tintRow(b:GetFontString()) end
+		end
+	end
+	QuestFrameGreetingPanel:HookScript("OnShow", greeting)
+	hooksecurefunc("QuestFrameGreetingPanel_OnShow", greeting)   -- also called as the quest log changes
+end
+
+A.RegisterSkin("Quest", function()
+	skinQuest()
+	skinGossip()
+end, "Accepting and handing in quests, and talking to NPCs.", "Quest and gossip", "Blizzard_UIPanels_Game")
+
+A.RegisterSkin("Merchant", function()
+	local f = MerchantFrame
+	if not f then return end
+	npcWindow(f, "vendor")
+	for _, x in ipairs({ MerchantMoneyInset, MerchantMoneyBg, MerchantExtraCurrencyInset, MerchantExtraCurrencyBg }) do fade(x) end
+	local function item(m)
+		local b = m and m.ItemButton
+		if not b then return end
+		gone(m.SlotTexture)
+		gone(_G[m:GetName() .. "NameFrame"])
+		slotBehind(b, b)   -- on the button: empty places hide it, and the slot with it
+		skinItem(b, KEEP)
+	end
+	for i = 1, 12 do item(_G["MerchantItem" .. i]) end
+	item(MerchantBuyBackItem)
+	for _, b in ipairs({ MerchantSellAllJunkButton, MerchantRepairAllButton, MerchantRepairItemButton, MerchantGuildBankRepairButton }) do
+		fadeArt(b, b.Icon, b:GetPushedTexture(), b:GetHighlightTexture())
+		A.Frame(b, 8, true):SetAllPoints()
+	end
+	pageButton(MerchantPrevPageButton, "<")
+	pageButton(MerchantNextPageButton, ">")
+	bottomTabs(MerchantFrameTab1, MerchantFrameTab2)
+	skinDropdown(f.FilterDropdown)
+end, "Buying, buyback and repairs.", "Vendor", "Blizzard_UIPanels_Game")
+
+A.RegisterSkin("Blizzard_MailFrame", function()
+	local f = MailFrame
+	if not f then return end
+	npcWindow(f, "mail")
+	bottomTabs(MailFrameTab1, MailFrameTab2)
+
+	-- inbox
+	fadeArt(InboxFrame)
+	for i = 1, 7 do
+		local m, b = _G["MailItem" .. i], _G["MailItem" .. i .. "Button"]
+		if m and b then
+			fadeArt(m)
+			local line = b:CreateTexture(nil, "BACKGROUND", nil, 1)   -- the button's: empty rows have none
+			line:SetPoint("BOTTOMLEFT", m, "BOTTOMLEFT", 2, -1)
+			line:SetPoint("BOTTOMRIGHT", m, "BOTTOMRIGHT", -2, -1)
+			line:SetHeight(1)
+			line:SetColorTexture(A.C.bronze[1], A.C.bronze[2], A.C.bronze[3], 0.4)
+			gone(_G["MailItem" .. i .. "ButtonSlot"])
+			slotBehind(b, b)
+			skinItem(b, KEEP)
+		end
+	end
+	pageButton(InboxFrame.PrevPageButton, "<")
+	pageButton(InboxFrame.NextPageButton, ">")
+	buttons(OpenAllMail)
+
+	-- writing
+	fadeArt(SendMailFrame, SendMailErrorCoin)
+	fade(SendStationeryBackgroundLeft); fade(SendStationeryBackgroundRight)
+	fade(SendMailMoneyInset); fade(SendMailMoneyBg)
+	local under = SendMailFrame:CreateTexture(nil, "BACKGROUND", nil, 1)   -- between message and attachments
+	under:SetPoint("TOPLEFT", SendMailScrollFrame, "BOTTOMLEFT", 0, -4)
+	under:SetPoint("TOPRIGHT", SendMailScrollFrame, "BOTTOMRIGHT", 0, -4)
+	under:SetHeight(1)
+	under:SetColorTexture(A.C.bronze[1], A.C.bronze[2], A.C.bronze[3], 0.6)
+	for _, k in ipairs({ "Gold", "Silver", "Copper" }) do
+		local e = _G["SendMailMoney" .. k]
+		if e then
+			fadeArt(e, e.texture)   -- the coin stays
+			skinEdit(e, true)
+			e.oxEdge:SetFrameLevel(e:GetFrameLevel() + 1)
+		end
+	end
+	skinScrollBar(SendMailScrollFrame.ScrollBar)
+	tint(SendMailBodyEditBox, A.C.text)
+	for _, e in ipairs({ SendMailNameEditBox, SendMailSubjectEditBox }) do
+		for _, k in ipairs({ "Left", "Middle", "Right" }) do fade(_G[e:GetName() .. k]) end
+		-- names and items come in any alphabet: Blizzard's font stays
+		skinEdit(e, true, e == SendMailNameEditBox and 3 or 1)
+		e.oxEdge:SetFrameLevel(e:GetFrameLevel() + 1)
+	end
+	for _, b in ipairs(SendMailFrame.SendMailAttachments or {}) do
+		-- the button's normal texture is the attached item itself: only the slot goes
+		for _, r in ipairs({ b:GetRegions() }) do
+			if r:IsObjectType("Texture") and r:GetDrawLayer() == "BACKGROUND" and r ~= b:GetNormalTexture() then fade(r) end
+		end
+		slotBehind(b, b)
+		qualityEdge(b, b)
+	end
+	buttons(SendMailCancelButton, SendMailMailButton)
+
+	-- reading
+	local o = OpenMailFrame
+	if o then
+		npcWindow(o, "mail")
+		fade(OpenStationeryBackgroundLeft); fade(OpenStationeryBackgroundRight)
+		skinScrollBar(OpenMailScrollFrame.ScrollBar)
+		-- letters and invoices: dark ink on paper no longer there
+		inkToLight(OpenMailInvoiceFrame)
+		inkToLight(ConsortiumMailFrame)
+		for _, tag in ipairs({ "P", "H1", "H2", "H3" }) do
+			pcall(OpenMailBodyText.SetTextColor, OpenMailBodyText, tag, A.C.text[1], A.C.text[2], A.C.text[3])
+		end
+		skinItem(OpenMailLetterButton, KEEP)
+		skinItem(OpenMailMoneyButton, KEEP)
+		for i = 1, 16 do
+			local b = _G["OpenMailAttachmentButton" .. i]
+			if b then skinItem(b, KEEP) end
+		end
+		buttons(OpenMailReportSpamButton, OpenMailCancelButton, OpenMailDeleteButton, OpenMailReplyButton)
+	end
+end, "Inbox, writing and reading.", "Mail")
+
+A.RegisterSkin("Blizzard_TrainerUI", function()
+	local f = ClassTrainerFrame
+	if not f then return end
+	-- with a profession's next rank on top, Blizzard shrinks the Inset to that one row
+	local area = CreateFrame("Frame", nil, f)
+	area:SetPoint("TOPLEFT", 4, -60)
+	area:SetPoint("BOTTOMRIGHT", -6, 26)
+	npcWindow(f, "trainer", area)
+	fade(f.bottomInset)
+	skinScrollBar(f.ScrollBar)
+	skinDropdown(f.FilterDropdown)
+	buttons(ClassTrainerTrainButton)
+	local bar = ClassTrainerStatusBar
+	if bar then
+		for _, k in ipairs({ "Left", "Middle", "Right" }) do fade(_G["ClassTrainerStatusBar" .. k]) end
+		bar:SetStatusBarColor(A.C.steel[1], A.C.steel[2], A.C.steel[3], 1)
+		if ClassTrainerStatusBarBackground then
+			ClassTrainerStatusBarBackground:SetVertexColor(1, 1, 1, 1)
+			ClassTrainerStatusBarBackground:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
+		end
+		A.Frame(bar, 8, true):SetAllPoints()
+	end
+	local function flat(t, alpha)
+		if not t then return end
+		t:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], alpha)
+		t:ClearAllPoints()
+		t:SetPoint("TOPLEFT", 1, -1)
+		t:SetPoint("BOTTOMRIGHT", -1, 1)
+	end
+	-- rows are made as the list fills
+	local function row(b)
+		if not b or b.oxSkin then return end
+		b.oxSkin = true
+		fade(b:GetNormalTexture())
+		flat(b:GetHighlightTexture(), 0.12)
+		flat(b.selectedTex, 0.25)
+		local bg = b:CreateTexture(nil, "BACKGROUND", nil, -7)
+		bg:SetPoint("TOPLEFT", 1, -1)
+		bg:SetPoint("BOTTOMRIGHT", -1, 1)
+		bg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 0.45)   -- the drawing shows through
+		b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		A.Frame(b, 8, true):SetAllPoints(b.icon)
+	end
+	hooksecurefunc("ClassTrainerFrame_InitServiceButton", row)
+	hooksecurefunc("ClassTrainerFrame_InitCategoryButton", function(b)
+		if b.oxSkin then return end
+		b.oxSkin = true
+		fade(b.LeftPiece); fade(b.CenterPiece); fade(b.RightPiece)
+		local bg = b:CreateTexture(nil, "BACKGROUND", nil, -7)
+		bg:SetPoint("TOPLEFT", 1, 0)
+		bg:SetPoint("BOTTOMRIGHT", -1, 4)
+		bg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
+	end)
+end, "Class, profession and pet trainers.", "Trainer")
+
+---------------------------------------------------------------------------
 A.Module("skins", function()
 	local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
 	local done = {}
 	local function try(name)
 		if done[name] or not skins[name] then return end
 		if A.db.skinsOff and A.db.skinsOff[name] then return end
-		if not loaded(name) then return end
+		if not loaded(owners[name]) then return end
 		done[name] = true
 		local ok, err = pcall(skins[name])
 		if not ok then
@@ -677,5 +1126,9 @@ A.Module("skins", function()
 	for name in pairs(skins) do try(name) end
 	local ev = CreateFrame("Frame")
 	ev:RegisterEvent("ADDON_LOADED")
-	ev:SetScript("OnEvent", function(_, _, name) try(name) end)
+	ev:SetScript("OnEvent", function(_, _, addon)
+		for name, owner in pairs(owners) do
+			if owner == addon then try(name) end
+		end
+	end)
 end)

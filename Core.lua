@@ -303,6 +303,7 @@ local defaults = {
 	showEmpty = true,   -- empty action slots drawn faded (false: invisible)
 	showKeybinds = true, -- hotkey text on action buttons
 	showMacroNames = false,
+	windowArt = true,   -- line drawings in the quest and NPC windows
 	readyFlash = true,  -- flash a button once when its cooldown ends
 	consTime = true,    -- consumables: time left on the icon
 	consSwap = false,   -- consumables row: left-click coats the off hand

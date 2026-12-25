@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0
+
+New
+
+- Blizzard's quest, gossip, vendor, mail and trainer windows in the OxUI look, with a line drawing in the corner. Each, and the drawings, can be switched off on the Integrations page.
+
 ## 0.7.0
 
 New

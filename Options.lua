@@ -1159,6 +1159,9 @@ GROUPS = {
 				end,
 				sk.note }
 		end
+		items[#items + 1] = { "check", "Drawings in quest and NPC windows",
+			function() return A.db.windowArt ~= false end,
+			function(v) A.db.windowArt = v; markReload() end }
 		for _, it in ipairs(addons) do items[#items + 1] = it end
 		return items
 	end },

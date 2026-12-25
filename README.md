@@ -45,7 +45,8 @@ one thing back. Move mode locks itself when combat starts.
   with prices.
 - **Bug grabber**: Lua errors from any addon, kept in a chat tab of their own.
 - **Other addons**: Pointy and Baganator (on Baganator's "Blizzard" skin) are restyled to match, and RestedXP
-  guides get an OxUI theme. Blizzard's popups and Esc menu match too.
+  guides get an OxUI theme. Blizzard's popups, Esc menu, and quest, vendor, mail and trainer
+  windows match too.
 
 ## Hide anything
 
