@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0
+
+New
+
+- **Void**, a look with its own art: frames of floating obsidian shards with violet light in the cracks, a dark nebula behind the content, crystal-ended bars and a black sun on the windows. "Frame ornaments" turns the loose shards and the black sun off.
+
 ## 0.10.0
 
 New

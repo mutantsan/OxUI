@@ -43,7 +43,9 @@ A.C = {
 --   warband Warband: the brighter, rougher take: riveted iron, ivory horns, red cloth.
 --   wire    Dead Channel: cyberpunk. Cut corners, HUD brackets, a grid under a
 --           skyline, circuit-ended bars, an ox hologram; the flat themes' mono font.
---           These three use their own frame builder (artFrame) and art, Media/<key>-*.tga
+--   void    Void: floating obsidian shards with violet light in the cracks, a nebula
+--           on the panels, a black sun on the windows.
+--           These four use their own frame builder (artFrame) and art, Media/<key>-*.tga
 -- Flat themes (after the editor color schemes): 1px borders (accent on main
 -- frames, muted on small ones), solid panels, a mono font, no art or shadows.
 -- Each has Media/<key>-title.tga and <key>-panel.tga, solid fills.
@@ -61,6 +63,7 @@ A.STYLES = {
 	{ key = "warcamp", name = "Warcamp" },
 	{ key = "warband", name = "Warband" },
 	{ key = "wire",    name = "Dead Channel" },
+	{ key = "void",    name = "Void" },
 	{ key = "nord",    name = "Nord" },
 	{ key = "onedark", name = "One Dark Pro" },
 	{ key = "bw",      name = "Black'n'White" },
@@ -190,7 +193,7 @@ local PALETTES = {
 }
 
 -- Styles with colors of their own that are drawn with art, not flat
-local ART_STYLE = { warcamp = true, warband = true, wire = true }
+local ART_STYLE = { warcamp = true, warband = true, wire = true, void = true }
 PALETTES.wire = {   -- bar colors are bright: the fill art darkens all but its lower line
 	amber     = hex("45d3dc"),   -- accent: hologram cyan
 	bronze    = hex("7d2530"),   -- rules: dim signal red
@@ -213,6 +216,28 @@ PALETTES.wire = {   -- bar colors are bright: the fill art darkens all but its l
 	rage      = hex("e0451c"),
 	energy    = hex("d0a514"),
 	focus     = hex("d0641f"),
+}
+PALETTES.void = {   -- bar colors a little bright: the fill art darkens them
+	amber     = hex("a67cff"),   -- accent: void light
+	bronze    = hex("3d2a66"),
+	ink       = hex("e4d8ff"),
+	umber     = hex("0d0a16"),
+	slot      = hex("08060f"),
+	edge2     = hex("b9add6"),   -- tints the small frames' own obsidian
+	edge2iron = hex("b9add6"),
+	steel     = hex("6a42c4"),
+	text      = hex("d8d0ea"),
+	trough    = hex("0a0812"),
+	blood     = hex("b81c50"),
+	health    = hex("3f9a80"),
+	friendly  = hex("3f9a80"),
+	hostile   = hex("c62a48"),
+	neutral   = hex("b48a34"),
+	tapped    = hex("756e86"),
+	mana      = hex("4a5cd8"),
+	rage      = hex("d0432c"),
+	energy    = hex("c8a038"),
+	focus     = hex("c4662e"),
 }
 PALETTES.warband = {
 	amber     = hex("ff8a2b"),   -- accent: ember
@@ -260,7 +285,7 @@ PALETTES.warcamp = {
 }
 
 function A.Style() return (A.db and A.db.style) or "tokyo" end
--- Warcamp, Warband and Dead Channel: same construction, each with its own art
+-- Warcamp, Warband, Dead Channel and Void: same construction, each with its own art
 function A.OwnArt() return ART_STYLE[A.Style()] == true end
 local function ownArt(name) return A.MEDIA .. A.Style() .. "-" .. name end
 -- Cased bars (finials at both ends); gold and flat styles use plain frames.
@@ -376,7 +401,7 @@ function A.ApplyStyle()
 		A.BAR        = ownArt("bar")
 		A.PARCHMENT  = ownArt("title")
 		A.FELT       = ownArt("panel")
-		if A.Style() == "warcamp" then
+		if A.Style() == "warcamp" or A.Style() == "void" then
 			A.BLOOD = A.BAR
 		elseif A.Style() == "wire" then
 			A.BLOOD = A.BAR
@@ -394,13 +419,13 @@ local defaults = {
 	minimapMenu = true, -- the ox on the minimap banner, opens the settings
 	coords  = true,     -- coordinates in the minimap footer
 	hideBags = true,    -- hide the bag buttons next to the micro menu
-	style = "tokyo",    -- look: a flat theme, "iron", "gold", "warcamp", "warband" or "wire"; see A.STYLES
+	style = "tokyo",    -- look: a flat theme, "iron", "gold", "warcamp", "warband", "wire" or "void"; see A.STYLES
 	bloodHealth = true, -- crimson liquid health fills (reaction shown as a thin top strip)
 	barScale = 0.7,     -- action bar size (Edit Mode icon size, steps of 10)
 	showEmpty = true,   -- empty action slots drawn faded (false: invisible)
 	showKeybinds = true, -- hotkey text on action buttons
 	showMacroNames = false,
-	warHorns = true,    -- Warcamp, Warband, Dead Channel: horns, tags and crests on the frames
+	warHorns = true,    -- Looks with their own art: horns, shards, tags and crests on the frames
 	windowArt = true,   -- line drawings in the quest and NPC windows
 	readyFlash = true,  -- flash a button once when its cooldown ends
 	consTime = true,    -- consumables: time left on the icon
@@ -658,7 +683,7 @@ local function artFrame(parent, f, size)
 	dropShadow(parent, f)
 end
 
--- The same looks: the horned helm, skull or ox hologram on top of a window's frame. Nothing in other styles.
+-- The same looks: the horned helm, skull, ox hologram or black sun on top of a window's frame. Nothing in other styles.
 function A.Crest(edge, width)
 	if not A.OwnArt() or A.db.warHorns == false then return end
 	width = width or 84
