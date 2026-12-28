@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.16.0
+
+New
+
+- Combat text: "Hide heals under", next to Heals under Incoming. Hides heals on you smaller than the number you pick.
+
+Fixed
+
+- Quest tracker: the diamond of a quest that Waypoint shows with a map pin went dark, as if it wasn't followed, and a second click started it over. It stays lit now, and a second click stops it.
+
 ## 0.15.0
 
 New

@@ -376,6 +376,13 @@ local function dropPin()
 	placing = false
 end
 
+-- The quest our pin stands for: followed, though the game itself follows only the pin.
+function A.WaypointQuest() return mark and A.char.wpPin and A.char.wpPin.quest or nil end
+function A.WaypointStop()
+	dropPin()
+	if trackedQuest() then pcall(C_SuperTrack.SetSuperTrackedQuestID, 0) end
+end
+
 local function giveUp(quest, why)
 	failed[quest] = true
 	if asked == quest then

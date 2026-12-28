@@ -294,6 +294,15 @@ local function clearButton(btn, block)
 		hooksecurefunc(t, "SetAlpha", function(self, a) if a ~= 0 then self:SetAlpha(0) end end)
 	end
 	local function hover() if btn.oxBlock then btn.oxBlock.oxDrawBadge() end end
+	-- a click on the quest Waypoint shows with a pin stops it. The game doesn't know it's
+	-- followed and starts it over, so: noted before its own click, stopped after.
+	btn:HookScript("PreClick", function(self, button)
+		local q = button == "LeftButton" and not IsModifierKeyDown() and A.WaypointQuest and A.WaypointQuest()
+		self.oxStop = q and self.oxBlock and self.oxBlock.poiQuestID == q or nil
+	end)
+	btn:HookScript("PostClick", function(self)
+		if self.oxStop then self.oxStop = nil; A.WaypointStop() end
+	end)
 	btn:HookScript("OnEnter", hover)
 	btn:HookScript("OnLeave", hover)
 end
@@ -341,6 +350,7 @@ local function styleBlock(block)
 		badge:SetShown(lvl ~= nil)
 		if not lvl then return end
 		local followed = block.poiIsSuperTracked
+			or block.poiQuestID ~= nil and A.WaypointQuest ~= nil and A.WaypointQuest() == block.poiQuestID
 		local text = block.poiIsComplete and "?" or lvl
 		local k = btn and btn:IsMouseOver() and 1.15 or 0.85
 		bd:SetVertexColor(math.min(1, r * k), math.min(1, g * k), math.min(1, b * k), 1)

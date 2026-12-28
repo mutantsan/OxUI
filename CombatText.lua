@@ -194,6 +194,40 @@ end
 -- opts: color, scale (of the lane's size), pop (crit burst), alpha, slow
 -- opts.merge (key), opts.amount (a readable number) and opts.render(total, count):
 -- a like line still young enough takes this hit into its sum instead
+-- A line that may only show from a certain amount on, when the amount is hidden from us: the
+-- client fills a bar with it (empty under `least`, full from it on), and the text is
+-- clipped to that fill. The bar itself is see-through and wider than the lane.
+local function gate(lane, fs, amount, least)
+	if not amount then
+		if fs.oxGated then fs:SetParent(lane.frame); fs.oxGated = nil end
+		return
+	end
+	local ok, err = pcall(function()
+		local g = fs.oxGate
+		if not g then
+			g = CreateFrame("StatusBar", nil, lane.frame)
+			g:SetPoint("TOPLEFT", lane.frame, "TOPLEFT", -600, 800)
+			g:SetPoint("BOTTOMRIGHT", lane.frame, "BOTTOMRIGHT", 600, -200)
+			g:SetStatusBarTexture(A.BAR)
+			g:SetStatusBarColor(0, 0, 0, 0)
+			g.clip = CreateFrame("Frame", nil, g)
+			g.clip:SetClipsChildren(true)
+			-- starts left of the fill: never without a size, and never on the text
+			g.clip:SetPoint("TOPLEFT", g, "TOPLEFT", -10, 0)
+			g.clip:SetPoint("BOTTOMRIGHT", g:GetStatusBarTexture(), "BOTTOMRIGHT")
+			fs.oxGate = g
+		end
+		g:SetMinMaxValues(least - 1, least)
+		g:SetValue(amount)
+		fs:SetParent(g.clip)
+		fs.oxGated = true
+	end)
+	if not ok then
+		fs:SetParent(lane.frame)   -- shown, rather than lost
+		A.LogError("combat text limit", err)
+	end
+end
+
 local function add(lane, text, opts)
 	if not lane or text == nil then return end
 	opts = opts or {}
@@ -215,6 +249,7 @@ local function add(lane, text, opts)
 		fs:SetShadowColor(0, 0, 0, 0.8)
 		fs:SetShadowOffset(1, -1)
 	end
+	gate(lane, fs, opts.gate, opts.least)
 	local size = math.floor((ct.size or 20) * (lane.spec.scale or 1) * (opts.scale or 1) + 0.5)
 	fs:SetFont(A.FONT_TITLE, A.FS(size), "OUTLINE")
 	fs:SetJustifyH(lane.spec.justify)
@@ -537,8 +572,11 @@ local function incoming(unit, action, flag, amount, school)
 		end
 	elseif action == "HEAL" then
 		if not ct.heals then return end
+		local least, v = ct.minHeal or 0, plain(amount)
+		if v and v < least then return end
 		text = withSign("+", amount)
 		opts = hitStyle(flag, base)
+		if v == nil and least > 0 then opts.gate, opts.least = amount, least end
 		opts.color = HEAL
 		icon = (not pet and take(helpful, false)) or HEAL_ICON
 	elseif action == "ENERGIZE" then
