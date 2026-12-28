@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.15.0
+
+New
+
+- Combat text: your hits can show over the nameplate of the enemy you hit, right of you as before, or both ("Show them" under Outgoing). Enemies without a nameplate keep theirs right of you. Height and rise are under Adjustments.
+- Class panel: shields on you show their time left above the icon, and a white bar on it for how much they can still absorb. The cooldown stays visible. Power Word: Shield, Ice Barrier, Mana Shield, Fire, Frost and Shadow Ward, Templar's Bulwark, and spellstones. Part of "Buff time, then cooldown".
+- Class panel: for priests, mages and warlocks, a shield on you takes the main bar: how much it can still absorb, and its time left. The spirit regen timer shows as a strip under it meanwhile. "Shield on the main bar" switches it off.
+- Class panel: Templar's Bulwark is among the paladin's long cooldowns.
+
+Fixed
+
+- Combat text: a hit your shield soaked up completely showed "-0 (absorbed)". The zero is gone.
+
+Removed
+
+- Combat text: the "Others' hits on your target" option. Only your hits, and your pet's, show.
+
 ## 0.14.2
 
 Fixed

@@ -1024,7 +1024,7 @@ end
 -- CustomAuraContainerTemplate is filled by the client, so nothing is read here.
 -- o: filter, w, h, max, gap, left (grow leftward), down (grow downward),
 --    anchor, tooltip, only (candidate filters: includeSpellIDs, maxDuration...),
---    onButton (more skin for each icon). Returns the container, or nil where the client lacks it.
+--    level (frame level), onButton (more skin for each icon). Returns the container, or nil where the client lacks it.
 A.HAS_AURA_CONTAINER = C_XMLUtil and C_XMLUtil.GetTemplateInfo
 	and C_XMLUtil.GetTemplateInfo("CustomAuraContainerTemplate") and true or false
 
@@ -1066,6 +1066,7 @@ function A.AuraContainer(parent, o)
 		return
 	end
 	c:SetSize(1, 1)
+	if o.level then c:SetFrameLevel(o.level) end   -- before its icons are made: later would move them too
 	c.oxButtons, c.oxOpts = {}, o
 	local layout = {
 		elementSpacing = o.gap or 3, lineSpacing = o.lineGap or 3, groupLineSpacing = o.lineGap or 3,
@@ -1789,6 +1790,8 @@ local MIGRATIONS = {
 	end,
 	-- 14: other people's hits were shown unless switched off; now it's the other way round
 	function(db) if type(db.ct) == "table" then db.ct.others = false end end,
+	-- 15: and then the option went
+	function(db) if type(db.ct) == "table" then db.ct.others = nil end end,
 }
 
 -- Exports and stored profiles came with step 4: one without a number is from then.

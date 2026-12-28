@@ -979,7 +979,11 @@ GROUPS = {
 			function(v) A.db.cdFlash = v end },
 		{ "check", "Buff time, then cooldown", function() return A.db.cdBuffTime ~= false end,
 			function(v) A.db.cdBuffTime = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
-			"For spells and trinkets that give you a buff: its time shows first, in amber." },
+			"For spells and trinkets that give you a buff: its time shows first, in amber. Shields on you (Power Word: Shield, Ice Barrier, Mana Shield, wards...): time above the icon, and a white bar on the last one you cast, for what they can still take." },
+		{ "check", "Shield on the main bar", function() return A.db.cdShieldBar ~= false end,
+			function(v) A.db.cdShieldBar = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
+			"Priest, mage and warlock. While a shield is on you, the main bar shows what it can still take and its time left; the spirit regen timer is a strip under it.",
+			needs = function() return (A.CLASS[select(2, UnitClass("player"))] or {}).shieldBar ~= nil end },
 		{ "heading", "Spells and items" },
 		{ "spells", "Short cooldowns, long cooldowns, consumables, trinkets, potions, reminders, missing buffs, target debuffs, hidden spells" },
 		{ "button", "Reset spells", function()
@@ -1101,12 +1105,15 @@ GROUPS = {
 		{ "slider", "Hide damage under", 0, 500, 5, function() return A.db.ct and A.db.ct.minIn or 0 end,
 			function(v) A.db.ct.minIn = v end, function(v) return v == 0 and "off" or tostring(v) end, nil, 0,
 			"Hides smaller hits. Misses and heals always show.", sub = true, needs = ctOn("incoming") },
-		{ "check", "Outgoing (right of you)", ctOn("outgoing"),
-			function(v) A.db.ct.outgoing = v; markReload() end, "Your hits, and your pet's." },
+		{ "check", "Outgoing", ctOn("outgoing"),
+			function(v) A.db.ct.outgoing = v; markReload() end,
+			"Your hits, and your pet's. Over nameplates, enemies without one keep theirs right of you." },
+		{ "choice", "Show them", function()
+			return { { "side", "Right of you" }, { "plate", "Over the enemy's nameplate" }, { "both", "Both" } }
+		end, function() return A.db.ct and A.db.ct.outWhere or "side" end, function(v) A.db.ct.outWhere = v end,
+			sub = true, needs = ctOn("outgoing") },
 		{ "check", "Icons", ctOn("iconsOut"), function(v) A.db.ct.iconsOut = v end,
 			"The spell that hit, or a melee icon. Now and then it guesses wrong.", sub = true, needs = ctOn("outgoing") },
-		{ "check", "Others' hits on your target", ctOn("others"), function(v) A.db.ct.others = v end,
-			"Small and grey.", sub = true, needs = ctOn("outgoing") },
 		{ "check", "Use OxUI's combat log filter", function() return A.db.ct and A.db.ct.logFilter ~= false end,
 			function(v) A.db.ct.logFilter = v end,
 			"Tells your hits from other people's. Replaces your selected combat log filter; off brings yours back.",
@@ -1418,7 +1425,7 @@ local function buildPage(parent, g)
 				put(w, 32, text)
 			elseif kind == "choice" then
 				w = choice(page, it[2], it[3], it[4], it[5])
-				put(w, 60, text)
+				put(w, 60, text, nil, x)
 			elseif kind == "spells" then
 				w = spellPicker(page)
 				put(w, w:GetHeight() + 4, text)

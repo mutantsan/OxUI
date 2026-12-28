@@ -28,7 +28,7 @@ one thing back. Move mode locks itself when combat starts.
   show just their name.
 - **Class panel**: above the action bars, for every class. Your self-buffs and their reminders (stance, aspect,
   armor, blessings, totems), one main bar (Slice and Dice, seal, Battle Shout, Auto Shot, swing timer, the
-  five-second rule or a weapon imbue) and the cooldowns you've learned: short ones in one row, long ones in a
+  five-second rule, a caster's shield or a weapon imbue) and the cooldowns you've learned: short ones in one row, long ones in a
   larger row below. Trinkets, potions and your racial are there too, and a movable
   bar of clickable consumables that glow when missing. Your debuffs on the target have a row on top of the target frame. Pick and order everything in the settings. The cast bar sits inside it.
 - **Quick menu**: a button that opens on hover, for sound volumes, auto loot, nameplates and camera distance. A click
@@ -38,7 +38,8 @@ one thing back. Move mode locks itself when combat starts.
 - **Minimap**: square, with the zone on a banner, clock and coordinates underneath, a drawer for addon
   buttons and a micro menu strip.
 - **Loot**: a loot window at the cursor, a feed of what you looted, and roll cards with everyone's choice and number.
-- **Combat text**: your hits, heals and what hits you, with icons, in place of Blizzard's floating numbers.
+- **Combat text**: your hits, heals and what hits you, with icons, in place of Blizzard's floating numbers. Your hits show
+  beside you, over the enemy's nameplate, or both.
 - **Highlighter**: herbs, ore, chests and quest objects in front of you get an icon above them (English client).
 - **Waypoint**: click a quest in the tracker and a pillar of light in the world shows the way, with the distance.
 - **Chat, tooltips, quest tracker, XP bar, buffs, level-up banner**: all in the same look.

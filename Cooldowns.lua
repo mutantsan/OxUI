@@ -5,7 +5,8 @@
 --     when one is missing), shaman totems
 --   * main row: an icon and a bar for the class's key timer (seal, Slice and
 --     Dice, Battle Shout, weapon imbue), with the attack timer tucked under it.
---     Classes without one get the attack timer as the main bar.
+--     Classes without one get the attack timer as the main bar; a caster's shield
+--     takes it over while it is up, and the timer goes under it.
 --   * cooldowns you know, in two rows: short ones, then the long ones larger.
 --     Grey + sweep: on cooldown. Blue: no mana. Red: out of range. Dark: can't be
 --     used now. Amber edge: a reactive spell (Overpower...) is up. Flash: just ready
@@ -591,17 +592,240 @@ end
 -- The buff a cooldown gives (Blade Flurry, Evasion, a trinket): while it is on you, its
 -- own icon with the time left lies over the button, amber; the cooldown shows again
 -- under it when it ends. The client fills it in, so it works in combat too. A buff that
--- lasts longer than the cooldown (Ice Barrier) is left out: it would hide the cooldown.
+-- lasts longer than the cooldown is left out: it would hide the cooldown. Shields
+-- (A.SHIELDS) always leave the cooldown in sight instead: time above the icon, a bar on it.
 local buffLater = false   -- refused in combat: again after it
-local buffFont
-local function buffSkin(_, cd, edge)
-	if not buffFont then
-		buffFont = CreateFont("OxUICooldownBuffFont")
+-- (one table: the file is at Lua's limit of 200 locals)
+-- full; at: last change; due: a cast of yours whose shield is still to come
+-- bars: the fills, on frames of our own. Nothing on an aura's button can be touched once
+-- it's made (forbidden while auras are secret), so what hangs there is only a backdrop.
+local shield = { bars = {} }
+function shield.amber(_, cd, edge)
+	if not shield.font then
+		local buffFont = CreateFont("OxUICooldownBuffFont")
+		shield.font = buffFont
 		buffFont:CopyFontObject("GameFontHighlightOutline")
 		buffFont:SetTextColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
 	end
 	pcall(cd.SetCountdownFont, cd, "OxUICooldownBuffFont")
 	edge:SetBackdropBorderColor(A.C.amber[1], A.C.amber[2], A.C.amber[3], 1)
+end
+
+-- What your shield can still take. The amount may be hidden: it is only handed on to the
+-- bars. Full is what it was right after your cast, so that one is kept as it came.
+function shield.draw()
+	local ok, left = pcall(UnitGetTotalAbsorbs, "player")
+	if not ok or left == nil then return end
+	local readable = not (issecretvalue and issecretvalue(left))
+	if readable and left <= 0 then
+		shield.full = nil
+	elseif shield.fresh or shield.full == nil then
+		shield.full, shield.fresh = left, nil
+	elseif readable and not (issecretvalue and issecretvalue(shield.full)) and left > shield.full then
+		shield.full = left
+	end
+	for _, bar in ipairs(shield.bars) do
+		-- none left: no fill, so nothing shows, even when we aren't told it's none
+		pcall(bar.SetMinMaxValues, bar, 0, shield.full == nil and 1 or shield.full)
+		pcall(bar.SetValue, bar, shield.full == nil and 0 or left)
+	end
+end
+function shield.changed()
+	local now = GetTime()
+	shield.at = now
+	if shield.due and now < shield.due then shield.fresh = true end
+	shield.due = nil
+	shield.draw()
+end
+-- the amount can change just before the cast is told, or just after
+function shield.cast(spellID)
+	if spellID == nil or (issecretvalue and issecretvalue(spellID)) or not A.SHIELD_RANKS[spellID] then return end
+	shield.last = A.SHIELD_RANKS[spellID]
+	shield.pick()
+	local now = GetTime()
+	if shield.at and now - shield.at < 0.2 then
+		shield.fresh = true
+		shield.draw()
+	else
+		shield.due = now + 0.5
+	end
+end
+
+function shield.skin(aura, cd, edge)
+	shield.amber(aura, cd, edge)
+	aura.Icon:SetAlpha(0)   -- the button's own, with its cooldown, stays in sight
+	pcall(cd.SetDrawSwipe, cd, false)
+	local ok, time = pcall(cd.GetCountdownFontString, cd)
+	if ok and time then
+		time:ClearAllPoints()
+		time:SetPoint("CENTER", aura, "TOP", 0, 0)
+	end
+	-- the bar's casing; the fill lies over it (shield.fill)
+	local bg = aura:CreateTexture(nil, "OVERLAY")
+	bg:SetPoint("BOTTOMLEFT", 2, 2)
+	bg:SetPoint("BOTTOMRIGHT", -2, 2)
+	bg:SetHeight(7)
+	bg:SetColorTexture(0, 0, 0, 0.9)
+end
+
+-- The fill on a shield's own icon. White: the icon's edge has the accent color, a full bar
+-- would pass for it.
+function shield.fill(b, ranks)
+	local bar = b.absorb
+	if ranks and not bar then
+		bar = CreateFrame("StatusBar", nil, b)
+		bar:SetPoint("BOTTOMLEFT", 3, 3)
+		bar:SetPoint("BOTTOMRIGHT", -3, 3)
+		bar:SetHeight(5)
+		bar:SetFrameLevel(b.edge:GetFrameLevel() + 12)
+		bar:SetStatusBarTexture(A.BAR)
+		bar:SetStatusBarColor(1, 1, 1)
+		b.absorb = bar
+		shield.bars[#shield.bars + 1] = bar
+		shield.draw()
+	end
+	b.shieldRanks = ranks
+	shield.pick()
+end
+
+-- The amount is one total, whichever shield it is: it goes on the icon of the one you cast last
+function shield.pick()
+	for _, b in ipairs(allButtons) do
+		if b.absorb then b.absorb:SetShown(b.shieldRanks ~= nil and b.shieldRanks == shield.last) end
+	end
+end
+
+-- The shield on the main bar, in layers: the attack timer at the bottom, then what hangs on
+-- the aura's button (icon, backdrop, name, time), which the client shows and hides, in combat
+-- too, without telling us. Our own fill goes between the backdrop and the texts; with no
+-- shield it is empty. The timer is as tall as the row, so its lower edge stays in sight.
+function shield.on() return conf.shieldBar and A.db.cdShieldBar ~= false and A.HAS_AURA_CONTAINER and true or false end
+
+function shield.dress(f)
+	local bar = plainBar(f, shield.h)
+	local base = mainBar.edge:GetFrameLevel()
+	bar:SetValue(0)
+	bar:SetStatusBarColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
+	-- wide apart, with our fill at 20: the client may move an aura's frames up a few levels
+	bar:SetFrameLevel(f:GetFrameLevel() + 1)
+	bar.edge:SetFrameLevel(base + 40)
+	local over = CreateFrame("Frame", nil, bar)
+	over:SetAllPoints()
+	over:SetFrameLevel(base + 41)
+	local function text(point, x)
+		local fs = over:CreateFontString(nil, "OVERLAY")
+		fs:SetFont(A.FONT_BODY, A.FS(11), "OUTLINE")
+		fs:SetPoint(point, x, 0)
+		fs:SetTextColor(1, 0.95, 0.85)
+		return fs
+	end
+	bar.name, bar.time = text("LEFT", 6), text("RIGHT", -6)
+	f.oxMain = bar
+	shield.fit(bar, f)
+	return bar
+end
+
+function shield.fit(bar, icon)
+	bar:ClearAllPoints()
+	bar:SetPoint("TOPLEFT", icon, "TOPRIGHT", 7, -2)
+	bar:SetSize(panel:GetWidth() - ICON - 9, shield.h)   -- to the panel's edge, like the main bar
+end
+
+function shield.mainSkin(aura, cd, edge)
+	shield.amber(aura, cd, edge)
+	pcall(cd.SetHideCountdownNumbers, cd, true)
+	pcall(cd.SetDrawSwipe, cd, false)
+	local bar = shield.dress(aura)
+	pcall(aura.SetSpellName, aura, bar.name)
+	pcall(aura.SetDurationText, aura, bar.time)
+end
+
+-- The timer's bar: the whole row. While a shield is known to be up (out of combat, where the
+-- panel is see-through) only the strip under it, without texts.
+function shield.base()
+	local strip = shield.seen
+	mainBar:ClearAllPoints()
+	mainBar:SetPoint("TOPLEFT", mainIcon, "TOPRIGHT", 7, strip and -shield.y or -2)
+	mainBar:SetSize(panel:GetWidth() - ICON - 9, strip and SWING_H or shield.y + SWING_H - 2)
+	mainName:SetAlpha(strip and 0 or 1)
+	mainTime:SetAlpha(strip and 0 or 1)
+	mainIcon:SetAlpha(strip and 0 or 1)
+end
+
+-- h: the main bar's height; y: where the strip starts
+function shield.layout(h, y)
+	local key = h .. ":" .. y .. ":" .. ICON .. ":" .. panel:GetWidth()
+	local c = shield.row
+	if c and shield.key ~= key then
+		-- another size: the made ones can't be changed, so new ones
+		c.oxSetUnit(nil)
+		c = nil
+	end
+	shield.h, shield.y, shield.key = h, y, key
+	local bar = shield.main
+	if not bar then
+		bar = CreateFrame("StatusBar", nil, panel)
+		bar:SetStatusBarTexture(A.BAR)
+		bar:SetStatusBarColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
+		bar:SetFrameLevel(mainBar.edge:GetFrameLevel() + 20)
+		shield.main = bar
+		shield.bars[#shield.bars + 1] = bar
+	end
+	shield.fit(bar, mainIcon)
+	bar:SetShown(not demo)
+	if not c then
+		local ids = {}
+		for id in pairs(A.SHIELD_RANKS) do ids[id] = true end
+		c = A.AuraContainer(panel, { filter = "HELPFUL", w = ICON, h = ICON, max = 1, anchor = "TOPLEFT", down = true,
+			level = mainBar.edge:GetFrameLevel() + 3, only = { includeSpellIDs = ids }, onButton = shield.mainSkin })
+		shield.row = c
+		if c then
+			c:SetPoint("TOPLEFT", mainIcon, "TOPLEFT", 0, 0)
+		else
+			shield.key = nil
+		end
+	end
+	if c then c.oxSetUnit("player") end
+	shield.base()
+	shield.draw()
+end
+
+-- switched off: the main bar as it was
+function shield.stop()
+	shield.row.oxSetUnit(nil)
+	shield.main:Hide()
+	shield.seen = false
+	mainName:SetAlpha(1); mainTime:SetAlpha(1); mainIcon:SetAlpha(1)
+	mainBar:ClearAllPoints()
+	mainBar:SetHeight(17)
+	mainBar:SetPoint("TOPLEFT", mainIcon, "TOPRIGHT", 7, -2)
+	mainBar:SetPoint("RIGHT", panel, "RIGHT", -2, 0)
+end
+
+-- made up, for the preview
+function shield.preview(on)
+	local f = shield.sample
+	if not on then
+		if f then f:Hide() end
+		if shield.main then shield.main:SetShown(shield.on()) end
+		return
+	end
+	if not f then
+		f = iconButton(panel)
+		f:SetFrameLevel(mainBar.edge:GetFrameLevel() + 4)
+		f:SetPoint("TOPLEFT", mainIcon, "TOPLEFT", 0, 0)
+		shield.sample = f
+		shield.dress(f)
+	end
+	f:SetSize(ICON, ICON)
+	shield.fit(f.oxMain, f)
+	shield.main:Hide()
+	local id = conf.shieldBar
+	f.icon:SetTexture(C_Spell.GetSpellTexture(id))
+	f.oxMain.name:SetText(C_Spell.GetSpellName(id) or "")
+	f.oxMain.time:SetText("21")
+	f.oxMain:SetValue(0.65)
+	f:Show()
 end
 
 local function showBuffTime(b, s, size)
@@ -614,19 +838,29 @@ local function showBuffTime(b, s, size)
 		if other then ids[other] = true end
 		local ok, ms = pcall(GetSpellBaseCooldown, spell)
 		if ok and ms and not (issecretvalue and issecretvalue(ms)) and ms > 0 then cap = math.max(10, ms / 1000) end   -- 10: Tiger's Fury
-		key = spell .. ":" .. (other or "") .. ":" .. cap
+		local ranks = A.SHIELD_RANKS[spell]
+		if ranks then
+			cap = nil
+			for _, id in ipairs(ranks) do ids[id] = true end   -- a lower rank, or someone else's on you
+		end
+		key = spell .. ":" .. (other or "") .. ":" .. (cap or "shield")
 	end
 	if b.buffKey == key then return end
-	local c, only = b.buff, { includeSpellIDs = ids, maxDuration = cap }
+	-- two looks, two containers: a button can get another spell
+	local which, unused = "buff", "shieldBuff"
+	if key and not cap then which, unused = unused, which end
+	if b[unused] then b[unused].oxSetUnit(nil) end
+	shield.fill(b, key and not cap and A.SHIELD_RANKS[spell] or nil)
+	local c, only = b[which], { includeSpellIDs = ids, maxDuration = cap }
 	if not key then
 		if c then c.oxSetUnit(nil) end
 	elseif not c then
 		c = A.AuraContainer(b, { filter = "HELPFUL", w = size, h = size, max = 1, anchor = "TOPLEFT", down = true,
-			only = only, onButton = buffSkin })
+			only = only, onButton = cap and shield.amber or shield.skin })
 		if not c then b.buffKey = key return end
 		c:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
 		c:SetFrameLevel(b.edge:GetFrameLevel() + 4)
-		b.buff = c
+		b[which] = c
 		c.oxSetUnit("player")
 	elseif c.oxSetOnly(only) then
 		c.oxSetUnit("player")
@@ -697,10 +931,16 @@ end
 -- The main bar and the attack timer share the icon's height, with one border's width
 -- between them. A timer too tall for that makes the row taller. Returns the row's height.
 local function layoutMain()
-	if not mainBar or not conf.bar then return ICON end
+	local shielded = mainBar and shield.on()
+	if shield.row and not shielded then shield.stop() end
+	if not mainBar or not (conf.bar or shielded) then return ICON end
 	local edge = A.Outset(8)
 	local h = math.max(14, math.min(17, ICON - 3 - edge - SWING_H))
 	local y = math.max(ICON - 1 - SWING_H, 2 + h + edge)
+	if shielded then
+		shield.layout(h, y)
+		return math.max(ICON, y + SWING_H + 1)
+	end
 	mainBar:SetHeight(h)
 	swing:SetHeight(SWING_H)
 	swing:ClearAllPoints()
@@ -1752,6 +1992,7 @@ local function onCast(spellID)
 	C_Timer.After(0.5, cooldownsSoon)
 	mainFromCast(spellID)
 	consFromCast(spellID)
+	shield.cast(spellID)
 	C_Timer.After(0.3, function() learnBuff(spellID) end)
 	local auto = autoName(spellID)
 	local now = GetTime()
@@ -1878,6 +2119,27 @@ local function tickTimer()
 	end
 end
 
+-- Out of combat the panel is see-through, and what is under the shield would show: hidden
+-- then. In combat auras can't be read, but the shield covers it.
+function shield.look()
+	local seen = false
+	if shield.on() and not demo and not fighting then
+		for i = 1, 40 do
+			local d = A.AuraByIndex("player", i, "HELPFUL")
+			if not d then break end
+			local id = d.spellId
+			if id and not (issecretvalue and issecretvalue(id)) and A.SHIELD_RANKS[id] then
+				seen, shield.last = true, A.SHIELD_RANKS[id]
+				shield.pick()
+				break
+			end
+		end
+	end
+	if seen == (shield.seen or false) then return end
+	shield.seen = seen
+	if shield.on() then shield.base() end
+end
+
 ---------------------------------------------------------------------------
 -- Placement and move mode
 ---------------------------------------------------------------------------
@@ -1942,6 +2204,8 @@ local function stopDemo()
 	if demoTimer then demoTimer:Cancel(); demoTimer = nil end
 	for _, b in ipairs(allButtons) do b.far, b.since = false, nil; b.cd:Clear() end
 	wipe(main)
+	shield.preview(false)
+	shield.look()
 	updateCooldowns(); updateRange(); updateMain(); fade()
 	if A.PreviewDebuffs then A.PreviewDebuffs(false) end
 	local done = demoDone
@@ -1962,6 +2226,8 @@ function A.PreviewCooldowns(onDone)
 		main.exp, main.dur = demo + DEMO_TIME, 15
 		renderMain()
 	end
+	shield.look()
+	if shield.on() then shield.preview(true) end
 	demoIcons()
 	fade()
 	if A.PreviewDebuffs then A.PreviewDebuffs(true) end
@@ -2121,6 +2387,7 @@ local function liveTune()
 	for _, b in ipairs(allButtons) do
 		b.flash = nil   -- made again at the new size
 		if b.buff then b.buff.oxResize(b:GetWidth(), b:GetHeight()) end
+		if b.shieldBuff then b.shieldBuff.oxResize(b:GetWidth(), b:GetHeight()) end
 	end
 	auraIcon:SetSize(TOP_SZ, TOP_SZ)
 	for _, l in ipairs({ blessIcons, groupIcons, remindIcons, totemIcons }) do
@@ -2161,6 +2428,7 @@ A.Module("cooldowns", function()
 			rowsDirty = false
 			rebuild()
 			updateTop()
+			shield.look()
 			cooldownsSoon()
 			updateCons()
 		end
@@ -2206,6 +2474,12 @@ A.Module("cooldowns", function()
 	local cs = CreateFrame("Frame")
 	pcall(cs.RegisterUnitEvent, cs, "UNIT_SPELLCAST_SUCCEEDED", "player")
 	cs:SetScript("OnEvent", function(_, _, _, _, spellID) onCast(spellID) end)
+	local pc = CreateFrame("Frame")   -- a Voidwalker's Sacrifice
+	pcall(pc.RegisterUnitEvent, pc, "UNIT_SPELLCAST_SUCCEEDED", "pet")
+	pc:SetScript("OnEvent", function(_, _, _, _, spellID) shield.cast(spellID) end)
+	local ab = CreateFrame("Frame")
+	pcall(ab.RegisterUnitEvent, ab, "UNIT_ABSORB_AMOUNT_CHANGED", "player")
+	ab:SetScript("OnEvent", shield.changed)
 	local sp = CreateFrame("Frame")
 	pcall(sp.RegisterUnitEvent, sp, "UNIT_ATTACK_SPEED", "player")
 	sp:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
@@ -2256,6 +2530,7 @@ A.Module("cooldowns", function()
 		if e == "UNIT_AURA" or e == "UNIT_INVENTORY_CHANGED" or e == "PLAYER_ENTERING_WORLD"
 			or e == "PLAYER_REGEN_DISABLED" or e == "PLAYER_REGEN_ENABLED" then
 			updateMain()
+			shield.look()
 		end
 		if e:find("SHAPESHIFT") or e == "PLAYER_ENTERING_WORLD" or e == "SPELLS_CHANGED"
 			or e == "UNIT_AURA" or e == "PLAYER_TOTEM_UPDATE"

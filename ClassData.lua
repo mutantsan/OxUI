@@ -89,6 +89,25 @@ A.FOOD = {
 -- Buffs whose spell ID isn't the one you cast; others are learned (Cooldowns.lua).
 A.BUFF_IDS = { ["Berserking"] = 26635 }
 
+-- Absorbs, every rank (client data, 1.60.1): the time left sits above the icon, and a
+-- bar on it tells what the shield can still take; casters have them on the main bar
+-- too (Cooldowns.lua).
+A.SHIELDS = {
+	{ 17, 592, 600, 3747, 6065, 6066, 10898, 10899, 10900, 10901 },   -- Power Word: Shield
+	{ 11426, 13031, 13032, 13033 },                                   -- Ice Barrier
+	{ 1463, 8494, 8495, 10191, 10192, 10193 },                        -- Mana Shield
+	{ 543, 8457, 8458, 10223, 10225 },                                -- Fire Ward
+	{ 6143, 8461, 8462, 10177, 28609 },                               -- Frost Ward
+	{ 6229, 11739, 11740, 28610 },                                    -- Shadow Ward
+	{ 128, 17729, 17730 },                                            -- Spellstones
+	{ 1311015 },                                                      -- Templar's Bulwark
+	{ 7812, 19438, 19440, 19441, 19442, 19443 },                      -- Sacrifice (Voidwalker): main bar only
+}
+A.SHIELD_RANKS = {}   -- spell ID -> all ranks of it
+for _, ranks in ipairs(A.SHIELDS) do
+	for _, id in ipairs(ranks) do A.SHIELD_RANKS[id] = ranks end
+end
+
 A.CLASS = {
 	PALADIN = {
 		stance = true, stanceSpell = " Aura$", stanceNeed = true,
@@ -100,7 +119,7 @@ A.CLASS = {
 		},
 		long = {
 			"Divine Shield", "Divine Protection", "Blessing of Protection", "Lay on Hands",
-			"Divine Favor", "Repentance",
+			"Divine Favor", "Repentance", "Templar's Bulwark",
 		},
 	},
 	WARRIOR = {
@@ -141,6 +160,7 @@ A.CLASS = {
 		},
 	},
 	MAGE = {
+		shieldBar = 11426,   -- shields on you take the main bar; the ID is for the preview
 		groups = {
 			{ key = "armor", match = { "^Frost Armor$", "^Ice Armor$", "^Mage Armor$" },
 			  cast = { "Mage Armor", "Ice Armor", "Frost Armor" } },
@@ -155,6 +175,7 @@ A.CLASS = {
 		},
 	},
 	PRIEST = {
+		shieldBar = 17,
 		groups = {
 			{ key = "fort", match = { "Fortitude$" }, cast = { "Power Word: Fortitude" } },
 			{ key = "inner", match = { "^Inner Fire$" }, cast = { "Inner Fire" } },
@@ -167,6 +188,7 @@ A.CLASS = {
 		},
 	},
 	WARLOCK = {
+		shieldBar = 6229,
 		groups = {
 			{ key = "armor", match = { "^Demon Armor$", "^Demon Skin$" }, cast = { "Demon Armor", "Demon Skin" } },
 		},

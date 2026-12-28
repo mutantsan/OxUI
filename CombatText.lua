@@ -4,7 +4,8 @@
 --             your pet's in a smaller, dimmer hand.
 --   Outgoing  right of your character: your hits. UNIT_COMBAT reports everyone's
 --             hits on the target; the log (CombatLog.lua) tells which are yours,
---             and without it your casts and swing timer do. Others' are an option.
+--             and without it your casts and swing timer do. Others' never show.
+--             Or over the nameplate of the enemy you hit, or both.
 --   Notices   above: entering / leaving combat, low health and mana, and
 --             reactive strikes coming up (Riposte, Overpower, Execute...).
 -- Blizzard's own scrolling text over your character is switched off while the
@@ -74,6 +75,7 @@ local MERGE = 0.5        -- seconds: like hits this close become one line ("-312
 local LANES = {
 	incoming = { label = "Incoming",  w = 200, h = 170, x = -170, y = -30, justify = "RIGHT" },
 	outgoing = { label = "Outgoing",  w = 200, h = 170, x =  170, y = -30, justify = "LEFT" },
+	plate    = { w = 200, h = 90, justify = "CENTER" },   -- one per nameplate, made when needed
 	notices  = { label = "Notices",   w = 320, h = 90,  x =    0, y = 150, justify = "CENTER", dur = 2.4, scale = 1.15 },
 }
 
@@ -143,6 +145,50 @@ local function newLane(key)
 	lane.place()
 	lanes[key] = lane
 	return lane
+end
+
+-- Over a nameplate. The lane belongs to the plate's frame, not to the enemy: the client
+-- hands the frame to someone else later, and whatever still floats is dropped then. Until
+-- then it stays where the enemy was, so a killing blow can be read.
+local plateLanes = {}   -- nameplate -> its lane
+local PLATE_UP = 46     -- from the plate's middle: clear of the name and your debuffs
+
+local function placePlateLane(plate, lane)
+	lane.frame:ClearAllPoints()
+	lane.frame:SetPoint("BOTTOM", plate, "CENTER", 0, PLATE_UP)
+end
+
+local function plateOf(unit)
+	if not (C_NamePlate and C_NamePlate.GetNamePlateForUnit) then return end
+	local ok, plate = pcall(C_NamePlate.GetNamePlateForUnit, unit)
+	if not ok or not plate or (plate.IsForbidden and plate:IsForbidden()) then return end
+	return plate
+end
+
+local function plateLane(plate)
+	local lane = plateLanes[plate]
+	if lane then return lane end
+	local spec = LANES.plate
+	local f = CreateFrame("Frame", nil, UIParent)
+	f:SetSize(spec.w, spec.h)
+	f:SetFrameStrata("MEDIUM")
+	f:SetFrameLevel(2)
+	lane = { key = "plate", spec = spec, frame = f, items = {}, pool = {}, point = "BOTTOM",
+		dur = DUR, speed = (spec.h - 20) / DUR }
+	placePlateLane(plate, lane)
+	plateLanes[plate] = lane
+	return lane
+end
+
+local function clearPlateLane(plate)
+	local lane = plate and plateLanes[plate]
+	if not lane then return end
+	for i = #lane.items, 1, -1 do
+		local fs = table.remove(lane.items, i).fs
+		fs:Hide()
+		lane.pool[#lane.pool + 1] = fs
+	end
+	lane.frame:SetScript("OnUpdate", nil)
 end
 
 -- opts: color, scale (of the lane's size), pop (crit burst), alpha, slow
@@ -262,9 +308,16 @@ local function hitStyle(flag, opts)
 	return opts
 end
 
-local function partial(text, flag)
+local function partial(text, flag, amount, sign)
 	local p = PARTIAL[flag]
 	if not p or text == nil then return text end
+	-- a hidden amount may be 0 (all of it soaked up): the client leaves the number out then
+	if plain(amount) == nil and C_StringUtil and C_StringUtil.TruncateWhenZero and C_StringUtil.WrapString then
+		local ok, out = pcall(function()
+			return C_StringUtil.WrapString(C_StringUtil.TruncateWhenZero(amount), sign, " ") .. "|cffc8b48c(" .. p .. ")|r"
+		end)
+		if ok then return out end
+	end
 	local ok, out = pcall(function() return text .. " |cffc8b48c(" .. p .. ")|r" end)
 	return ok and out or text
 end
@@ -479,7 +532,7 @@ local function incoming(unit, action, flag, amount, school)
 			opts = hitStyle(flag, base)
 			-- crits keep their school color (just bigger); crushing blows go amber
 			opts.color = flag == "CRUSHING" and CRIT or schoolColor(school, SCHOOL[1])
-			text = partial(text, flag)
+			text = partial(text, flag, amount, "-")
 			icon = schoolIcon(school) or SCHOOL_ICON[1]
 		end
 	elseif action == "HEAL" then
@@ -614,16 +667,16 @@ end
 -- line: the log line of yours that came with this hit (nil: none came).
 -- plate: a hit on an enemy other than your target.
 -- at: when the hit came.
-local function outgoing(action, flag, amount, school, line, plate, at)
-	local lane = lanes.outgoing
-	if not lane then return end
+-- over: the nameplate of the enemy hit, if it has one.
+local function outgoing(action, flag, amount, school, line, plate, at, over)
+	if not lanes.outgoing then return end
 	local logged = A.CombatLog and A.CombatLog.Active()
 	-- with the log running, a hit without a line of yours is someone else's
 	local own = logged and line ~= nil or nil
 	if plate and not own then return end
 	action, flag = plain(action), plain(flag)
 	local text, opts
-	-- what the target avoided: bright when it was yours, dim when someone else's
+	-- what the target avoided
 	local function avoided(why)
 		local mine = own
 		if not logged then
@@ -631,12 +684,8 @@ local function outgoing(action, flag, amount, school, line, plate, at)
 			local physical = s == nil or s == 1
 			mine = ownHit(physical, take(harmful, physical, at))
 		end
-		if not mine then
-			if not ct.others then return end
-			text, opts = AVOIDED_T[why], { color = DIM, scale = 0.7 }
-		else
-			text, opts = AVOIDED_T[why], { color = AVOID, scale = plate and 0.68 or 0.85 }
-		end
+		if not mine then return end   -- someone else's
+		text, opts = AVOIDED_T[why], { color = AVOID, scale = plate and 0.68 or 0.85 }
 	end
 	if own and line.class == "miss" and (action == nil or action == "WOUND") then
 		-- the log says miss, whatever the (hidden) amount
@@ -650,22 +699,18 @@ local function outgoing(action, flag, amount, school, line, plate, at)
 			opts = hitStyle(flag, {})
 			local s = plain(school)
 			opts.color = (s == nil or s == 1) and (opts.pop and CRIT or OUT) or schoolColor(s, OUT)
-			text = partial(text, flag)
+			text = partial(text, flag, amount, "")
 			local physical = s == nil or s == 1
 			local icon
 			if own then
 				icon = lineIcon(line, physical, s, at)
 			elseif logged then
-				if not ct.others then return end
-				opts.color, opts.scale, opts.pop = DIM, 0.7, nil   -- someone else's
+				return   -- someone else's
 			else
 				-- no log: a tick of one of your DoTs first, then the cast it most likely came from
 				icon = dotTick(physical, at) or not (ALL_PHYSICAL and not physical) and take(harmful, physical, at) or nil
 				if not icon and ALL_PHYSICAL and s == 8 and attacking() then icon = poisonIcon(false) end
-				if not ownHit(physical, icon) then
-					if not ct.others then return end
-					opts.color, opts.scale, opts.pop = DIM, 0.7, nil   -- someone else's, most likely
-				end
+				if not ownHit(physical, icon) then return end   -- someone else's, most likely
 			end
 			if plate then opts.scale = (opts.scale or 1) * 0.8 end
 			local shownIcon
@@ -682,7 +727,7 @@ local function outgoing(action, flag, amount, school, line, plate, at)
 			local v = mergeable(flag, amount)
 			if v then
 				opts.merge = "out:" .. tostring(s) .. ":" .. tostring(shownIcon) .. ":"
-					.. (opts.color == DIM and "dim" or "") .. (plate and "plate" or "")
+					.. (plate and "plate" or "")
 				opts.amount = v
 				opts.render = function(total, count) return withIcon(mergedText(nil, total, count), shownIcon, true) end
 			end
@@ -690,10 +735,15 @@ local function outgoing(action, flag, amount, school, line, plate, at)
 	elseif action and AVOIDED_T[action] then
 		avoided(action)
 	elseif action == nil then
-		if not own and not ct.others then return end   -- no telling whose
+		if not own then return end   -- no telling whose
 		text, opts = number(amount), { color = DIM }
 	end
-	if text and not tooSmall(action, amount, ct.minOut) then add(lane, text, opts) end
+	if text and not tooSmall(action, amount, ct.minOut) then
+		-- no nameplate to go to: beside you, rather than nowhere
+		local onPlate = over and ct.outWhere ~= "side"
+		if onPlate then add(plateLane(over), text, opts) end
+		if not onPlate or ct.outWhere == "both" then add(lanes.outgoing, text, opts) end
+	end
 end
 
 ---------------------------------------------------------------------------
@@ -932,18 +982,21 @@ function A.PreviewCombatText()
 	if not next(lanes) then A.Print("combat text is off") return end
 	-- as yours, also while the combat log is followed
 	local swing, spell = { kind = "melee" }, { kind = "direct" }
+	local function mine(action, flag, amount, school, line)
+		outgoing(action, flag, amount, school, line, nil, nil, plateOf("target"))
+	end
 	local steps = {
 		{ 0.0, function() incoming("player", "WOUND", "", 312, 1) end },
-		{ 0.15, function() outgoing("WOUND", "", 148, 1, swing) end },
+		{ 0.15, function() mine("WOUND", "", 148, 1, swing) end },
 		{ 0.3, function() incoming("player", "WOUND", "CRITICAL", 645, 4) end },
-		{ 0.45, function() outgoing("WOUND", "CRITICAL", 402, 1, swing) end },
+		{ 0.45, function() mine("WOUND", "CRITICAL", 402, 1, swing) end },
 		{ 0.6, function() notice("Combat", CRIT) end },
 		{ 0.7, function() incoming("player", "DODGE") end },
-		{ 0.85, function() outgoing("WOUND", "", 96, 16, spell) end },
+		{ 0.85, function() mine("WOUND", "", 96, 16, spell) end },
 		{ 1.0, function() incoming("player", "HEAL", "", 420) end },
-		{ 1.15, function() outgoing("PARRY", nil, nil, nil, swing) end },
+		{ 1.15, function() mine("PARRY", nil, nil, nil, swing) end },
 		{ 1.4, function() incoming("player", "WOUND", "", 0, 1) end },
-		{ 1.75, function() outgoing("WOUND", "", 0, 1, swing) end },
+		{ 1.75, function() mine("WOUND", "", 0, 1, swing) end },
 		{ 1.3, function() incoming("player", "WOUND", "RESIST", 88, 32) end },
 		{ 1.45, function() incoming("pet", "WOUND", "", 57, 1) end },
 		{ 1.6, function() incoming("player", "ENERGIZE", "", 25) end },
@@ -960,7 +1013,8 @@ local defaults = {
 	incoming = true, outgoing = true, notices = true,
 	heals = true, power = true, pet = true, reactive = true,
 	size = 20,
-	iconsIn = true, iconsOut = true, others = false,
+	outWhere = "side",   -- your hits: "side" (right of you), "plate" (over the enemy's nameplate), "both"
+	iconsIn = true, iconsOut = true,
 	logFilter = true,   -- select OxUI's combat log filter at logout (CombatLog.lua)
 }
 A.CT_DEFAULTS = defaults   -- the import checks against these
@@ -982,12 +1036,15 @@ local function applyTune()
 	for _, key in ipairs({ "incoming", "outgoing" }) do
 		LANES[key].h = A.Tune("ct.rise")
 	end
-	for _, lane in pairs(lanes) do
+	LANES.plate.h, PLATE_UP = A.Tune("ct.plateRise"), A.Tune("ct.plateUp")
+	local function retime(lane)
 		local spec = lane.spec
 		lane.dur = spec.dur or DUR
 		lane.speed = (spec.h - 20) / lane.dur
 		lane.frame:SetSize(spec.w, spec.h)
 	end
+	for _, lane in pairs(lanes) do retime(lane) end
+	for plate, lane in pairs(plateLanes) do retime(lane); placePlateLane(plate, lane) end
 end
 local function liveTune()
 	applyTune()
@@ -996,6 +1053,8 @@ end
 local tenths = function(v) return format("%.1f s", v / 10) end
 A.Tunable(P, "ct.dur",   "Time on screen", 17, 8, 40, 1, { fmt = tenths, live = liveTune })
 A.Tunable(P, "ct.rise",  "Rise distance", 170, 60, 400, 10, { fmt = A.PX, live = liveTune })
+A.Tunable(P, "ct.plateUp", "Height over nameplates", 46, 0, 120, 2, { fmt = A.PX, live = liveTune })
+A.Tunable(P, "ct.plateRise", "Rise distance over nameplates", 90, 40, 300, 10, { fmt = A.PX, live = liveTune })
 A.Tunable(P, "ct.max",   "Lines at once, per lane", 14, 4, 30, 1, { live = liveTune })
 A.Tunable(P, "ct.crit",  "Crit size", 135, 100, 200, 5, { fmt = A.PCT, live = liveTune })
 A.Tunable(P, "ct.merge", "Merge like hits within", 5, 0, 20, 1, { live = liveTune,
@@ -1029,7 +1088,7 @@ A.Module("combattext", function()
 			C_Timer.After(0.3, function()
 				if line.claimed or not A.CombatLog.Active() then return end
 				line.claimed = true
-				outgoing("MISS", nil, nil, nil, line, false)
+				outgoing("MISS", nil, nil, nil, line, false, nil, plateOf("target"))
 			end)
 		end
 		tev:RegisterEvent("UNIT_COMBAT")
@@ -1070,10 +1129,12 @@ A.Module("combattext", function()
 				end
 			end
 			for _, r in ipairs(list) do
-				outgoing(r[1], r[2], r[3], r[4], r.line, r.plate, r.at)
+				outgoing(r[1], r[2], r[3], r[4], r.line, r.plate, r.at, r.over)
 			end
 		end
-		tev:SetScript("OnEvent", function(_, _, unit, action, flag, amount, school)
+		pcall(tev.RegisterEvent, tev, "NAME_PLATE_UNIT_ADDED")
+		tev:SetScript("OnEvent", function(_, event, unit, action, flag, amount, school)
+			if event == "NAME_PLATE_UNIT_ADDED" then clearPlateLane(plateOf(unit)) return end
 			local plate
 			if unit == "target" then
 				plate = false
@@ -1088,7 +1149,8 @@ A.Module("combattext", function()
 				return
 			end
 			if #batch == 0 then C_Timer.After(A.CombatLog.Active() and 0.15 or 0, flush) end
-			batch[#batch + 1] = { action, flag, amount, school, at = GetTime(), plate = plate }
+			batch[#batch + 1] = { action, flag, amount, school, at = GetTime(), plate = plate,
+				over = ct.outWhere ~= "side" and plateOf(unit) or nil }   -- now: a kill takes the plate away
 		end)
 	end
 	if ct.notices then
