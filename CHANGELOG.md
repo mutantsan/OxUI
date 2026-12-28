@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.14.2
+
+Fixed
+
+- Action bars: a slot you dragged a spell out of stayed lit, as if something was still in it.
+- Action bars: casting several spells in a row could make every button flash as if its cooldown had ended. Only the spell whose own cooldown ended flashes now. The class panel's icons follow the same rule.
+
+## 0.14.1
+
+Fixed
+
+- Combat text: Death Mark's damage showed the white-hit icon. It now shows its own, and when two of your damage-over-time effects tick close together, each hit gets the icon of the one it fits best.
+
+## 0.14.0
+
+New
+
+- Class panel: your debuffs on the target show on top of the target frame while they are on, in the order you applied them. As icons, or as icons with a bar like Slice and Dice's. Drop the ones you want into the new "Debuffs on your target" box of the Class panel settings, from your spell book, or a poison from your bags. Move frames moves them.
+
 ## 0.13.1
 
 Fixed

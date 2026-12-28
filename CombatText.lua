@@ -302,7 +302,7 @@ for _, n in ipairs({
 	"Fear", "Howl of Terror", "Polymorph", "Sap", "Blind", "Expose Armor", "Distract",
 	"Hammer of Justice", "Scorpid Sting", "Viper Sting", "Serpent Sting",
 	"Shadow Word: Pain", "Psychic Scream", "Mind Soothe", "Hibernate", "Entangling Roots",
-	"Insect Swarm", "Rend", "Deep Wounds", "Garrote", "Rupture",
+	"Insect Swarm", "Rend", "Deep Wounds", "Garrote", "Rupture", "Death Mark",
 	"Scare Beast", "Freezing Trap", "Immolation Trap",
 }) do NO_DAMAGE[n] = true end
 -- (dots are here too: their ticks come later, so the cast itself is no hit)
@@ -312,6 +312,7 @@ for _, n in ipairs({
 -- physical (bleeds) }. Recasting restarts the beat.
 local DOTS = {
 	["Rend"] = { 3, 21, true }, ["Garrote"] = { 3, 18, true }, ["Rupture"] = { 2, 16, true },
+	["Death Mark"] = { 6, 6, true },   -- one hit, as it ends
 	["Rake"] = { 3, 9, true }, ["Rip"] = { 2, 12, true }, ["Pounce"] = { 3, 18, true },
 	["Corruption"] = { 3, 18 }, ["Curse of Agony"] = { 2, 24 }, ["Immolate"] = { 3, 15 },
 	["Siphon Life"] = { 3, 30 }, ["Shadow Word: Pain"] = { 3, 18 }, ["Devouring Plague"] = { 3, 24 },
@@ -328,20 +329,25 @@ local function plainGUID(unit)
 	return g
 end
 
--- the icon of a DoT of yours whose tick is due now on your target, if any
-local function dotTick(physical)
+-- The icon of a DoT of yours whose tick was due on your target, if any; of several, the
+-- one closest to its beat. at: when the hit came (it may be looked up later).
+local function dotTick(physical, at)
 	local now, guid = GetTime(), plainGUID("target")
+	at = at or now
+	local best, gap
 	for name, d in pairs(dots) do
-		if now > d.last then
+		if now > d.last + 1 then
 			dots[name] = nil
-		elseif d.physical == physical and (not d.guid or not guid or d.guid == guid) then
-			local since = now - d.t0
+		elseif at <= d.last and d.physical == physical and (not d.guid or not guid or d.guid == guid) then
+			local since = at - d.t0
 			if since > d.every - DOT_SLACK then
 				local off = since % d.every
-				if off < DOT_SLACK or d.every - off < DOT_SLACK then return d.icon end
+				off = math.min(off, d.every - off)
+				if off < DOT_SLACK and (not gap or off < gap) then best, gap = d.icon, off end
 			end
 		end
 	end
+	return best
 end
 
 -- Next-swing strikes: on this client they report a hidden zero placeholder and
@@ -600,7 +606,7 @@ local function lineIcon(line, physical, school, at)
 	if ALL_PHYSICAL and not physical then
 		return school == 8 and (k == "direct" or k == "tick") and poisonIcon(k == "tick") or nil
 	end
-	if k == "tick" then return dotTick(physical) or take(harmful, physical, at) end
+	if k == "tick" then return dotTick(physical, at) or take(harmful, physical, at) end
 	if k == "direct" and physical then return strike(at or GetTime()) end
 	if k == "direct" or k == "ranged" then return take(harmful, physical, at) end
 end
@@ -654,7 +660,7 @@ local function outgoing(action, flag, amount, school, line, plate, at)
 				opts.color, opts.scale, opts.pop = DIM, 0.7, nil   -- someone else's
 			else
 				-- no log: a tick of one of your DoTs first, then the cast it most likely came from
-				icon = dotTick(physical) or not (ALL_PHYSICAL and not physical) and take(harmful, physical, at) or nil
+				icon = dotTick(physical, at) or not (ALL_PHYSICAL and not physical) and take(harmful, physical, at) or nil
 				if not icon and ALL_PHYSICAL and s == 8 and attacking() then icon = poisonIcon(false) end
 				if not ownHit(physical, icon) then
 					if not ct.others then return end

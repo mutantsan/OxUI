@@ -1047,10 +1047,29 @@ end
 ---------------------------------------------------------------------------
 -- Positions and move mode
 ---------------------------------------------------------------------------
+local lift = 0   -- room for the debuffs on top of the target frame (Debuffs.lua)
 local function place(f)
 	local p = A.db.pos[f.key] or DEFAULT_POS[f.key]
 	f:ClearAllPoints()
-	f:SetPoint(p[1], _G[p[2]] or UIParent, p[3], p[4], p[5])
+	f:SetPoint(p[1], _G[p[2]] or UIParent, p[3], p[4],
+		p[5] + (f.key == "focus" and not A.db.pos.focus and lift or 0))
+end
+
+-- The focus frame, over the target frame unless you moved it, goes up by that much.
+local liftLater
+function A.LiftFocus(h)
+	if h == lift and not liftLater then return end
+	lift = h
+	if not frames.focus or A.moving then return end
+	if not InCombatLockdown() then place(frames.focus) return end
+	if liftLater then return end   -- the focus frame can't move in combat
+	liftLater = CreateFrame("Frame")
+	liftLater:RegisterEvent("PLAYER_REGEN_ENABLED")
+	liftLater:SetScript("OnEvent", function(self)
+		self:UnregisterAllEvents()
+		liftLater = nil
+		place(frames.focus)
+	end)
 end
 
 local LABEL = { player = "Player", target = "Target", tot = "Target of target", focus = "Focus", pet = "Pet", party = "Party" }

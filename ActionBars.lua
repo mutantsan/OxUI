@@ -81,8 +81,7 @@ end
 
 ---------------------------------------------------------------------------
 -- Ready flash: when a real cooldown (longer than the global one) runs out,
--- the icon flashes once. Timed from when the cooldown was first set, since
--- the cooldown's own numbers can be secret on this client.
+-- the icon flashes once. Its numbers can be secret on this client, so they are never read.
 ---------------------------------------------------------------------------
 local function buildFlash(btn, icon)
 	local f = CreateFrame("Frame", nil, btn)
@@ -112,24 +111,59 @@ local function buildFlash(btn, icon)
 end
 A.ReadyFlash = buildFlash   -- the class panel's icons flash the same way
 
+-- What is left of a button's own cooldown, without the global one: a duration object,
+-- handed to a cooldown frame unread. Nil for an empty slot.
+local function ownCooldown(btn)
+	if btn.action then
+		if not HasAction(btn.action) then return end
+		return C_ActionBar.GetActionCooldownDuration(btn.action, true)
+	end
+	local spell = btn.spellID   -- stance buttons carry theirs
+	if not spell and (btn:GetName() or ""):find("^PetActionButton") then
+		spell = select(7, GetPetActionInfo(btn:GetID()))
+	end
+	if spell then return C_Spell.GetSpellCooldownDuration(spell, true) end
+end
+
+-- The button's own sweep also runs for the global cooldown, and casts in a row restart it
+-- before it ends, so it can't tell the two apart. An unseen timer without the global
+-- cooldown runs beside it and says when to flash.
 local function hookFlash(btn, icon, cd)
 	if not cd then return end
-	local anim
-	local function mark() if not cd.oxSince then cd.oxSince = GetTime() end end
-	for _, m in ipairs({ "SetCooldown", "SetCooldownDuration", "SetCooldownFromDurationObject",
-	                     "SetCooldownUNIX" }) do
-		if cd[m] then hooksecurefunc(cd, m, mark) end
-	end
-	if cd.Clear then hooksecurefunc(cd, "Clear", function() cd.oxSince = nil end) end
-	cd:HookScript("OnCooldownDone", function()
-		local since = cd.oxSince
-		cd.oxSince = nil
-		if not since or GetTime() - since < 2.2 then return end   -- the global cooldown
+	local anim, since
+	local timer = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
+	if not timer.SetCooldownFromDurationObject then timer:Hide() return end
+	timer.noCooldownCount = true   -- no numbers from cooldown count addons
+	timer:SetAllPoints(icon)
+	timer:SetDrawSwipe(false)
+	timer:SetDrawEdge(false)
+	timer:SetDrawBling(false)
+	timer:SetHideCountdownNumbers(true)
+	timer:EnableMouse(false)
+	timer:Hide()
+	timer:HookScript("OnShow", function() since = GetTime() end)
+	timer:HookScript("OnCooldownDone", function()
+		local from = since
+		since = nil
+		timer:Hide()
+		if not from or GetTime() - from < 2.2 then return end   -- too short to be worth a flash
 		if A.db.readyFlash == false or not btn:IsVisible() then return end
 		anim = anim or buildFlash(btn, icon)
 		anim:Stop()
 		anim:Play()
 	end)
+	local function sync()
+		local ok, left = pcall(ownCooldown, btn)
+		if not (ok and left and pcall(timer.SetCooldownFromDurationObject, timer, left, true)) then
+			timer:Clear()
+			timer:Hide()
+		end
+	end
+	for _, m in ipairs({ "SetCooldown", "SetCooldownDuration", "SetCooldownFromDurationObject",
+	                     "SetCooldownUNIX", "Clear" }) do
+		if cd[m] then hooksecurefunc(cd, m, sync) end
+	end
+	sync()
 end
 
 local skinned = {}
@@ -186,6 +220,9 @@ local function skinButton(btn)
 	hooksecurefunc(btn, "SetButtonState", function(b, st) press:SetShown(st == "PUSHED") end)
 	btn:HookScript("OnMouseDown", function() press:Show() end)
 	btn:HookScript("OnMouseUp", function() press:Hide() end)
+	-- a drag swallows the mouse up: without these the slot a spell left stays lit
+	btn:HookScript("OnDragStart", function() press:Hide() end)
+	btn:HookScript("OnReceiveDrag", function() press:Hide() end)
 	btn:HookScript("OnHide", function() press:Hide() end)
 	wash(btn.GetCheckedTexture and btn:GetCheckedTexture(), a[1], a[2], a[3], 0.30, icon)
 

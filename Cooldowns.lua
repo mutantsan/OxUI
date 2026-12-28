@@ -74,6 +74,12 @@ local function known(id)
 	return false
 end
 
+-- the spell's ID and icon, when you know it (target debuffs)
+function A.KnownSpell(name)
+	local id, icon = spellInfo(name)
+	if known(id) then return id, icon end
+end
+
 -- first known spell of a list; `prefer` (the one you used last) goes first
 local function firstKnown(list, prefer)
 	if prefer then
@@ -810,7 +816,7 @@ local function applyCooldown(b)
 	if info and plainVal(info.isOnGCD) and info.isOnGCD then return end   -- keep what is shown
 	local getDur = C_Spell and C_Spell.GetSpellCooldownDuration
 	if getDur and b.cd.SetCooldownFromDurationObject then
-		local ok, d = pcall(getDur, spell)
+		local ok, d = pcall(getDur, spell, true)   -- true: without the global cooldown
 		if ok and d and pcall(b.cd.SetCooldownFromDurationObject, b.cd, d, true) then return end
 	end
 	-- last try: hand the hidden numbers over as they are
@@ -1937,6 +1943,7 @@ local function stopDemo()
 	for _, b in ipairs(allButtons) do b.far, b.since = false, nil; b.cd:Clear() end
 	wipe(main)
 	updateCooldowns(); updateRange(); updateMain(); fade()
+	if A.PreviewDebuffs then A.PreviewDebuffs(false) end
 	local done = demoDone
 	demoDone = nil
 	if done then done() end
@@ -1957,6 +1964,7 @@ function A.PreviewCooldowns(onDone)
 	end
 	demoIcons()
 	fade()
+	if A.PreviewDebuffs then A.PreviewDebuffs(true) end
 	if A.db.modules.castbar ~= false and A.PreviewCastBar then A.PreviewCastBar() end
 	demoTimer = C_Timer.NewTimer(DEMO_TIME, stopDemo)
 	return true
@@ -2081,6 +2089,7 @@ end
 
 function A.ResetCooldownSpells()
 	A.char.cdSpells, A.char.cdRemind, A.char.cdWas = nil, nil, nil
+	A.ResetDebuffs()
 	spellsChanged()
 end
 

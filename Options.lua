@@ -512,8 +512,9 @@ local function choice(parent, text, getOptions, get, set)
 end
 
 ---------------------------------------------------------------------------
--- Spell picker for the class panel: five boxes (short row, long row,
--- consumables, reminders, hidden).
+-- Spell picker for the class panel: six boxes (short row, long row,
+-- consumables, reminders, target debuffs, hidden). The debuffs are a list of their own
+-- (Debuffs.lua): a spell can be there and in a row, and a click takes it out.
 -- Click hides or shows a spell, right-click sets a consumable's reminder (amber
 -- corner: on), dragging moves it, dragging it out of the window
 -- removes it; spells from the spell book and items from the bags can be dropped in.
@@ -522,8 +523,12 @@ end
 local function spellPicker(parent)
 	local WIDTH, HEIGHT, PAD, SPACE = 352, 70, 5, 4
 	local holder = CreateFrame("Frame", nil, parent)
-	holder:SetSize(WIDTH, 5 * (HEIGHT + 26))
+	holder:SetSize(WIDTH, 6 * (HEIGHT + 26))
 	local zones = {}
+	local function fits(name, row)
+		if row == "debuff" then return A.DebuffFits(name) end
+		return A.CooldownFits(name, row)
+	end
 	local dragged   -- { name, row } while an icon is on the cursor
 
 	local ghost = CreateFrame("Frame", nil, holder)
@@ -585,7 +590,7 @@ local function spellPicker(parent)
 		ghost:ClearAllPoints()
 		ghost:SetPoint("CENTER", holder, "TOPLEFT", x, -y)
 		local z = zoneUnder()
-		showMarker(z and dragged and A.CooldownFits(dragged.name, z.row) and z or nil)
+		showMarker(z and dragged and (dragged.row ~= "debuff" or z.row == "debuff") and fits(dragged.name, z.row) and z or nil)
 		-- outside the window: letting go removes it
 		local out = not win:IsMouseOver()
 		gtex:SetDesaturated(out)
@@ -596,7 +601,10 @@ local function spellPicker(parent)
 	local function takeCursor(z)
 		local kind, item, _, id = GetCursorInfo()
 		local before = gapIn(z)
-		if kind == "item" and item then
+		if z.row == "debuff" and (kind == "item" and item or kind == "spell" and id) then
+			local name = kind == "item" and "item:" .. item or C_Spell.GetSpellName(id)
+			if name and A.AddDebuff(name, before) then ClearCursor() end
+		elseif kind == "item" and item then
 			if A.AddCooldownItem(item, z.row, before) then ClearCursor() end
 		elseif kind == "spell" and id then
 			if A.AddCooldownSpell(id, z.row, before) then ClearCursor() end
@@ -635,12 +643,13 @@ local function spellPicker(parent)
 			end
 			if takeCursor(z) then return end
 			GameTooltip:Hide()
-			A.ToggleCooldownSpell(self.spell.name, z.row)
+			if z.row == "debuff" then A.RemoveDebuff(self.spell.name)
+			else A.ToggleCooldownSpell(self.spell.name, z.row) end
 			holder.refresh()
 		end)
 		b:SetScript("OnReceiveDrag", function() takeCursor(z) end)
 		b:SetScript("OnDragStart", function(self)
-			dragged = { name = self.spell.name }
+			dragged = { name = self.spell.name, row = z.row }
 			GameTooltip:Hide()
 			gtex:SetTexture(self.spell.icon)
 			self:SetAlpha(0.3)
@@ -648,12 +657,15 @@ local function spellPicker(parent)
 		end)
 		b:SetScript("OnDragStop", function()
 			if not dragged then return end
-			local name, to = dragged.name, zoneUnder()
+			local name, from, to = dragged.name, dragged.row, zoneUnder()
 			local before
 			if to then before = gapIn(to) end
 			local out = not win:IsMouseOver()
 			stopDrag()
-			if to then A.MoveCooldownSpell(name, to.row, before)
+			if to and to.row == "debuff" then A.AddDebuff(name, before)   -- also stays in its row
+			elseif from == "debuff" then
+				if out then A.RemoveDebuff(name) end
+			elseif to then A.MoveCooldownSpell(name, to.row, before)
 			elseif out then A.RemoveCooldownSpell(name) end
 			holder.refresh()
 		end)
@@ -661,7 +673,7 @@ local function spellPicker(parent)
 			if dragged then return end
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			A.CooldownTip(self.spell)
-			GameTooltip:AddLine((z.row == "hidden" and "Click to show it" or "Click to hide it") .. ", drag to move it.",
+			GameTooltip:AddLine((z.row == "hidden" and "Click to show it" or z.row == "debuff" and "Click to remove it" or "Click to hide it") .. ", drag to move it.",
 				A.C.amber[1], A.C.amber[2], A.C.amber[3])
 			local on
 			if z.row == "consume" then on = A.ConsumableReminds(self.spell.name) end
@@ -670,7 +682,7 @@ local function spellPicker(parent)
 					or "Only when needed. Right-click: glow when missing.", A.C.amber[1], A.C.amber[2], A.C.amber[3])
 			end
 			local own = self.spell.kind == "own"
-			if not (own and z.row == "hidden") then
+			if z.row ~= "debuff" and not (own and z.row == "hidden") then
 				GameTooltip:AddLine("Drag it out of the window to " .. (own and "hide" or "remove") .. " it.", A.C.amber[1], A.C.amber[2], A.C.amber[3])
 			end
 			GameTooltip:Show()
@@ -683,6 +695,7 @@ local function spellPicker(parent)
 	for i, def in ipairs({ { "short", "Short cooldowns", DROP }, { "long", "Long cooldowns", DROP },
 		{ "consume", "Consumables", "Drop elixirs, food, poisons, oils and stones here. Click them on their own bar to use them; they glow while missing on you or your weapon. Right-click one here to turn its glow on or off." },
 		{ "remind", "Reminders", "Drop your own buffs from the spell book here. They show in the panel's top row and glow while missing." },
+		{ "debuff", "Debuffs on your target", "Drop spells from your spell book here, or a poison from your bags. While yours is on the target it shows above the target frame, the first one applied on top (icons: on the left)." },
 		{ "hidden", "Hidden", DROP } }) do
 		local z = CreateFrame("Frame", nil, holder)
 		z:SetSize(WIDTH, HEIGHT)
@@ -713,7 +726,7 @@ local function spellPicker(parent)
 		if dragged then return end
 		local rows = A.CooldownSpells and A.CooldownSpells() or {}
 		for _, z in ipairs(zones) do
-			z.items = rows[z.row] or {}
+			z.items = z.row == "debuff" and A.DebuffSpells() or rows[z.row] or {}
 			-- smaller icons when they would not fit the box
 			local n = #z.items
 			z.size = 30
@@ -968,10 +981,18 @@ GROUPS = {
 			function(v) A.db.cdBuffTime = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
 			"For spells and trinkets that give you a buff: its time shows first, in amber." },
 		{ "heading", "Spells and items" },
-		{ "spells", "Short cooldowns, long cooldowns, consumables, trinkets, potions, reminders, missing buffs, hidden spells" },
+		{ "spells", "Short cooldowns, long cooldowns, consumables, trinkets, potions, reminders, missing buffs, target debuffs, hidden spells" },
 		{ "button", "Reset spells", function()
 			confirm("Put this character's spells and items back to the default rows?", "Reset", A.ResetCooldownSpells)
 		end },
+		{ "choice", "Debuffs above the target frame", function()
+			return { { "icons", "Icons" }, { "bars", "Icons with bars" }, { "off", "Off" } }
+		end, function() return A.db.debuffs.on and A.db.debuffs.look or "off" end,
+			function(v)
+				A.db.debuffs.on = v ~= "off"
+				if v ~= "off" then A.db.debuffs.look = v end
+				A.DebuffsRefresh()
+			end },
 		{ "check", "Time left on consumables", function() return A.db.consTime ~= false end,
 			function(v) A.db.consTime = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
 			"Oils and stones show it once you apply them from this bar." },

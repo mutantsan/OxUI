@@ -483,6 +483,7 @@ local defaults = {
 	windowArt = true,   -- line drawings in the quest and NPC windows
 	readyFlash = true,  -- flash a button once when its cooldown ends
 	consTime = true,    -- consumables: time left on the icon
+	debuffs = { on = true, look = "icons" },   -- your debuffs over the target frame (which ones: per character)
 	consSwap = false,   -- consumables row: left-click coats the off hand
 	cdOOC = 55,         -- class panel opacity out of combat, percent (0: hidden)
 	modules = { minimap = true, tooltip = true, chat = true, unitframes = true, actionbars = true,
@@ -1067,7 +1068,7 @@ function A.AuraContainer(parent, o)
 	c:SetSize(1, 1)
 	c.oxButtons, c.oxOpts = {}, o
 	local layout = {
-		elementSpacing = o.gap or 3, lineSpacing = 3, groupLineSpacing = 3,
+		elementSpacing = o.gap or 3, lineSpacing = o.lineGap or 3, groupLineSpacing = o.lineGap or 3,
 		elementWidth = o.w, elementHeight = o.h, maximumLineSize = math.huge,
 	}
 	local okG, err = pcall(function()
