@@ -7,6 +7,8 @@
 
 local _, A = ...
 
+local preview   -- the sample frames, below
+
 local function fade(r) if r and r.SetAlpha then r:SetAlpha(0) end end
 
 local function isRaidFrame(frame)
@@ -22,22 +24,6 @@ local function font(fs, size, flags)
 	A.SetNameFont(fs, A.FONT_BODY, A.FS(size or s or 10), flags or "OUTLINE")
 end
 
--- Health bar style (db.raidBar): "auto" follows the unit frames' blood setting,
--- "blood", "bar" (smooth) and "flat" are the same in every OxUI style.
-local function blood()
-	local s = A.db.raidBar or "auto"
-	if s == "auto" then return A.db.bloodHealth ~= false end
-	return s == "blood"
-end
-local function healthTexture()
-	local s = A.db.raidBar or "auto"
-	if s == "blood" then return A.MEDIA .. "blood" end
-	if s == "bar" then return A.MEDIA .. "bar" end
-	if s == "flat" then return A.WHITE end
-	return blood() and A.BLOOD or A.BAR
-end
-local function plainColor() return blood() and A.C.blood or A.C.health end
-
 -- Textures, colors behind the bars and fonts. Again after every setup by
 -- Blizzard (it puts its own back) and when a setting changes.
 local function dress(frame)
@@ -48,7 +34,7 @@ local function dress(frame)
 	end
 	local hp, pw = frame.healthBar, frame.powerBar
 	if hp then
-		hp:SetStatusBarTexture(healthTexture())
+		hp:SetStatusBarTexture(A.BLOOD)   -- the look's, as on the unit frames
 		if hp.background then hp.background:SetTexture(A.WHITE); hp.background:SetVertexColor(A.C.trough[1], A.C.trough[2], A.C.trough[3], 1) end
 	end
 	if pw then
@@ -57,6 +43,34 @@ local function dress(frame)
 	end
 	font(frame.name, A.db.raidName or 10, "OUTLINE")
 	font(frame.statusText, 9, "OUTLINE")
+end
+
+-- "Players' full names" off: just the first one. Blizzard writes both.
+local function setName(frame)
+	if A.db.raidFullNames ~= false or not frame.oxSkin or not frame.unit or not frame.name then return end
+	pcall(function()
+		if not UnitIsPlayer(frame.unit) then return end
+		local ok, first = pcall(NameUtil and NameUtil.GetUnitFirstName or UnitName, frame.unit)
+		if not ok then first = UnitName(frame.unit) end
+		if first ~= nil then frame.name:SetText(first) end
+	end)
+end
+
+-- Buffs and debuffs on the frames: the game's own two settings.
+local AURAS = { buffs = "raidFramesDisplayBuffs", debuffs = "raidFramesDisplayDebuffs" }
+function A.RaidAuras(which)
+	local ok, v = pcall(C_CVar.GetCVar, AURAS[which])
+	return not ok or v ~= "0"
+end
+
+-- True if the game took it. Blizzard redraws the frames on the spot, on our account: the
+-- caller asks for a reload, which makes them its own again.
+function A.SetRaidAuras(which, on)
+	if InCombatLockdown() then A.Print("can't change that in combat.") return false end
+	pcall(C_CVar.SetCVar, AURAS[which], on and "1" or "0")
+	if A.RaidAuras(which) ~= on then A.Print("the game refused the change.") return false end
+	preview.refresh()
+	return true
 end
 
 -- thin frame on top of the bars (Blizzard's selection / aggro glow stay outside it)
@@ -85,17 +99,15 @@ local function setup(frame)
 	if isRaidFrame(frame) and frame.oxSkin then dress(frame) else skin(frame) end
 end
 
--- Health: class colors stay; Blizzard's plain green becomes the style's color
--- (crimson with blood bars).
+-- Health: class colors stay; Blizzard's plain green becomes the look's
+-- health color, as on the unit frames.
 local function healthColor(frame)
 	if not frame.oxSkin or not frame.healthBar then return end
 	local ok, r, g, b = pcall(frame.healthBar.GetStatusBarColor, frame.healthBar)
 	if not ok then return end
 	local okG, plainGreen = pcall(function() return r < 0.05 and g > 0.95 and b < 0.05 end)
 	if okG and plainGreen then
-		local c = plainColor()
-		frame.healthBar:SetStatusBarColor(c[1], c[2], c[3])
-		frame.oxPlain = c   -- to find it again when the bar style changes
+		frame.healthBar:SetStatusBarColor(A.C.blood[1], A.C.blood[2], A.C.blood[3])
 	elseif okG and A.Style() == "bw" then
 		-- Black'n'White: class (and any other) colors become their brightness in grey
 		local okL, l = pcall(function() return 0.3 * r + 0.59 * g + 0.11 * b end)
@@ -133,13 +145,11 @@ local SAMPLES = {
 	{ "Wren Holloway", "ROGUE", 0.7, "ENERGY" },
 	{ "Tamsin Reed", "PALADIN", 0.25, "MANA" },
 }
-local W, H, POW = 100, 44, 6
-local preview = A.SidePreview(function(board)
+local POW = 6
+preview = A.SidePreview(function(board)
 	board.members = {}
 	for i = 1, #SAMPLES do
 		local f = CreateFrame("Frame", nil, board)
-		f:SetSize(W, H)
-		f:SetPoint("LEFT", board, "LEFT", 0, ((#SAMPLES + 1) / 2 - i) * (H + 6))
 		f.background = f:CreateTexture(nil, "BACKGROUND")
 		f.background:SetAllPoints()
 		f.healthBar = CreateFrame("StatusBar", nil, f)
@@ -153,20 +163,38 @@ local preview = A.SidePreview(function(board)
 		f.name:SetPoint("TOPRIGHT", -3, -3)
 		f.name:SetJustifyH("LEFT")
 		f.name:SetWordWrap(false)
+		f.auras = {}
+		for j, icon in ipairs({ "Spell_Shadow_CurseOfTounges", "Spell_Fire_Immolation", "Spell_Holy_Renew", "Spell_Holy_PowerWordShield" }) do
+			local t = f.healthBar:CreateTexture(nil, "OVERLAY")
+			t:SetTexture("Interface\\Icons\\" .. icon)
+			t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			t:SetSize(11, 11)
+			-- debuffs on the left, buffs on the right
+			if j <= 2 then t:SetPoint("BOTTOMLEFT", 2 + (j - 1) * 12, 2) else t:SetPoint("BOTTOMRIGHT", -2 - (j - 3) * 12, 2) end
+			f.auras[j] = t
+		end
 		addEdge(f)
 		board.members[i] = f
 	end
 end, function(board)
 	local ok, class = pcall(function() return C_CVar.GetCVarBool("raidFramesDisplayClassColor") end)
+	-- as large as the real ones
+	local k = UIParent:GetEffectiveScale() / board:GetEffectiveScale()
+	local w, h = A.RaidSize()
 	for i, d in ipairs(SAMPLES) do
 		local f = board.members[i]
+		f:SetScale(k)
+		f:SetSize(w, h)
+		f:ClearAllPoints()
+		f:SetPoint("LEFT", board, "LEFT", 0, ((#SAMPLES + 1) / 2 - i) * (h + 6))
 		dress(f)
-		f.name:SetText(d[1])
+		f.name:SetText(A.db.raidFullNames ~= false and d[1] or d[1]:match("^%S+"))
+		for j, t in ipairs(f.auras) do t:SetShown(A.RaidAuras(j <= 2 and "debuffs" or "buffs")) end
 		f.healthBar:SetMinMaxValues(0, 1)
 		f.healthBar:SetValue(d[3])
 		local r, g, b
 		if ok and class then r, g, b = A.ClassColor(d[2]) end
-		local c = r and { r, g, b } or plainColor()
+		local c = r and { r, g, b } or A.C.blood
 		f.healthBar:SetStatusBarColor(c[1], c[2], c[3])
 		c = POWER[d[4]]
 		f.powerBar:SetMinMaxValues(0, 1)
@@ -181,19 +209,10 @@ function A.RaidRefresh()
 	preview.refresh()
 	for _, f in ipairs(skinned) do
 		dress(f)
-		local old = f.oxPlain
-		if old then
-			-- only bars still in our color; the client may hide the value
-			local ok, same = pcall(function()
-				local r, g, b = f.healthBar:GetStatusBarColor()
-				return math.abs(r - old[1]) + math.abs(g - old[2]) + math.abs(b - old[3]) < 0.02
-			end)
-			if ok and same then
-				local c = plainColor()
-				f.healthBar:SetStatusBarColor(c[1], c[2], c[3])
-				f.oxPlain = c
-			end
-		end
+		if A.db.raidFullNames ~= false then
+			-- back to what Blizzard writes
+			if f.unit and f.name then pcall(function() f.name:SetText(GetUnitName(f.unit)) end) end
+		else setName(f) end
 	end
 end
 
@@ -205,8 +224,10 @@ A.Module("raidframes", function()
 			skin(f)
 			healthColor(f)
 			powerColor(f)
+			setName(f)
 		end)
 	end
+	if CompactUnitFrame_UpdateName then hooksecurefunc("CompactUnitFrame_UpdateName", setName) end
 	if CompactUnitFrame_UpdateHealthColor then hooksecurefunc("CompactUnitFrame_UpdateHealthColor", healthColor) end
 	if CompactUnitFrame_UpdatePowerColor then hooksecurefunc("CompactUnitFrame_UpdatePowerColor", powerColor) end
 	if CompactRaidGroup_InitializeForGroup then hooksecurefunc("CompactRaidGroup_InitializeForGroup", groupTitles) end

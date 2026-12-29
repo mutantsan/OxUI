@@ -521,6 +521,43 @@ local function saveAndApply(info)
 	return true
 end
 
+-- Raid frames: their width and height are Edit Mode's, kept there as what is over the
+-- smallest. Written to the layout only; Blizzard lays the frames out at the next load
+-- (sized from here, its raid code would no longer be trusted in combat).
+local RAID_MIN = { w = 72, h = 36 }
+local function raidSystem(layout)
+	local S, I = Enum.EditModeSystem or {}, Enum.EditModeUnitFrameSystemIndices or {}
+	for _, sys in ipairs(layout and layout.systems or {}) do
+		if sys.system == (S.UnitFrame or 3) and sys.systemIndex == (I.Raid or 5) then return sys end
+	end
+end
+local function raidSetting(sys, which)
+	local E = Enum.EditModeUnitFrameSetting or {}
+	local id = which == "w" and (E.FrameWidth or 10) or which == "h" and (E.FrameHeight or 11)
+	for _, st in ipairs(sys and sys.settings or {}) do if st.setting == id then return st end end
+end
+
+-- width, height; the smallest on a Blizzard preset, which can't be read here
+function A.RaidSize()
+	local _, layout = activeLayout(true)
+	local sys = raidSystem(layout)
+	local w, h = raidSetting(sys, "w"), raidSetting(sys, "h")
+	return RAID_MIN.w + (w and w.value or 0), RAID_MIN.h + (h and h.value or 0)
+end
+
+-- which: "w" or "h". True if Edit Mode took it.
+function A.SetRaidSize(which, v)
+	if InCombatLockdown() then A.Print("can't change Edit Mode in combat.") return false end
+	local info, layout, why = activeLayout()
+	if not info then A.Print(why) return false end
+	local st = raidSetting(raidSystem(layout), which)
+	if not st then A.Print("no raid frames in your Edit Mode layout.") return false end
+	st.value = v - RAID_MIN[which]
+	local ok, err = pcall(C_EditMode.SaveLayouts, info)
+	if not ok then A.Print("Edit Mode refused the change: " .. tostring(err)) return false end
+	return true
+end
+
 ---------------------------------------------------------------------------
 -- Line up: a fixed arrangement built from the bars' current sizes and order,
 -- never from earlier positions, so pressing it again can't drift.
@@ -1011,7 +1048,7 @@ end
 A.Tunable("Action bars", "ab.hotkey", "Keybind text size", 14, 8, 22, 1, { live = liveText })
 A.Tunable("Action bars", "ab.count", "Charge / count text size", 12, 8, 20, 1, { live = liveText })
 A.Tunable("Action bars", "ab.rowGap", "Gap between bar rows", 3, 0, 20, 1, { fmt = A.PX, live = liveGaps })
-A.Tunable("Action bars", "ab.sideGap", "Gap to the side blocks", 6, 0, 40, 1, { fmt = A.PX, live = liveGaps })
+A.Tunable("Action bars", "ab.sideGap", "Gap to the side bars", 6, 0, 40, 1, { fmt = A.PX, live = liveGaps })
 
 A.Module("actionbars", function()
 	ROW_GAP, SIDE_GAP = A.Tune("ab.rowGap"), A.Tune("ab.sideGap")

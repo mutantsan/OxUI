@@ -727,7 +727,7 @@ local function well(f, around, art)
 	bg:SetAllPoints(around)
 	bg:SetColorTexture(0, 0, 0, 0.28)
 	A.Frame(f, 10, true):SetAllPoints(around)
-	if art and A.db.windowArt ~= false then
+	if art and A.db.modules.windowart ~= false then
 		local t = f:CreateTexture(nil, "BACKGROUND", nil, -5)
 		t:SetTexture(A.MEDIA .. "art-" .. art)
 		local size, l, r, top, bottom, alpha, x, y = unpack(ART[art])
@@ -1109,6 +1109,9 @@ A.RegisterSkin("Blizzard_TrainerUI", function()
 		bg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)
 	end)
 end, "Class, profession and pet trainers.", "Trainer")
+
+-- the drawings have a switch of their own on the Modules page; well() draws them
+A.Module("windowart", function() end)
 
 ---------------------------------------------------------------------------
 A.Module("skins", function()

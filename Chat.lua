@@ -665,10 +665,9 @@ A.Tunable(P, "chat.bg",    "Background opacity", 90, 0, 100, 5, { fmt = A.PCT, l
 end })
 local chatOn   -- the part is running (the live sliders leave Blizzard's chat alone otherwise)
 local function liveTabs()
-	TAB_W, ICON_SZ = A.Tune("chat.tabW"), A.Tune("chat.icon")
+	ICON_SZ = A.Tune("chat.icon")
 	if chatOn then A.StyleChatTabs() end
 end
-A.Tunable(P, "chat.tabW",  "Tab width", 38, 26, 60, 1, { fmt = A.PX, live = liveTabs })
 A.Tunable(P, "chat.icon",  "Tab icon size", 18, 12, 28, 1, { fmt = A.PX, live = liveTabs })
 A.Tunable(P, "chat.sb",    "Scroll bar width", 5, 2, 12, 1, { fmt = A.PX, live = function(v)
 	SB_W = v
@@ -680,7 +679,7 @@ end })
 
 A.Module("chat", function()
 	chatOn = true
-	BG_ALPHA, TAB_W = A.Tune("chat.bg") / 100, A.Tune("chat.tabW")
+	BG_ALPHA = A.Tune("chat.bg") / 100
 	ICON_SZ, SB_W = A.Tune("chat.icon"), A.Tune("chat.sb")
 	A.FrameChats()
 	-- moved in move mode: our spot wins over Edit Mode's; reset hands it back

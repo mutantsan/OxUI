@@ -347,7 +347,7 @@ local function placeTimers()
 	local w = map and (map:GetWidth() or 0) * map:GetEffectiveScale() / UIParent:GetEffectiveScale() or 0
 	local p = A.db.pos.timedquests
 	local room = map and not p and roomBelow(map)
-	if room and A.OwnArt() and A.db.warHorns ~= false then o = o + 12 end   -- clear of the map's spikes
+	if room and A.OwnArt() then o = o + 12 end   -- clear of the map's spikes
 	-- the row with its casing; a little smaller when the gap is tight
 	local tall = math.max(TIMER_ICON + 4, A.Iron() and TIMER_H * 28 / 12 or TIMER_H + 6)
 	local s = room and math.max(0.7, math.min(1, room / tall)) or 1

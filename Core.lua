@@ -21,9 +21,9 @@ A.C = {
 	steel     = { 0.27, 0.52, 0.70 },   -- progress fills: muted steel blue
 	text      = { 0.95, 0.92, 0.82 },   -- light labels on dark panels
 	trough    = { 0.09, 0.21, 0.14 },   -- unit frame bar backgrounds
-	blood     = { 0.62, 0.08, 0.06 },   -- "blood health bars" fill
+	blood     = { 0.62, 0.08, 0.06 },   -- health bars: the crimson fill
 	-- unit bars: all deep enough to carry white outlined text
-	health    = { 0.22, 0.58, 0.18 },   -- your own health (blood off)
+	health    = { 0.22, 0.58, 0.18 },   -- your own strip on the health bar
 	hostile   = { 0.72, 0.17, 0.12 },
 	neutral   = { 0.64, 0.45, 0.07 },
 	friendly  = { 0.22, 0.58, 0.18 },
@@ -474,23 +474,20 @@ local defaults = {
 	coords  = true,     -- coordinates in the minimap footer
 	hideBags = true,    -- hide the bag buttons next to the micro menu
 	style = "tokyo",    -- look: a flat theme, "iron", "gold", "warcamp", "warband", "wire", "void", "shinobi" or "thirdwar"; see A.STYLES
-	bloodHealth = true, -- crimson liquid health fills (reaction shown as a thin top strip)
 	barScale = 0.7,     -- action bar size (Edit Mode icon size, steps of 10)
 	showEmpty = true,   -- empty action slots drawn faded (false: invisible)
 	showKeybinds = true, -- hotkey text on action buttons
 	showMacroNames = false,
-	warHorns = true,    -- Looks with their own art: horns, shards, tags and crests on the frames
-	windowArt = true,   -- line drawings in the quest and NPC windows
 	readyFlash = true,  -- flash a button once when its cooldown ends
 	consTime = true,    -- consumables: time left on the icon
 	debuffs = { on = true, look = "icons" },   -- your debuffs over the target frame (which ones: per character)
-	consSwap = false,   -- consumables row: left-click coats the off hand
 	cdOOC = 55,         -- class panel opacity out of combat, percent (0: hidden)
 	modules = { minimap = true, tooltip = true, chat = true, unitframes = true, actionbars = true,
 	            tracker = true, meter = true, character = true,
 	            xpbar = true, buffs = true, levelup = true, castbar = true, timers = true, cooldowns = true,
 	            skins = true, raidframes = true, nameplates = true, gather = true, combattext = true,
-	            loot = true, upcoming = true, luaerrors = true, waypoint = true, combo = true, quickmenu = true },
+	            loot = true, upcoming = true, luaerrors = true, waypoint = true, combo = true, quickmenu = true,
+	            windowart = true },   -- line drawings in the quest and NPC windows
 	hide = { othercoords = true },   -- Hide anything page (A.HIDEABLE keys)
 	np = { width = 124, height = 10, nameSize = 10, healthText = "percent", level = true,
 	       classColors = true, cast = true, auras = 5, fade = 70, targetScale = 110,
@@ -509,9 +506,9 @@ local defaults = {
 	         rollList = "hover" },    -- who rolled what: on "hover", or "always"
 	tip = { anchor = "fixed", hideCombat = false },   -- tooltips: "fixed" (Move frames) or "mouse"; unit ones hidden in combat
 	ct = {},            -- combat text (CombatText.lua fills its defaults)
-	upcoming = { show = "all", ahead = 0, price = true, total = true, banner = true },   -- spell book tab (show: "all", "new", "ranks"; ahead: levels, 0 = all)
+	upcoming = { show = "all", ahead = 0, price = true, banner = true },   -- spell book tab (show: "all", "new", "ranks"; ahead: levels, 0 = all)
 	raidName = 10,      -- raid frames: name size
-	raidBar = "auto",   -- and health bar: "auto" (as the unit frames), "blood", "bar", "flat"
+	raidFullNames = true, -- and last names too
 	gatherQuest = true, -- highlight quest objects too
 	gatherChest = true, -- and chests
 	gatherSize = 100,   -- herb and ore highlight icon size, percent
@@ -699,7 +696,7 @@ local function artFrame(parent, f, size)
 	for _, c in ipairs({ { "TOPLEFT", -1, 1, 0, 0 }, { "TOPRIGHT", 1, 1, 0.5, 0 },
 		{ "BOTTOMLEFT", -1, -1, 0, 0.5 }, { "BOTTOMRIGHT", 1, -1, 0.5, 0.5 } }) do
 		f.pieces[#f.pieces + 1] = corner("corner", 0, unpack(c))
-		if size >= 16 and A.db.warHorns ~= false then
+		if size >= 16 then
 			f.decor[#f.decor + 1] = corner("tusk", 1, unpack(c))
 		end
 	end
@@ -740,7 +737,7 @@ end
 
 -- The same looks: the horned helm, skull, ox hologram, black sun, fox mask or keystone on top of a window's frame. Nothing in other styles.
 function A.Crest(edge, width)
-	if not A.OwnArt() or A.db.warHorns == false then return end
+	if not A.OwnArt() then return end
 	width = width or 84
 	local t = edge:CreateTexture(nil, "OVERLAY", nil, 2)
 	t:SetTexture(ownArt("crest"))
@@ -962,20 +959,6 @@ A.PathOf, A.Resolve = pathOf, resolve
 ---------------------------------------------------------------------------
 local function cl() return MinimapCluster end
 A.HIDEABLE = {
-	{ section = "Minimap" },
-	{ key = "minimap", label = "The whole minimap", flag = true,
-	  tip = "With its zone banner, clock and coordinates, the micro menu under it and the addon drawer." },
-	{ key = "othercoords", label = "Other addons' coordinates", flag = true,
-	  tip = "Coordinate text another addon or the game puts on the minimap, next to OxUI's own." },
-	{ key = "tracking", label = "Tracking button", frames = function() return { cl() and cl().Tracking, MiniMapTracking } end },
-	{ key = "mail", label = "Mail icon", frames = function()
-		local ind = cl() and cl().IndicatorFrame
-		return { ind and ind.MailFrame, MiniMapMailFrame }
-	end },
-	{ key = "drawer", label = "Addon button drawer (the arrow)", frames = function() return { OxUIDrawerTab } end },
-	{ key = "micro", label = "Micro menu under the minimap", frames = function() return { OxUIMicroMenu } end },
-	{ key = "bags", label = "Bag buttons", get = function() return A.db.hideBags end, set = function(v) A.db.hideBags = v end },
-
 	{ section = "Screen" },
 	{ key = "zonetext", label = "Zone name in the middle of the screen", frames = function() return { ZoneTextFrame, SubZoneTextFrame } end },
 	{ key = "errors", label = "Red error messages (\"Not enough energy\")", flag = true,
@@ -987,15 +970,23 @@ A.HIDEABLE = {
 	{ key = "raidmanager", label = "Raid manager tab (left edge)", frames = function() return { CompactRaidFrameManager } end },
 	{ key = "tracker", label = "Quest tracker", frames = function() return { ObjectiveTrackerFrame } end },
 
-	{ section = "Action bars and portrait" },
-	{ key = "bararts", label = "Action bar background art", frames = function()
-		local m = MainActionBar or MainMenuBar
-		return { m and m.BorderArt, m and m.Background, MainMenuBarArtFrameBackground }
-	end },
+	{ section = "Portrait" },
 	{ key = "combaticon", label = "Combat icon on your portrait", flag = true },
 	{ key = "pvpicon", label = "PvP badge on your portrait", flag = true },
 
-	-- on the Chat page instead
+	-- on the Minimap and Chat pages instead
+	{ key = "minimap", page = "Minimap", label = "Hide the whole minimap", flag = true,
+	  tip = "With its zone banner, clock and coordinates, the micro menu under it and the addon drawer." },
+	{ key = "othercoords", page = "Minimap", label = "Hide other addons' coordinates", flag = true,
+	  tip = "Coordinate text another addon or the game puts on the minimap, next to OxUI's own." },
+	{ key = "tracking", page = "Minimap", label = "Hide tracking button", frames = function() return { cl() and cl().Tracking, MiniMapTracking } end },
+	{ key = "mail", page = "Minimap", label = "Hide mail icon", frames = function()
+		local ind = cl() and cl().IndicatorFrame
+		return { ind and ind.MailFrame, MiniMapMailFrame }
+	end },
+	{ key = "drawer", page = "Minimap", label = "Hide addon button drawer (the arrow)", frames = function() return { OxUIDrawerTab } end },
+	{ key = "micro", page = "Minimap", label = "Hide micro menu", frames = function() return { OxUIMicroMenu } end },
+	{ key = "bags", page = "Minimap", label = "Hide bag buttons", get = function() return A.db.hideBags end, set = function(v) A.db.hideBags = v end },
 	{ key = "chatsocial", page = "Chat", label = "Hide friends button", frames = function() return { QuickJoinToastButton } end },
 	{ key = "chatchannels", page = "Chat", label = "Hide channels button", frames = function() return { ChatFrameChannelButton } end },
 	{ key = "chatmenu", page = "Chat", label = "Hide chat menu button", frames = function() return { ChatFrameMenuButton } end,
@@ -1748,7 +1739,6 @@ local MIGRATIONS = {
 	-- 9: the weapon button is gone (the consumables bar does its job)
 	function(db)
 		local old = type(db.poisons) == "table" and db.poisons or {}
-		if old.swap then db.consSwap = true end
 		-- its place goes to the consumables: the 36 px button's top left corner
 		local p = old.pos
 		if type(p) == "table" and p[1] == "CENTER" and type(p[2]) == "string"
@@ -1792,6 +1782,28 @@ local MIGRATIONS = {
 	function(db) if type(db.ct) == "table" then db.ct.others = false end end,
 	-- 15: and then the option went
 	function(db) if type(db.ct) == "table" then db.ct.others = nil end end,
+	-- 16: options that went; what they were set to goes back to the default
+	-- (cdPulse stays: each character turns it into its own choices, Cooldowns.lua)
+	function(db)
+		db.bloodHealth, db.warHorns, db.consSwap, db.cdBuffTime, db.cdFlash = nil, nil, nil, nil, nil
+		if type(db.upcoming) == "table" then db.upcoming.total = nil end
+		if type(db.hide) == "table" then db.hide.bararts = nil end
+		if type(db.tune) == "table" then db.tune["chat.tabW"], db.tune["xp.repH"] = nil, nil end
+	end,
+	-- 17: the raid frames' health bars are the look's
+	function(db) db.raidBar = nil end,
+	-- 18: the addon drawer opens on hover only
+	function(db) db.drawerOpen = nil end,
+	-- 19: the drawings in quest and NPC windows are a part of their own
+	function(db)
+		if db.windowArt == false then
+			db.modules = db.modules or {}
+			db.modules.windowart = false
+		end
+		db.windowArt = nil
+	end,
+	-- 20: /ox meter is gone, and the frame it picked with it
+	function(db) db.meterFrame = nil end,
 }
 
 -- Exports and stored profiles came with step 4: one without a number is from then.
@@ -2128,21 +2140,8 @@ end)
 ---------------------------------------------------------------------------
 SLASH_OXUI1 = "/ox"
 SLASH_OXUI2 = "/oxui"
--- /ox opens the settings. Only what they can't do has a command of its own:
---   /ox chat toggle | hide | show   for macros and keybinds
---   /ox meter FrameName             the damage meter's frame, if the wrong one was found
-SlashCmdList.OXUI = function(msg)
-	msg = strtrim(msg or "")
-	local cmd, arg = strsplit(" ", msg:lower(), 2)
-	if cmd == "chat" and (arg == "toggle" or arg == "hide" or arg == "show") then
-		local hide = arg == "hide" or (arg == "toggle" and not A.char.chatHidden)
-		if A.SetChatHidden then A.SetChatHidden(hide) end
-	elseif cmd == "meter" and arg then
-		if A.SetMeterFrame then A.SetMeterFrame(msg:match("%S+%s+(%S+)")) end   -- frame names keep their case
-	elseif A.ToggleOptions then
-		A.ToggleOptions()
-	end
-end
+-- /ox opens and closes the settings: everything is there.
+SlashCmdList.OXUI = function() if A.ToggleOptions then A.ToggleOptions() end end
 
 ---------------------------------------------------------------------------
 -- Combo points sit on one enemy, but the game's count doesn't say which: it stays

@@ -271,7 +271,7 @@ local function draw()
 			f = heads[nh] or newHead()
 			heads[nh] = f
 			f.text:SetText(item.head)
-			f.total:SetText(A.db.upcoming.total and item.total > 0 and coins(item.total) or "")
+			f.total:SetText(A.db.upcoming.price and item.total > 0 and coins(item.total) or "")
 		else
 			nr = nr + 1
 			f = rows[nr] or newRow()

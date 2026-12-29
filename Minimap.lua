@@ -517,7 +517,7 @@ function A.LayoutDrawer()
 end
 
 -- Hover: the drawer slides out while the mouse is on the gem or the drawer,
--- and closes a moment after it leaves both. Clicking the gem pins it open.
+-- and closes a moment after it leaves both.
 local watcher = CreateFrame("Frame", nil, UIParent)
 watcher:Hide()
 local away = 0
@@ -533,41 +533,31 @@ local function over(f, pad)
 	return x >= l - pad and x <= l + w + pad and y >= b - pad and y <= b + h + pad
 end
 
+-- the arrow: bright while the drawer is open
+local function lit(on)
+	toggle.icon:SetDesaturated(not on)
+	toggle.icon:SetAlpha(on and 1 or 0.75)
+end
+
 watcher:SetScript("OnUpdate", function(self, el)
-	if A.db.drawerOpen then self:Hide() return end
 	if over(toggle, 4) or over(drawer, 8) then
 		away = 0
 	else
 		away = away + el
 		if away > 0.4 then
 			self:Hide()
+			lit(false)
 			A.FadeOut(drawer)
 		end
 	end
 end)
 
-local function setDrawer(open)
-	A.db.drawerOpen = open and true or false
-	toggle.icon:SetDesaturated(not open)
-	toggle.icon:SetAlpha(open and 1 or 0.75)
-	if open then
-		A.FadeIn(drawer)
-	elseif over(toggle, 4) or over(drawer, 8) then
-		away = 0; watcher:Show()      -- unpinned under the mouse: close once it leaves
-	elseif drawer:IsShown() then
-		A.FadeOut(drawer)
-	end
-end
-
 local function peek()
-	if A.drawerOff or A.db.drawerOpen then return end
+	if A.drawerOff then return end
 	away = 0
+	lit(true)
 	A.FadeIn(drawer)
 	watcher:Show()
-end
-
-function A.SetDrawer(open)
-	if drawer then setDrawer(open) else A.db.drawerOpen = open and true or false end
 end
 
 local function buildDrawer()
@@ -618,7 +608,6 @@ local function buildDrawer()
 	local hl = toggle:CreateTexture(nil, "HIGHLIGHT")
 	hl:SetAllPoints()
 	hl:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.2)
-	toggle:SetScript("OnClick", function() setDrawer(not A.db.drawerOpen) end)
 	toggle:SetScript("OnEnter", function(self)
 		peek()
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -626,7 +615,7 @@ local function buildDrawer()
 		if A.drawerOff then
 			GameTooltip:AddLine("HidingBar is collecting them; disable it to use this drawer.", 0.9, 0.9, 0.9, true)
 		else
-			GameTooltip:AddLine((self.count or 0) .. " collected. Hover to show; click to " .. (A.db.drawerOpen and "unpin (it is pinned open now)." or "pin it open."), 0.9, 0.9, 0.9)
+			GameTooltip:AddLine((self.count or 0) .. " collected.", 0.9, 0.9, 0.9)
 		end
 		GameTooltip:Show()
 	end)
@@ -636,7 +625,8 @@ local function buildDrawer()
 	local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
 	A.drawerOff = loaded and loaded("HidingBar") or false
 
-	setDrawer(A.db.drawerOpen)
+	lit(false)
+	drawer:Hide()
 
 	local LDBI = LibStub and LibStub("LibDBIcon-1.0", true)
 	if LDBI and LDBI.RegisterCallback then

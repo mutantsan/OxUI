@@ -14,7 +14,9 @@ local I = "Interface\\Icons\\"
 --   groups      self-buffs: match = name patterns, cast = spells to remind with
 --               (first known; the last one you had wins)
 --   totems      shaman: the four totem slots
---   bar         main timer: kind "buff" (match/strip/icon/pulse) or "imbue"; sample: Preview's name
+--   bar         main timer: kind "buff" (match/strip/icon/pulse) or "imbue"; sample: Preview's name;
+--               pulse: its name in the settings' reminders, for those that pulse in combat
+--               while missing; cast / cast1: the spells for it (known: it is in that list)
 --   cds         main row: short cooldowns by spell name, in priority order
 --   long        second row, larger: defensives, burst and other long cooldowns
 --               (both only the start: the spell picker keeps each character's own rows)
@@ -112,7 +114,8 @@ A.CLASS = {
 	PALADIN = {
 		stance = true, stanceSpell = " Aura$", stanceNeed = true,
 		blessings = { "Might", "Kings", "Wisdom", "Salvation", "Light", "Sanctuary" },
-		bar = { match = { "^Seal of " }, strip = "^Seal of ", sample = "Righteousness", icon = I .. "Spell_Holy_RighteousnessAura", pulse = true },
+		bar = { match = { "^Seal of " }, strip = "^Seal of ", sample = "Righteousness", icon = I .. "Spell_Holy_RighteousnessAura",
+		        pulse = "Seal", cast1 = "Seal of Righteousness" },
 		cds = {
 			"Holy Strike", "Judgement", "Hammer of Justice", "Consecration", "Exorcism",
 			"Holy Shock", "Hammer of Wrath", "Holy Wrath",
@@ -124,7 +127,8 @@ A.CLASS = {
 	},
 	WARRIOR = {
 		stance = true, stanceSpell = " Stance$", stanceNeed = true,
-		bar = { match = { "^Battle Shout$" }, sample = "Battle Shout", icon = I .. "Ability_Warrior_BattleShout", pulse = true },
+		bar = { match = { "^Battle Shout$" }, sample = "Battle Shout", icon = I .. "Ability_Warrior_BattleShout",
+		        pulse = "Battle Shout", cast1 = "Battle Shout" },
 		cds = {
 			"Overpower", "Revenge", "Shield Slam", "Mortal Strike", "Bloodthirst", "Whirlwind",
 			"Charge", "Intercept", "Pummel", "Shield Bash", "Taunt",
@@ -218,7 +222,7 @@ A.CLASS = {
 		groups = {
 			{ key = "shield", match = { "^Lightning Shield$" }, cast = { "Lightning Shield" } },
 		},
-		bar = { kind = "imbue", sample = "Flametongue", icon = I .. "Spell_Nature_RockBiter", pulse = true,
+		bar = { kind = "imbue", sample = "Flametongue", icon = I .. "Spell_Nature_RockBiter", pulse = "Weapon imbue",
 		        cast = { "Windfury Weapon", "Flametongue Weapon", "Frostbrand Weapon", "Rockbiter Weapon" } },
 		cds = {
 			"Earth Shock", "Stormstrike", "Chain Lightning", "Grounding Totem", "Fire Nova Totem",

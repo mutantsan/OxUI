@@ -20,7 +20,7 @@ one thing back. Move mode locks itself when combat starts.
   Warband (riveted iron, ivory horns, red cloth), Dead Channel (cyberpunk HUD with cut corners and holograms),
   Void (obsidian shards, violet light and a black sun), Shinobi (lacquer and red cord, paper scrolls, kunai and a fox mask), Third War (Warcraft III: castle stone, gold, gems and chains), and five flat themes: Tokyo Night (default), Nord, One Dark Pro,
   Black'n'White and Neon. Bar colors, fonts and title strips follow the theme.
-- **Unit frames**: player, target, target of target, focus and pet, with optional blood-red health bars, incoming
+- **Unit frames**: player, target, target of target, focus and pet, with blood-red health bars, incoming
   heals past the end of the health bar, and firelight on your portrait while you rest by a campfire.
 - **Party frames**: OxUI's own, with debuffs (colored by dispel type), leader icon and range fading.
 - **Raid frames**: Blizzard's, restyled in place.
@@ -53,9 +53,9 @@ one thing back. Move mode locks itself when combat starts.
 
 ## Hide anything
 
-The **Hide anything** page lists what you can switch off with a tick: the whole minimap,
-tracking and mail buttons, zone text, red error messages, talking heads, the boss loot banner, the loss of control
+The **Hide anything** page lists what you can switch off with a tick: zone text, red error messages, talking heads, the boss loot banner, the loss of control
 alert, the durability figure, the raid manager, the quest tracker and more.
+The minimap, its buttons and the chat buttons are hidden on their own pages.
 
 ## Notes
 

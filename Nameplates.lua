@@ -62,21 +62,12 @@ local function build(plate)
 
 	local hp = CreateFrame("StatusBar", nil, f)
 	hp:SetAllPoints()
-	hp:SetStatusBarTexture(A.BAR)
+	hp:SetStatusBarTexture(A.BLOOD)   -- the texture of the unit frames, the color by reaction
 	hp:SetMinMaxValues(0, 1)
 	local bg = hp:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints()
 	bg:SetColorTexture(A.C.trough[1], A.C.trough[2], A.C.trough[3], 0.9)
 	f.hp = hp
-	-- same as the unit frames: crimson liquid fill, the reaction (or class) color
-	-- in a thin strip along the top
-	if A.db.bloodHealth ~= false then
-		hp:SetStatusBarTexture(A.BLOOD)
-		hp.react = hp:CreateTexture(nil, "ARTWORK", nil, 7)
-		hp.react:SetPoint("TOPLEFT")
-		hp.react:SetPoint("TOPRIGHT")
-		hp.react:SetHeight(2)
-	end
 
 	f.edge = A.Frame(hp, 8, true)
 	f.edge:SetPoint("TOPLEFT", -1, 1)
@@ -211,19 +202,7 @@ local function updateHealth(f)
 	local u = f.unit
 	pcall(f.hp.SetMinMaxValues, f.hp, 0, UnitHealthMax(u))
 	pcall(f.hp.SetValue, f.hp, UnitHealth(u))
-	local tapped = flag(UnitIsTapDenied, u)
-	if tapped then
-		-- someone else tagged it: the whole bar goes grey, blood fill or not
-		local c = A.C.tapped
-		f.hp:SetStatusBarColor(c[1], c[2], c[3])
-		if f.hp.react then f.hp.react:SetColorTexture(c[1], c[2], c[3], 1) end
-	elseif f.hp.react then
-		f.hp:SetStatusBarColor(A.C.blood[1], A.C.blood[2], A.C.blood[3])
-		local r, g, b = healthColor(u)
-		f.hp.react:SetColorTexture(r, g, b, 1)
-	else
-		f.hp:SetStatusBarColor(healthColor(u))
-	end
+	f.hp:SetStatusBarColor(healthColor(u))
 	local cur, max = UnitHealth(u), UnitHealthMax(u)
 	local mode = S().healthText
 	if mode == "none" then f.pct:SetText("") return end
@@ -614,7 +593,9 @@ end
 local function layout(f)
 	local s = S()
 	f:SetSize(s.width, s.height)
-	A.SetNameFont(f.name, A.FONT_BODY, A.FS(f.nameOnly and (s.friendNameSize or 12) or s.nameSize), "OUTLINE")
+	-- an object is a bare name on "Full plate" too: there it follows the plates' name size
+	local friend = f.nameOnly and (s.friendlyMode or "name") == "name"
+	A.SetNameFont(f.name, A.FONT_BODY, A.FS(friend and (s.friendNameSize or 12) or s.nameSize), "OUTLINE")
 	A.SetNameFont(f.title, A.FONT_BODY, A.FS(math.max(7, (s.friendNameSize or 12) - 2)), "OUTLINE")
 	f.level:SetFont(A.FONT_BODY, A.FS(s.nameSize), "OUTLINE")
 	f.pct:SetFont(A.FONT_BODY, A.FS(math.max(7, s.height - 2)), "OUTLINE")
@@ -771,6 +752,13 @@ local function pointAuras(f, unit)
 	if f.auraRow then f.auraRow.oxSetUnit(not f.nameOnly and (S().auras or 0) > 0 and unit or nil) end
 end
 
+-- A mailbox, a herb, a chest: the game gives the one you face a plate too. No health there.
+local function isObject(unit)
+	if UnitIsGameObject and flag(UnitIsGameObject, unit) then return true end
+	local guid = flag(UnitGUID, unit)
+	return type(guid) == "string" and guid:find("^GameObject") ~= nil
+end
+
 local function added(unit)
 	local plate = C_NamePlate.GetNamePlateForUnit(unit)
 	if not plate or (plate.IsForbidden and plate:IsForbidden()) then return end
@@ -780,6 +768,8 @@ local function added(unit)
 		local r = flag(UnitReaction, unit, "player")
 		enemy = r ~= nil and r <= 4
 	end
+	local object = isObject(unit)
+	if object then enemy = false end
 	local mode = S().friendlyMode or (S().friendly == false and "blizzard") or "name"
 	if not enemy and mode == "blizzard" then
 		plate.oxActive = false
@@ -791,7 +781,7 @@ local function added(unit)
 	if not okB then return fail(plate, f) end
 	plate.ox = f
 	f.unit = unit
-	f.nameOnly = not enemy and mode == "name"
+	f.nameOnly = object or not enemy and mode == "name"
 	local okU, err = pcall(updateAll, f)
 	if not okU then return fail(plate, err) end
 	plate.oxActive = true
@@ -857,12 +847,7 @@ local function drawSample(f, d)
 	if s.classColors and cr then c = { cr, cg, cb } end
 	f.hp:SetMinMaxValues(0, 1)
 	f.hp:SetValue(d.hp)
-	if f.hp.react then
-		f.hp:SetStatusBarColor(A.C.blood[1], A.C.blood[2], A.C.blood[3])
-		f.hp.react:SetColorTexture(c[1], c[2], c[3], 1)
-	else
-		f.hp:SetStatusBarColor(c[1], c[2], c[3])
-	end
+	f.hp:SetStatusBarColor(c[1], c[2], c[3])
 	local pct = math.floor(d.hp * 100 + 0.5) .. "%"
 	f.pct:SetText(s.healthText == "none" and "" or s.healthText == "value" and d.health
 		or s.healthText == "both" and (d.health .. " · " .. pct) or pct)

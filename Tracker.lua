@@ -357,14 +357,17 @@ local function styleBlock(block)
 		local face = followed and A.C.amber or BADGE
 		bf:SetVertexColor(face[1], face[2], face[3], 1)
 		if followed then
-			num:SetTextColor(0.06, 0.05, 0.04)
+			-- white in a dark outline: reads on every look's accent color, light or dark
+			num:SetTextColor(1, 1, 1)
 			num:SetShadowColor(0, 0, 0, 0)
 		else
 			num:SetTextColor(r, g, b)
 			num:SetShadowColor(0, 0, 0, 1)
 		end
-		num:SetFont(A.FONT_BODY, A.FS(text == "?" and 12 or #text > 2 and 8 or 10), "")
+		num:SetFont(A.FONT_BODY, A.FS(text == "?" and 12 or #text > 2 and 8 or 10), followed and "OUTLINE" or "")
 		num:SetText(text)
+		-- the client draws numbers a pixel left of the middle, and outlined ones two
+		num:SetPoint("CENTER", (text == "?" and 0 or 1) + (followed and 1 or 0), 0)
 	end
 	block.oxDrawBadge = drawBadge
 
@@ -850,7 +853,7 @@ A.Tunable(P, "tr.headFont",    "Header text size", 13, 9, 20, 1, { live = refres
 A.Tunable(P, "tr.sectionFont", "Section text size", 12, 8, 18, 1, { live = refreshFonts })
 A.Tunable(P, "tr.titleFont",   "Quest title text size", 12, 8, 18, 1, { live = refreshText })
 A.Tunable(P, "tr.objFont",     "Objective text size", 12, 8, 20, 1, { live = refreshText })
-A.Tunable(P, "tr.badge",       "Level gem size", 28, 18, 40, 1, { fmt = A.PX, live = function(v)
+A.Tunable(P, "tr.badge",       "Quest diamond size", 28, 18, 40, 1, { fmt = A.PX, live = function(v)
 	for _, b in ipairs(badges) do sizeBadge(b, v) end
 end })
 

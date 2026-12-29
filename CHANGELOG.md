@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.17.0
+
+New
+
+- Class panel: right-click a spell in the Reminders box to turn its glow on or off, as for consumables. The seal, Battle Shout or weapon imbue of the main bar is in that box too: right-click it for the red pulse in combat.
+- Class panel: right-click works on everything in the Consumables box now. Potions and healthstones glow while they are ready to use, in and out of combat. Off until you right-click them.
+- Raid frames: "Players' full names". Off shows just the first name.
+- Raid frames: width and height, saved in your Edit Mode layout.
+- Raid frames: show or hide buffs and debuffs.
+
+Removed
+
+- Class panel: the "Pulse on missing buffs" switch. If you had it off, everything on your list stays without a glow.
+- Class panel: the "Buff time, then cooldown" switch. The icons always show the time of your buffs and shields now.
+- Class panel: the "Flash when a cooldown is ready" switch. Icons always flash when their cooldown ends.
+- General: "Blood health bars". Health on unit frames is always crimson, with the reaction color in a strip on top. Nameplates are colored by reaction.
+- General: "Frame ornaments". Horns, chains and crests are part of the looks that have them.
+- Class panel: "Swap hands". On weapon consumables, left-click is the main hand and right-click the off hand.
+- Upcoming: "Total price per level". "Prices" covers the totals too.
+- Chat: "Tab width".
+- Chat: "Hide chat" in the settings, and `/ox chat`. The button in the bottom left corner does it.
+- `/ox meter`. `/ox` just opens the settings now.
+- XP bar: "Reputation strip height". Experience and reputation share the bar evenly.
+- Hide anything: "Action bar background art".
+- Raid frames: "Health bar". The look decides, as on the unit frames.
+- Minimap: pinning the addon drawer open, in the settings and by clicking its arrow. It opens while you hover.
+
+Changed
+
+- Settings: what hides parts of the minimap moved from Hide anything to the Minimap page.
+- Settings: the drawings in quest and NPC windows are a part of their own, "Window drawings" on the Modules page.
+- Settings: the damage meter's chat tab is switched on the Modules page only, no longer on Chat too.
+- Nameplates: the whole health bar shows whether a mob is hostile (red), neutral (yellow) or friendly (green), or a player's class color. It was a thin strip on top of a red bar.
+- Clearer names in the settings:
+  - Action bars: "Button size", "Undo OxUI's bar layout" (was "Restore Edit Mode"), "Gap to the side bars".
+  - Nameplates: "Fade other plates", "Target plate size".
+  - Combat text: "Where your hits show", "Combine repeated hits within".
+  - Waypoint: "Hide marker within".
+  - Quest tracker: "Quest diamond size".
+
+Fixed
+
+- Settings: the question before an import opened behind the import window. It now opens on top, in the middle of it.
+- Nameplates: with friendly units on "Full plate", mailboxes and other objects got a health bar. They show just their name now.
+- Quest tracker: the level on the followed quest's diamond was hard to read. It's white with a dark outline now. The numbers on all diamonds sit in the middle.
+- Combat text: "Hide damage under" did nothing for amounts the game hides, as it often does in combat. Those are filtered too now, incoming and outgoing. Misses and full absorbs still show.
+- Nameplates: "All friendly NPCs" and "Friendly name size" grey out unless friendly units are on "Name only".
+
 ## 0.16.0
 
 New

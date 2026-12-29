@@ -14,8 +14,6 @@ local H        = 12
 local XP_COLOR = A.C.steel
 local RESTED   = { 0.58, 0.74, 0.88, 0.45 }   -- pale steel run ahead of the fill
 
-local REP_H    = 6                          -- rep strip height while leveling: half the trough
-
 local bar, fill, rested, repFill
 local target, shown = 0, 0
 
@@ -86,7 +84,7 @@ local function layout(b, withRep)
 		f:ClearAllPoints()
 		f:SetPoint("TOPLEFT")
 		f:SetPoint("TOPRIGHT")
-		f:SetPoint("BOTTOM", b, "BOTTOM", 0, withRep and REP_H or 0)
+		f:SetPoint("BOTTOM", b, "BOTTOM", 0, withRep and H / 2 or 0)
 	end
 	b.repFill:SetShown(withRep)
 	b.repLine:SetShown(withRep)
@@ -179,7 +177,7 @@ local function make(name, parent)
 	local repFill = CreateFrame("StatusBar", nil, bar)
 	repFill:SetPoint("BOTTOMLEFT")
 	repFill:SetPoint("BOTTOMRIGHT")
-	repFill:SetHeight(REP_H)
+	repFill:SetHeight(H / 2)
 	repFill:SetStatusBarTexture(A.BAR)
 	repFill:SetFrameLevel(fill:GetFrameLevel())
 	local repLine = repFill:CreateTexture(nil, "OVERLAY")
@@ -275,7 +273,7 @@ end
 -- heights apply at once: the bar, the reputation strip and the iron casing
 local function size(b)
 	b:SetHeight(H)
-	b.repFill:SetHeight(REP_H)
+	b.repFill:SetHeight(H / 2)
 	if b.oxEdge.SetBarHeight then b.oxEdge.SetBarHeight(H) end
 end
 
@@ -322,7 +320,7 @@ end)
 A.PreviewXPBar = preview.toggle
 
 local function resize()
-	H, REP_H = A.Tune("xp.h"), A.Tune("xp.repH")
+	H = A.Tune("xp.h")
 	preview.refresh()
 	if not bar then return end
 	size(bar)
@@ -330,10 +328,9 @@ local function resize()
 	place()
 end
 A.Tunable("XP bar", "xp.h", "Height", 12, 6, 30, 1, { fmt = A.PX, live = resize })
-A.Tunable("XP bar", "xp.repH", "Reputation strip height (while leveling)", 6, 2, 15, 1, { fmt = A.PX, live = resize })
 
 A.Module("xpbar", function()
-	H, REP_H = A.Tune("xp.h"), A.Tune("xp.repH")
+	H = A.Tune("xp.h")
 	-- Blizzard's XP / reputation bars: hidden where they are, not re-parented.
 	-- Their code calls back into its parents (Edit Mode, the manager), and moved
 	-- under our hidden frame those calls hit nothing ("attempt to call a nil value").

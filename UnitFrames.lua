@@ -16,7 +16,7 @@ local _, A = ...
 -- All colors come from the style palette (Core A.C): the same tables, filled in at load.
 local GREEN  = A.C.health
 local BAR_BG = A.C.trough   -- style palette (Core); same tables, filled in at load
-local BLOOD  = A.C.blood    -- "Blood health bars": deep crimson fill
+local BLOOD  = A.C.blood    -- health bars: deep crimson fill
 
 local POWER = {
 	MANA   = A.C.mana,
@@ -319,14 +319,12 @@ local function create(key, unit, opts)
 	rule(area, strip, nil, true)
 
 	f.hp = newBar(area, opts.hpH, opts.hpFont)
-	if A.db.bloodHealth ~= false then
-		f.hp:SetStatusBarTexture(A.BLOOD)
-		-- the reaction color moves to a thin strip along the top of the bar
-		f.hp.react = f.hp:CreateTexture(nil, "ARTWORK", nil, 7)
-		f.hp.react:SetPoint("TOPLEFT")
-		f.hp.react:SetPoint("TOPRIGHT")
-		f.hp.react:SetHeight(2)
-	end
+	f.hp:SetStatusBarTexture(A.BLOOD)
+	-- the reaction color moves to a thin strip along the top of the bar
+	f.hp.react = f.hp:CreateTexture(nil, "ARTWORK", nil, 7)
+	f.hp.react:SetPoint("TOPLEFT")
+	f.hp.react:SetPoint("TOPRIGHT")
+	f.hp.react:SetHeight(2)
 	addHealPrediction(f)
 	f.hp:SetPoint("TOPLEFT", strip, "BOTTOMLEFT", 0, -1)
 	f.hp:SetPoint("TOPRIGHT", strip, "BOTTOMRIGHT", 0, -1)
@@ -406,15 +404,13 @@ local function updateHealth(f)
 	local u = f.unit
 	local cur, max = UnitHealth(u), UnitHealthMax(u)
 	local c = healthColor(u, f.key)
-	if f.hp.react and c == REACTION.tapped then
-		-- someone else tagged it: the whole bar goes grey, blood fill or not
+	if c == REACTION.tapped then
+		-- someone else tagged it: the whole bar goes grey
 		f.hp:SetStatusBarColor(c[1], c[2], c[3])
-		f.hp.react:SetColorTexture(c[1], c[2], c[3], 1)
-	elseif f.hp.react then
-		f.hp:SetStatusBarColor(BLOOD[1], BLOOD[2], BLOOD[3])
 		f.hp.react:SetColorTexture(c[1], c[2], c[3], 1)
 	else
-		f.hp:SetStatusBarColor(c[1], c[2], c[3])
+		f.hp:SetStatusBarColor(BLOOD[1], BLOOD[2], BLOOD[3])
+		f.hp.react:SetColorTexture(c[1], c[2], c[3], 1)
 	end
 	setValues(f.hp, cur, max)
 
@@ -1573,12 +1569,8 @@ local function paintSample(f, d)
 		f.pow:Show()
 	end
 	local c = REACTION[d.react]
-	if f.hp.react then
-		f.hp:SetStatusBarColor(BLOOD[1], BLOOD[2], BLOOD[3])
-		f.hp.react:SetColorTexture(c[1], c[2], c[3], 1)
-	else
-		f.hp:SetStatusBarColor(c[1], c[2], c[3])
-	end
+	f.hp:SetStatusBarColor(BLOOD[1], BLOOD[2], BLOOD[3])
+	f.hp.react:SetColorTexture(c[1], c[2], c[3], 1)
 	f.hp.healAll:Hide(); f.hp.healMine:Hide()
 	local hp, pow = math.floor(d.max * d.hp), math.floor(d.powMax * d.pow)
 	setValues(f.hp, hp, d.max)

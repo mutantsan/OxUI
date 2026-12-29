@@ -172,7 +172,6 @@ local function addGlow(b)
 	ga:SetFromAlpha(1); ga:SetToAlpha(0.2); ga:SetDuration(0.55)
 	b.glow.pulse = g
 	function b.setGlow(on)
-		on = on and A.db.cdPulse ~= false
 		if on and not b.glow:IsShown() then b.glow:Show(); b.glow.pulse:Play()
 		elseif not on then b.glow:Hide(); b.glow.pulse:Stop() end
 	end
@@ -218,12 +217,13 @@ local function showBuff(b, d, index)
 	b:Show()
 end
 
-local function showMissing(b, want, icon)
+-- name: the reminder it is, as in the rows ("own:blessing", or the spell's name)
+local function showMissing(b, want, icon, name)
 	b.missing, b.auraIndex, b.expires = want, nil, nil
 	b.icon:SetTexture(icon)
 	b.icon:SetDesaturated(true)
 	b.cd:Clear()
-	b.setGlow(true)
+	b.setGlow(A.Glows(name))
 	b:Show()
 end
 
@@ -437,6 +437,7 @@ local ROWS = { "short", "long", "consume", "remind", "hidden", "gone" }
 --   "auto:heal" ...     the best one in your bags (A.AUTO_ITEMS); a rogue's poisons are
 --                       "auto:poison1"... , one per family
 --   "own:stance", "own:blessing", "own:<group key>"   the class's own reminders
+--   "own:bar"           the main bar's buff: no icon in the top row, it pulses on the bar
 
 -- the class's own list, and what every class gets after it
 local function defaults()
@@ -452,6 +453,7 @@ local function defaults()
 	if c.stance then own[#own + 1] = "own:stance" end
 	if c.blessings then own[#own + 1] = "own:blessing" end
 	for _, g in ipairs(c.groups or {}) do own[#own + 1] = "own:" .. g.key end
+	if c.bar and c.bar.pulse then own[#own + 1] = "own:bar" end
 	local cons = {}
 	for i = 1, c.poisons and A.POISON_FAMILIES or 0 do cons[i] = "auto:poison" .. i end
 	return c.cds or {}, long, own, cons
@@ -491,6 +493,12 @@ local function ownReminder(name, key)
 		local want
 		want, icon = firstKnown(list, A.char.lastBlessing)
 		label = want and "Blessing"
+	elseif key == "bar" then
+		local bar = c.bar
+		if not (bar and bar.pulse) then return end
+		local want
+		want, icon = firstKnown(bar.cast or { bar.cast1 }, bar.cast and A.char.lastImbue)
+		label = want and bar.pulse
 	else
 		for _, g in ipairs(c.groups or {}) do
 			if g.key == key then label, icon = firstKnown(g.cast, A.char.lastBuff and A.char.lastBuff[key]) end
@@ -829,7 +837,7 @@ function shield.preview(on)
 end
 
 local function showBuffTime(b, s, size)
-	local spell = s and A.db.cdBuffTime ~= false and (s.kind == "spell" and s.id or s.kind ~= "spell" and itemSpell(s.id)) or nil
+	local spell = s and (s.kind == "spell" and s.id or s.kind ~= "spell" and itemSpell(s.id)) or nil
 	local key
 	local ids, cap = {}, 60
 	if spell then
@@ -1016,7 +1024,7 @@ local function watchSweep(b)
 		paint(b)
 		-- just ready: one flash (not after the global cooldown)
 		if not since or GetTime() - since < 2.2 then return end
-		if A.db.cdFlash == false or not b:IsVisible() then return end
+		if not b:IsVisible() then return end
 		b.flash = b.flash or A.ReadyFlash(b, b.icon)
 		b.flash:Stop()
 		b.flash:Play()
@@ -1184,7 +1192,8 @@ local function consKind(id)
 end
 
 -- Glow while it's missing? Your own choice (right-click in the settings), else any
--- item of a known kind does. A rogue's poisons, there by themselves, only when chosen.
+-- item of a known kind does. The ones there by themselves (a rogue's poisons, the best
+-- potion you carry) only when chosen.
 local function reminds(id, name)
 	if name and name:find("^auto:") then return A.char.cdRemind ~= nil and A.char.cdRemind[name] == true end
 	local own = A.char.cdRemind and A.char.cdRemind[id]
@@ -1372,8 +1381,8 @@ local function consUp(b, on)
 		return next(bare) == nil
 	end
 	readBuff(b)
-	if not b.kind then return nil end
 	local ends = buffEnds[b.kind == "food" and "food" or b.id]
+	if not b.kind then return (ends or 0) > GetTime() end   -- most leave no buff: never up
 	if not ends then return nil end
 	return ends > GetTime(), ends
 end
@@ -1388,10 +1397,7 @@ local function updateCons()
 			if n then b.count:SetText(n); b.has = n > 0 end
 			b.count:SetTextColor(1, b.has and 1 or 0.35, b.has and 1 or 0.3)
 			local up, ends = consUp(b, on)
-			-- out of them, dead, or food in a fight: nothing you could do about it
-			local missing = up == false and reminds(b.id, b.entry.name) and b.has and not dead and not (b.kind == "food" and fighting) or false
 			b.icon:SetDesaturated(not b.has)
-			b.setGlow(missing)
 			-- time left; of two weapons, the one that runs out first
 			local till = b.kind ~= "weapon" and up and ends or nil
 			for _, w in pairs(b.kind == "weapon" and on or {}) do
@@ -1414,8 +1420,13 @@ local function updateCons()
 				pcall(b.cd.SetHideCountdownNumbers, b.cd, false)
 				applyItemCooldown(b)
 			end
+			-- out of them, dead, or food in a fight: nothing you could do about it;
+			-- a potion and such: only while it's ready
+			local missing = up == false and reminds(b.id, b.entry.name) and b.has and not dead
+				and not (b.kind == "food" and fighting) and (b.kind ~= nil or not b.cd:IsShown()) or false
+			b.setGlow(missing)
 			-- a missing one is never faded with the panel
-			b:SetAlpha(missing and A.db.cdPulse ~= false and 1 or dim)
+			b:SetAlpha(missing and 1 or dim)
 			-- invisible: clicks go through (settled before a fight locks it)
 			if not InCombatLockdown() then b:EnableMouse(fighting or b:GetAlpha() > 0) end
 		end
@@ -1445,7 +1456,6 @@ local function consButton(i)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		pcall(GameTooltip.SetItemByID, GameTooltip, self.id)
 		if self.kind == "weapon" then
-			local swap = A.db.consSwap
 			local on, poison = coatings(), isPoison(self.id)
 			local bare = bareWeapons(poison, on) or {}
 			local function hand(slot)
@@ -1457,8 +1467,8 @@ local function consButton(i)
 				return (slot == MAIN and "main hand" or "off hand") .. (bare[slot] and (poison and "  |cffff9933no poison|r" or "  |cffff9933no stone or oil|r")
 					or c and "  |cffffffff" .. (what and what .. ", " or "") .. shortTime(c.ends - GetTime()) .. "|r" or "")
 			end
-			GameTooltip:AddLine("|cffffd100Left-click|r " .. hand(swap and OFF or MAIN), 0.65, 0.85, 1)
-			GameTooltip:AddLine("|cffffd100Right-click|r " .. hand(swap and MAIN or OFF), 0.65, 0.85, 1)
+			GameTooltip:AddLine("|cffffd100Left-click|r " .. hand(MAIN), 0.65, 0.85, 1)
+			GameTooltip:AddLine("|cffffd100Right-click|r " .. hand(OFF), 0.65, 0.85, 1)
 		end
 		GameTooltip:Show()
 	end)
@@ -1477,19 +1487,18 @@ function layoutCons(names)
 	end
 	local n = #list
 	local per = CONS_ROW
-	local swap = A.db.consSwap
 	for i = 1, math.max(n, #consBtns) do
 		local s = list[i]
 		local b = consBtns[i] or consButton(i)
 		if s then
-			b.entry, b.id, b.kind, b.swept = s, s.id, consKind(s.id) or (reminds(s.id, s.name) and "buff") or nil, nil
+			b.entry, b.id, b.kind, b.swept = s, s.id, consKind(s.id), nil
 			b.cd:Clear()
 			b.icon:SetTexture(s.icon)
 			b:SetSize(CONS_SZ, CONS_SZ)
 			local use = "/use item:" .. s.id
 			local weapon = b.kind == "weapon"
-			b:SetAttribute("*macrotext1", weapon and use .. "\n/use " .. (swap and OFF or MAIN) or use)
-			b:SetAttribute("*macrotext2", weapon and use .. "\n/use " .. (swap and MAIN or OFF) or use)
+			b:SetAttribute("*macrotext1", weapon and use .. "\n/use " .. MAIN or use)
+			b:SetAttribute("*macrotext2", weapon and use .. "\n/use " .. OFF or use)
 			local line, col = math.floor((i - 1) / per), (i - 1) % per
 			b:ClearAllPoints()
 			b:SetPoint("TOPLEFT", col * (CONS_SZ + GAP), -line * (CONS_SZ + GAP))
@@ -1632,7 +1641,7 @@ local function updateBlessings()
 			local want = A.char.lastBlessing or "Blessing of Might"
 			local _, icon = spellInfo(want)
 			if not icon then _, icon = spellInfo("Blessing of Might") end
-			if icon then showMissing(b, want, icon) else b:Hide() end   -- no blessing learned yet
+			if icon then showMissing(b, want, icon, "own:blessing") else b:Hide() end   -- no blessing learned yet
 		else
 			b:Hide()
 		end
@@ -1656,7 +1665,7 @@ local function updateGroups()
 			pcall(function() A.char.lastBuff[g.key] = d.name .. "" end)
 		elseif index ~= true then   -- index is "uncertain" here; keep the icon as it is
 			local want, icon = firstKnown(g.cast, A.char.lastBuff[g.key])
-			if want then showMissing(b, want, icon) else b:Hide() end
+			if want then showMissing(b, want, icon, "own:" .. g.key) else b:Hide() end
 		end
 	end
 end
@@ -1669,7 +1678,7 @@ local function updateReminders()
 		if s then
 			local d, index = findBuff({ "^" .. s.name:gsub("%p", "%%%0") .. "$" })
 			if d then showBuff(b, d, index)
-			elseif index ~= true then showMissing(b, s.name, s.icon)
+			elseif index ~= true then showMissing(b, s.name, s.icon, s.name)
 			elseif b.what ~= s.name then
 				-- can't be read right now, and the icon was another buff's: no claim either way
 				b.missing, b.auraIndex, b.expires = nil, nil, nil
@@ -1716,11 +1725,12 @@ local function updateAura()
 		if isActive then active = i; auraIcon.icon:SetTexture(formIcon(i)) end
 	end
 	auraIcon.form = active
-	if not active and not conf.stanceNeed then auraIcon:Hide() return end   -- druid in caster form
+	-- druid in caster form: nothing, unless you want to be reminded
+	if not active and not conf.stanceNeed and not A.Glows("own:stance") then auraIcon:Hide() return end
 	auraIcon:Show()
 	if not active then auraIcon.icon:SetTexture(formIcon(1)) end
 	auraIcon.icon:SetDesaturated(not active)
-	auraIcon.setGlow(not active)
+	auraIcon.setGlow(not active and A.Glows("own:stance"))
 end
 
 local function updateTop()
@@ -1769,7 +1779,7 @@ local function renderMain()
 		mainIcon.icon:SetDesaturated(true)
 		-- missing: no bar; the greyed icon (pulsing in combat) is the reminder
 		mainBar:Hide()
-		local fight = bar.pulse and InCombatLockdown() and A.db.cdPulse ~= false
+		local fight = bar.pulse and InCombatLockdown() and inTop["own:bar"] and A.Glows("own:bar")
 		mainEdge:SetShown(fight or false)
 		if fight then mainEdge.pulse:Play() else mainEdge.pulse:Stop() end
 	end
@@ -2250,6 +2260,7 @@ local function spellsChanged()
 	if not panel then return end   -- the part is off: kept for when it's on
 	rebuild()
 	updateTop()
+	updateMain()
 	updateCooldowns()
 	updateCons()
 	if A.PlaceCastBar then A.PlaceCastBar() end
@@ -2337,17 +2348,22 @@ function A.AddCooldownItem(id, row, before)
 	return true
 end
 
--- For the picker's consumables: true (glows when missing), false (only there to click),
--- or nil where there is no choice (the best potion you carry, healthstone).
-function A.ConsumableReminds(name)
-	if name:find("^auto:poison") then return reminds(nil, name) end
+-- A consumable or a reminder: does it glow (right-click in the settings)? Every one has the choice.
+function A.Glows(name)
+	if name:find("^auto:") then return reminds(nil, name) end
 	local id = tonumber(name:match("^item:(%d+)$"))
 	if id then return reminds(id) end
+	local own = A.char.cdRemind and A.char.cdRemind[name]
+	if own ~= nil then return own end
+	local c = CLASS[select(2, UnitClass("player"))] or {}   -- (also asked with the part off)
+	return name ~= "own:stance" or c.stanceNeed == true      -- a druid's caster form is a normal state
 end
 
-function A.ToggleConsumableReminder(name)
-	local on = A.ConsumableReminds(name)
-	if on == nil then return end
+-- Has it a buff or coating to miss? Else (a potion) it glows while it's ready.
+function A.GlowsWhenReady(e) return e.kind == "item" and consKind(e.id) == nil end
+
+function A.ToggleGlow(name)
+	local on = A.Glows(name)
 	A.char.cdRemind = A.char.cdRemind or {}
 	A.char.cdRemind[tonumber(name:match("^item:(%d+)$")) or name] = not on
 	spellsChanged()
@@ -2362,7 +2378,7 @@ end
 -- the combo points came, went or changed size (ComboPoints.lua)
 function A.PlaceCombo() if panel then layoutRow() end end
 
--- settings window: pulse on missing buffs or the opacity changed
+-- settings window: the opacity changed
 function A.CooldownsRefresh()
 	if not panel then return end
 	updateTop(); updateMain(); fade()
@@ -2413,6 +2429,16 @@ A.Module("cooldowns", function()
 	class = select(2, UnitClass("player"))
 	conf = CLASS[class]
 	if not conf then return end
+
+	-- "Pulse on missing buffs" was one switch for all of them: off, it becomes each one's own choice
+	if A.db.cdPulse == false and not A.char.cdPulseMoved then
+		local rows, own = spellRows(), A.char.cdRemind or {}
+		for _, r in ipairs({ "remind", "consume" }) do
+			for _, n in ipairs(rows[r]) do own[tonumber(n:match("^item:(%d+)$")) or n] = false end
+		end
+		A.char.cdRemind = own
+	end
+	A.char.cdPulseMoved = true
 
 	build()
 	buildCons()

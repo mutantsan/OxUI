@@ -6,7 +6,7 @@
 --
 -- The meter's frame names are not documented for this client, so it is found
 -- at runtime: a top-level frame whose name contains "DamageMeter", preferring
--- one that looks like a window. /ox meter <FrameName> picks one by hand.
+-- one that looks like a window.
 
 local _, A = ...
 
@@ -48,25 +48,16 @@ local function embed()
 	if meter and host then anchor() return end
 	if not (A.db.modules.chat ~= false and A.EnsureChatWindow) then return end
 
-	local pick = A.db.meterFrame and _G[A.db.meterFrame]
-	if not pick then
-		local list = candidates()
-		pick = list[1] and list[1].frame
-	end
-	if not pick then return end
+	local first = candidates()[1]
+	if not first then return end
 
 	host = A.EnsureChatWindow("meter", "Meter")
 	if not host then return end
-	meter = pick
+	meter = first.frame
 	anchor()
 	-- the meter (or Edit Mode) may try to put itself back; keep it in the tab
 	hooksecurefunc(meter, "SetPoint", function() if not anchoring then C_Timer.After(0, anchor) end end)
 	hooksecurefunc(meter, "SetParent", function(_, p) if p ~= host and not anchoring then C_Timer.After(0, anchor) end end)
-end
-
-function A.SetMeterFrame(name)
-	A.db.meterFrame = name
-	A.Print("damage meter frame set to " .. name .. " (takes effect after /reload)")
 end
 
 A.Module("meter", function()

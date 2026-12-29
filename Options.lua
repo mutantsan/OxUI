@@ -209,9 +209,6 @@ local function confirm(text, yes, onYes, reload)
 		f = CreateFrame("Frame", nil, win)
 		confirmBox = f
 		f:SetSize(320, 110)
-		f:SetPoint("CENTER")
-		f:SetFrameStrata("FULLSCREEN_DIALOG")
-		f:SetFrameLevel(200)   -- over the text box (import asks from there)
 		f:EnableMouse(true)
 		A.Panel(f, 1):SetAllPoints()
 		A.Wrap(f, f, 14)
@@ -225,6 +222,14 @@ local function confirm(text, yes, onYes, reload)
 		button(f, "Cancel", 120, function() f:Hide() end):SetPoint("BOTTOMRIGHT", -18, 14)
 		f:SetScript("OnHide", f.Hide)   -- closed with the window: stays closed
 	end
+	-- A child of the window that asks (import: the text box), so it is always over it. A
+	-- strata or level of its own, as a child of the settings window, ended up behind the text box.
+	local asker = textBox and textBox:IsShown() and textBox or win
+	f:SetParent(asker)
+	f:SetFrameStrata(asker:GetFrameStrata())
+	f:SetFrameLevel(asker:GetFrameLevel() + 100)
+	f:ClearAllPoints()
+	f:SetPoint("CENTER", asker, "CENTER")
 	f.text:SetText(text)
 	f.yes.label:SetText(yes)
 	f.yes:SetScript("PreClick", reload and onYes or nil)
@@ -515,8 +520,8 @@ end
 -- Spell picker for the class panel: six boxes (short row, long row,
 -- consumables, reminders, target debuffs, hidden). The debuffs are a list of their own
 -- (Debuffs.lua): a spell can be there and in a row, and a click takes it out.
--- Click hides or shows a spell, right-click sets a consumable's reminder (amber
--- corner: on), dragging moves it, dragging it out of the window
+-- Click hides or shows a spell, right-click sets whether a consumable or reminder glows
+-- when missing (amber corner: on), dragging moves it, dragging it out of the window
 -- removes it; spells from the spell book and items from the bags can be dropped in.
 -- Per character.
 ---------------------------------------------------------------------------
@@ -635,8 +640,8 @@ local function spellPicker(parent)
 		b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 		b:SetScript("OnClick", function(self, btn)
 			if btn == "RightButton" then
-				if z.row ~= "consume" then return end
-				A.ToggleConsumableReminder(self.spell.name)
+				if z.row ~= "consume" and z.row ~= "remind" then return end
+				A.ToggleGlow(self.spell.name)
 				holder.refresh()
 				self:GetScript("OnEnter")(self)   -- the tooltip says which it is now
 				return
@@ -676,10 +681,14 @@ local function spellPicker(parent)
 			GameTooltip:AddLine((z.row == "hidden" and "Click to show it" or z.row == "debuff" and "Click to remove it" or "Click to hide it") .. ", drag to move it.",
 				A.C.amber[1], A.C.amber[2], A.C.amber[3])
 			local on
-			if z.row == "consume" then on = A.ConsumableReminds(self.spell.name) end
-			if on ~= nil then
-				GameTooltip:AddLine(on and "Glows when missing. Right-click: only when needed."
-					or "Only when needed. Right-click: glow when missing.", A.C.amber[1], A.C.amber[2], A.C.amber[3])
+			if z.row == "consume" or z.row == "remind" then on = A.Glows(self.spell.name) end
+			if on ~= nil and self.spell.name == "own:bar" then
+				GameTooltip:AddLine(on and "The main bar's icon pulses red in combat when missing. Right-click: no pulse."
+					or "No pulse. Right-click: the main bar's icon pulses red in combat when missing.", A.C.amber[1], A.C.amber[2], A.C.amber[3])
+			elseif on ~= nil then
+				local when = A.GlowsWhenReady(self.spell) and "ready" or "missing"
+				GameTooltip:AddLine(on and "Glows when " .. when .. ". Right-click: no glow."
+					or "No glow. Right-click: glow when " .. when .. ".", A.C.amber[1], A.C.amber[2], A.C.amber[3])
 			end
 			local own = self.spell.kind == "own"
 			if z.row ~= "debuff" and not (own and z.row == "hidden") then
@@ -693,8 +702,8 @@ local function spellPicker(parent)
 
 	local DROP = "Spells from your spell book and items from your bags can be dropped here."
 	for i, def in ipairs({ { "short", "Short cooldowns", DROP }, { "long", "Long cooldowns", DROP },
-		{ "consume", "Consumables", "Drop elixirs, food, poisons, oils and stones here. Click them on their own bar to use them; they glow while missing on you or your weapon. Right-click one here to turn its glow on or off." },
-		{ "remind", "Reminders", "Drop your own buffs from the spell book here. They show in the panel's top row and glow while missing." },
+		{ "consume", "Consumables", "Drop elixirs, food, potions, poisons, oils and stones here. Click them on their own bar to use them. They can glow while missing on you or your weapon, potions and healthstones while ready. Right-click one here to turn its glow on or off." },
+		{ "remind", "Reminders", "Drop your own buffs from the spell book here. They show in the panel's top row and glow while missing. Right-click one here to turn its glow on or off." },
 		{ "debuff", "Debuffs on your target", "Drop spells from your spell book here, or a poison from your bags. While yours is on the target it shows above the target frame, the first one applied on top (icons: on the left)." },
 		{ "hidden", "Hidden", DROP } }) do
 		local z = CreateFrame("Frame", nil, holder)
@@ -748,7 +757,7 @@ local function spellPicker(parent)
 						-(PAD + math.floor((i - 1) / z.per) * (z.size + SPACE)))
 					b.icon:SetTexture(s.icon)
 					b.icon:SetDesaturated(z.row == "hidden")
-					b.mark:SetShown(z.row == "consume" and A.ConsumableReminds(s.name) == true)
+					b.mark:SetShown((z.row == "consume" or z.row == "remind") and A.Glows(s.name) == true)
 				end
 			end
 		end
@@ -809,9 +818,34 @@ local function ctOn(key) return function() return A.db.ct and A.db.ct[key] end e
 
 local function characterRefresh() if A.CharacterRefresh then A.CharacterRefresh() end end
 local function npRefresh() if A.NameplatesRefresh then A.NameplatesRefresh() end end
+local function raidSize(which)
+	return function(v) if A.SetRaidSize(which, v) then markReload(); A.RaidRefresh() end if refreshAll then refreshAll() end end
+end
+local function raidAuras(which) return function() return A.RaidAuras(which) end end
+local function setRaidAuras(which) return function(v) if A.SetRaidAuras(which, v) then markReload() end end end
+local function friendNames() return (A.db.np.friendlyMode or "name") == "name" end
 
 local function refreshBars() if A.RefreshActionButtons then A.RefreshActionButtons() end end
 local function upcomingRefresh() if A.RefreshUpcoming then A.RefreshUpcoming() end end
+
+-- One entry of A.HIDEABLE as a checkbox: on the Hide anything page, or its part's own.
+local function hideItem(e)
+	return { "check", e.label, e.get or function() return A.Hidden(e.key) end, function(v)
+		if e.set then e.set(v) else A.db.hide[e.key] = v and true or false end
+		if v and e.frames then
+			A.ApplyHides()   -- gone right away
+		elseif e.frames then
+			if not A.UnhideEntry(e.key) then markReload() end   -- back right away if it can be
+			if e.page == "Chat" then
+				-- it may have been put away while the whole chat was hidden
+				for _, fr in pairs(e.frames()) do fr:Show() end
+				if A.char.chatHidden and A.SetChatHidden then A.SetChatHidden(true) end
+			end
+		elseif not A.RefreshFlag(e.key) then
+			markReload()     -- its part only reads it at load
+		end
+	end, e.tip }
+end
 
 local GROUPS
 GROUPS = {
@@ -821,7 +855,9 @@ GROUPS = {
 		for _, g in ipairs(GROUPS) do
 			if g.part then names[g.part] = g.name end
 		end
-		names.meter = names.meter or "Damage meter tab"
+		names.meter, names.windowart = "Damage meter tab", "Window drawings"
+		local tips = { meter = "Blizzard's damage meter, in a chat tab.",
+			windowart = "Faint drawings in the quest, vendor, mail and trainer windows, where Integrations restyles them." }
 		local list = {}
 		for _, m in ipairs(A.modules) do
 			list[#list + 1] = { key = m.name, label = names[m.name] or (m.name:gsub("^%l", string.upper)) }
@@ -832,7 +868,7 @@ GROUPS = {
 			local key = m.key
 			items[#items + 1] = { "check", m.label,
 				function() return A.db.modules[key] ~= false end,
-				function(v) A.db.modules[key] = v; markReload() end }
+				function(v) A.db.modules[key] = v; markReload() end, tips[key] }
 		end
 		return items
 	end },
@@ -848,12 +884,6 @@ GROUPS = {
 			for _, st in ipairs(A.STYLES) do o[#o + 1] = { st.key, st.name, A.StyleSwatch(st.key) } end
 			return o
 		end, function() return A.Style() end, function(v) A.db.style = v; markReload() end },
-		{ "check", "Frame ornaments", function() return A.db.warHorns ~= false end,
-			function(v) A.db.warHorns = v; markReload() end,
-			"What sticks out of the frames (horns, shards, kunai, chains) and the crest on top of windows. Only in the looks from Warcamp to Third War." },
-		{ "check", "Blood health bars", function() return A.db.bloodHealth ~= false end,
-			function(v) A.db.bloodHealth = v; markReload() end,
-			"On unit frames, party and raid frames, nameplates and tooltips. Off: health colored by reaction." },
 		{ "heading", "Profile" },
 		{ "choice", "This character uses", function()
 			local o = {}
@@ -916,27 +946,16 @@ GROUPS = {
 			elseif e.section then
 				items[#items + 1] = { "heading", e.section }
 			else
-				items[#items + 1] = { "check", e.label,
-					e.get or function() return A.Hidden(e.key) end,
-					function(v)
-						if e.set then e.set(v) else A.db.hide[e.key] = v and true or false end
-						if v and e.frames then
-							A.ApplyHides()   -- gone right away
-						elseif e.frames then
-							if not A.UnhideEntry(e.key) then markReload() end   -- back right away if it can be
-						elseif not A.RefreshFlag(e.key) then
-							markReload()     -- its part only reads it at load
-						end
-					end, e.tip }
+				items[#items + 1] = hideItem(e)
 			end
 		end
 		return items
 	end },
 	{ name = "Action bars", part = "actionbars", items = {
-		{ "slider", "Size (Edit Mode icon size)", 50, 200, 10, function() return math.floor((A.db.barScale or 0.7) * 10 + 0.5) * 10 end,
+		{ "slider", "Button size", 50, 200, 10, function() return math.floor((A.db.barScale or 0.7) * 10 + 0.5) * 10 end,
 			function(v)
 				if A.SetBarSize and A.SetBarSize(v) then A.db.barScale = v / 100 end
-			end, A.PCT, true, A.defaults.barScale * 100 },
+			end, A.PCT, true, A.defaults.barScale * 100, "Edit Mode's icon size, on every bar." },
 		{ "check", "Show empty slots", function() return A.db.showEmpty ~= false end,
 			function(v) A.db.showEmpty = v; refreshBars() end,
 			"Off: invisible, but you can still drop spells on them." },
@@ -950,9 +969,9 @@ GROUPS = {
 		{ "button", "Line up bars", function()
 			if A.SetBarSize then A.SetBarSize(math.floor((A.db.barScale or 0.7) * 100 + 0.5)) end
 		end, "Stacks the bars again after you moved them in Edit Mode. In the OxUI layout, new bars join the stack by themselves." },
-		{ "button", "Restore Edit Mode", function()
+		{ "button", "Undo OxUI's bar layout", function()
 			if A.RestoreEditLayout then A.RestoreEditLayout() end
-		end, "Your Edit Mode layout from before OxUI changed it." },
+		end, "Puts your Edit Mode layout back as it was before OxUI changed it." },
 	} },
 	{ name = "Cast bar", part = "castbar", items = {
 		{ "button", "Preview", function() A.PreviewCastBar() end },
@@ -972,14 +991,6 @@ GROUPS = {
 		{ "slider", "Opacity out of combat", 0, 100, 5, function() return A.db.cdOOC or 55 end,
 			function(v) A.db.cdOOC = v; if A.CooldownsRefresh then A.CooldownsRefresh() end end,
 			function(v) return v == 0 and "hidden" or v .. "%" end, false, 55 },
-		{ "check", "Pulse on missing buffs", function() return A.db.cdPulse ~= false end,
-			function(v) A.db.cdPulse = v; if A.CooldownsRefresh then A.CooldownsRefresh() end end,
-			"In combat, a missing seal, Battle Shout or weapon imbue pulses red." },
-		{ "check", "Flash when a cooldown is ready", function() return A.db.cdFlash ~= false end,
-			function(v) A.db.cdFlash = v end },
-		{ "check", "Buff time, then cooldown", function() return A.db.cdBuffTime ~= false end,
-			function(v) A.db.cdBuffTime = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
-			"For spells and trinkets that give you a buff: its time shows first, in amber. Shields on you (Power Word: Shield, Ice Barrier, Mana Shield, wards...): time above the icon, and a white bar on the last one you cast, for what they can still take." },
 		{ "check", "Shield on the main bar", function() return A.db.cdShieldBar ~= false end,
 			function(v) A.db.cdShieldBar = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
 			"Priest, mage and warlock. While a shield is on you, the main bar shows what it can still take and its time left; the spirit regen timer is a strip under it.",
@@ -1000,9 +1011,6 @@ GROUPS = {
 		{ "check", "Time left on consumables", function() return A.db.consTime ~= false end,
 			function(v) A.db.consTime = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
 			"Oils and stones show it once you apply them from this bar." },
-		{ "check", "Swap hands", function() return A.db.consSwap end,
-			function(v) A.db.consSwap = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
-			"Left-click for the off hand, right-click for the main hand." },
 	} },
 	{ name = "Combo points", part = "combo", items = {
 		{ "button", "Preview", previewCombo },
@@ -1035,10 +1043,16 @@ GROUPS = {
 		{ "button", "Preview", function() A.PreviewRaid() end },
 		{ "slider", "Name size", 7, 18, 1, function() return A.db.raidName or 10 end,
 			function(v) A.db.raidName = v; A.RaidRefresh() end, nil, nil, A.defaults.raidName },
-		{ "choice", "Health bar", function()
-			return { { "auto", "Same as unit frames" }, { "blood", "Blood" }, { "bar", "Smooth" }, { "flat", "Flat" } }
-		end, function() return A.db.raidBar or "auto" end,
-			function(v) A.db.raidBar = v; A.RaidRefresh() end },
+		{ "check", "Players' full names (first and last)", function() return A.db.raidFullNames ~= false end,
+			function(v) A.db.raidFullNames = v; A.RaidRefresh() end },
+		{ "slider", "Width", 72, 144, 2, function() return (A.RaidSize()) end, raidSize("w"), A.PX, true, 72,
+			"Saved in your Edit Mode layout. Reload before you open Edit Mode, or it may put the old size back." },
+		{ "slider", "Height", 36, 72, 2, function() return (select(2, A.RaidSize())) end, raidSize("h"), A.PX, true, 36,
+			"Saved in your Edit Mode layout. Reload before you open Edit Mode, or it may put the old size back." },
+		{ "check", "Buffs", raidAuras("buffs"), setRaidAuras("buffs"),
+			"The game's own setting. Raid-style party frames follow it too." },
+		{ "check", "Debuffs", raidAuras("debuffs"), setRaidAuras("debuffs"),
+			"The game's own setting. Raid-style party frames follow it too. Off: no highlight for debuffs you can dispel either." },
 	} },
 	{ name = "Nameplates", part = "nameplates", label = "Nameplates in the OxUI look", items = {
 		{ "button", "Preview", function() A.PreviewNameplates() end, needs = function() return not A.nameplatesOff end },
@@ -1050,9 +1064,11 @@ GROUPS = {
 				if A.NameplatesReadd then A.NameplatesReadd() end
 				if A.NameplatesNPCs then A.NameplatesNPCs() end
 			end },
-		{ "check", "All friendly NPCs (name only)", function() return A.db.np.friendNPCs ~= false end,
+		{ "check", "All friendly NPCs", function() return A.db.np.friendNPCs ~= false end,
 			function(v) A.db.np.friendNPCs = v; if A.NameplatesNPCs then A.NameplatesNPCs() end end,
-			"Off: only the NPC you face gets an OxUI name." },
+			"Off: only the NPC you face gets an OxUI name.", sub = true, needs = friendNames },
+		{ "slider", "Friendly name size", 8, 28, 1, function() return A.db.np.friendNameSize or 12 end,
+			function(v) A.db.np.friendNameSize = v; npRefresh() end, nil, nil, A.defaults.np.friendNameSize, sub = true, needs = friendNames },
 		{ "slider", "Width", 80, 200, 4, function() return A.db.np.width end,
 			function(v) A.db.np.width = v; npRefresh() end, nil, nil, A.defaults.np.width },
 		{ "slider", "Health bar height", 6, 20, 1, function() return A.db.np.height end,
@@ -1071,12 +1087,11 @@ GROUPS = {
 			needs = function() return A.db.np.threat ~= "off" end },
 		{ "slider", "Your debuffs shown", 0, 8, 1, function() return A.db.np.auras end,
 			function(v) A.db.np.auras = v; npRefresh() end, function(v) return v == 0 and "none" or tostring(v) end, nil, A.defaults.np.auras },
-		{ "slider", "Other plates while you have a target", 20, 100, 5, function() return A.db.np.fade end,
-			function(v) A.db.np.fade = v; npRefresh() end, function(v) return v == 100 and "no fading" or (v .. "% opacity") end, nil, A.defaults.np.fade },
-		{ "slider", "Your target's plate", 100, 150, 5, function() return A.db.np.targetScale end,
-			function(v) A.db.np.targetScale = v; npRefresh() end, function(v) return v .. "% size" end, nil, A.defaults.np.targetScale },
-		{ "slider", "Friendly name size (name only)", 8, 28, 1, function() return A.db.np.friendNameSize or 12 end,
-			function(v) A.db.np.friendNameSize = v; npRefresh() end, nil, nil, A.defaults.np.friendNameSize },
+		{ "slider", "Fade other plates", 20, 100, 5, function() return A.db.np.fade end,
+			function(v) A.db.np.fade = v; npRefresh() end, function(v) return v == 100 and "no fading" or (v .. "% opacity") end, nil, A.defaults.np.fade,
+			"While you have a target." },
+		{ "slider", "Target plate size", 100, 150, 5, function() return A.db.np.targetScale end,
+			function(v) A.db.np.targetScale = v; npRefresh() end, A.PCT, nil, A.defaults.np.targetScale },
 		{ "check", "Players' full names (first and last)", function() return A.db.np.fullNames ~= false end,
 			function(v) A.db.np.fullNames = v; npRefresh() end },
 		{ "check", "Level and elite / rare mark", function() return A.db.np.level end,
@@ -1108,11 +1123,11 @@ GROUPS = {
 			"The damage's school, or your heal or potion.", sub = true, needs = ctOn("incoming") },
 		{ "slider", "Hide damage under", 0, 500, 5, function() return A.db.ct and A.db.ct.minIn or 0 end,
 			function(v) A.db.ct.minIn = v end, function(v) return v == 0 and "off" or tostring(v) end, nil, 0,
-			"Hides smaller hits. Misses always show.", sub = true, needs = ctOn("incoming") },
+			"Hides smaller hits. Misses and full absorbs always show.", sub = true, needs = ctOn("incoming") },
 		{ "check", "Outgoing", ctOn("outgoing"),
 			function(v) A.db.ct.outgoing = v; markReload() end,
 			"Your hits, and your pet's. Over nameplates, enemies without one keep theirs right of you." },
-		{ "choice", "Show them", function()
+		{ "choice", "Where your hits show", function()
 			return { { "side", "Right of you" }, { "plate", "Over the enemy's nameplate" }, { "both", "Both" } }
 		end, function() return A.db.ct and A.db.ct.outWhere or "side" end, function(v) A.db.ct.outWhere = v end,
 			sub = true, needs = ctOn("outgoing") },
@@ -1124,7 +1139,7 @@ GROUPS = {
 			sub = true, needs = ctOn("outgoing") },
 		{ "slider", "Hide damage under", 0, 500, 5, function() return A.db.ct and A.db.ct.minOut or 0 end,
 			function(v) A.db.ct.minOut = v end, function(v) return v == 0 and "off" or tostring(v) end, nil, 0,
-			"Hides smaller hits. Misses always show.", sub = true, needs = ctOn("outgoing") },
+			"Hides smaller hits. Misses and full absorbs always show.", sub = true, needs = ctOn("outgoing") },
 		{ "check", "Notices (above you)", ctOn("notices"),
 			function(v) A.db.ct.notices = v; markReload() end,
 			"Entering and leaving combat, low health and mana." },
@@ -1165,9 +1180,9 @@ GROUPS = {
 		{ "slider", "Pillar disappears within", 0, 150, 5, function() return A.db.wpPillarNear or 40 end,
 			function(v) A.db.wpPillarNear = v end, function(v) return v == 0 and "never" or v .. " yd" end, nil, 40,
 			"It fades over the 40 yards before that.", needs = function() return A.db.wpPillar ~= false end },
-		{ "slider", "Gem and text disappear within", 0, 100, 5, function() return A.db.wpNear or 10 end,
+		{ "slider", "Hide marker within", 0, 100, 5, function() return A.db.wpNear or 10 end,
 			function(v) A.db.wpNear = v end, function(v) return v == 0 and "never" or v .. " yd" end, nil, 10,
-			"The pillar goes with them. They fade over the 10 yards before that." },
+			"The gem and its text, and the pillar with them. They fade over the 10 yards before that." },
 		{ "check", "Quest name", function() return A.db.wpName ~= false end,
 			function(v) A.db.wpName = v; if A.WaypointRefresh then A.WaypointRefresh() end end },
 	} },
@@ -1194,13 +1209,11 @@ GROUPS = {
 				end,
 				sk.note }
 		end
-		items[#items + 1] = { "check", "Drawings in quest and NPC windows",
-			function() return A.db.windowArt ~= false end,
-			function(v) A.db.windowArt = v; markReload() end }
 		for _, it in ipairs(addons) do items[#items + 1] = it end
 		return items
 	end },
-	{ name = "Minimap", part = "minimap", items = {
+	{ name = "Minimap", part = "minimap", items = function()
+		local items = {
 		{ "button", "Preview", function() A.PreviewMinimap() end },
 		{ "check", "24-hour clock", function() return A.db.clock24 end,
 			function(v) A.db.clock24 = v; if A.RefreshMinimap then A.RefreshMinimap() end end },
@@ -1208,9 +1221,13 @@ GROUPS = {
 			function(v) A.db.coords = v; if A.RefreshMinimap then A.RefreshMinimap() end end },
 		{ "check", "OxUI menu icon next to the zone name", function() return A.db.minimapMenu end,
 			function(v) A.db.minimapMenu = v; if A.RefreshMinimap then A.RefreshMinimap() end end },
-		{ "check", "Addon button drawer pinned open", function() return A.db.drawerOpen end,
-			function(v) if A.SetDrawer then A.SetDrawer(v) end end },
-	} },
+		{ "heading", "Hide" },
+		}
+		for _, e in ipairs(A.HIDEABLE) do
+			if e.page == "Minimap" then items[#items + 1] = hideItem(e) end
+		end
+		return items
+	end },
 	{ name = "XP bar", part = "xpbar", items = {
 		{ "button", "Preview", function() A.PreviewXPBar() end },
 	} },
@@ -1258,24 +1275,11 @@ GROUPS = {
 	} },
 	{ name = "Chat", part = "chat", items = function()
 		local items = {
-		{ "check", "Hide chat", function() return A.char.chatHidden end,
-			function(v) if A.SetChatHidden then A.SetChatHidden(v) end end },
-		{ "check", "Damage meter in a chat tab", function() return A.db.modules.meter ~= false end,
-			function(v) A.db.modules.meter = v; markReload() end },
 		{ "button", "Rebuild chat tabs", function() if A.SetupChatTabs then A.SetupChatTabs() end end },
 		{ "heading", "Side buttons" },
 		}
 		for _, e in ipairs(A.HIDEABLE) do
-			if e.page == "Chat" then
-				items[#items + 1] = { "check", e.label, function() return A.Hidden(e.key) end, function(v)
-					A.db.hide[e.key] = v and true or false
-					if v then A.ApplyHides() return end
-					if not A.UnhideEntry(e.key) then markReload() end
-					-- it may have been put away while the whole chat was hidden
-					for _, fr in pairs(e.frames()) do fr:Show() end
-					if A.char.chatHidden and A.SetChatHidden then A.SetChatHidden(true) end
-				end, e.tip }
-			end
+			if e.page == "Chat" then items[#items + 1] = hideItem(e) end
 		end
 		return items
 	end },
@@ -1320,8 +1324,6 @@ GROUPS = {
 			function(v) A.db.upcoming.ahead = v; upcomingRefresh() end, function(v) return v == 0 and "all" or tostring(v) end, nil, A.defaults.upcoming.ahead },
 		{ "check", "Prices", function() return A.db.upcoming.price end,
 			function(v) A.db.upcoming.price = v; upcomingRefresh() end },
-		{ "check", "Total price per level", function() return A.db.upcoming.total end,
-			function(v) A.db.upcoming.total = v; upcomingRefresh() end },
 		{ "check", "Spells on the level-up banner", function() return A.db.upcoming.banner end,
 			function(v) A.db.upcoming.banner = v end, "The spells you can train at the new level, and what they cost." },
 	} },

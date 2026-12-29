@@ -191,13 +191,11 @@ local function clearPlateLane(plate)
 	lane.frame:SetScript("OnUpdate", nil)
 end
 
--- opts: color, scale (of the lane's size), pop (crit burst), alpha, slow
--- opts.merge (key), opts.amount (a readable number) and opts.render(total, count):
--- a like line still young enough takes this hit into its sum instead
 -- A line that may only show from a certain amount on, when the amount is hidden from us: the
--- client fills a bar with it (empty under `least`, full from it on), and the text is
--- clipped to that fill. The bar itself is see-through and wider than the lane.
-local function gate(lane, fs, amount, least)
+-- client fills two see-through bars with it, wider than the lane, and the text is clipped
+-- where they end. `some` moves the end left past the text for anything but a 0, `enough`
+-- moves it back from `least` on. zero: a 0 shows too (a miss, or all of it soaked up).
+local function gate(lane, fs, amount, least, zero)
 	if not amount then
 		if fs.oxGated then fs:SetParent(lane.frame); fs.oxGated = nil end
 		return
@@ -205,20 +203,34 @@ local function gate(lane, fs, amount, least)
 	local ok, err = pcall(function()
 		local g = fs.oxGate
 		if not g then
-			g = CreateFrame("StatusBar", nil, lane.frame)
+			g = CreateFrame("Frame", nil, lane.frame)
 			g:SetPoint("TOPLEFT", lane.frame, "TOPLEFT", -600, 800)
 			g:SetPoint("BOTTOMRIGHT", lane.frame, "BOTTOMRIGHT", 600, -200)
-			g:SetStatusBarTexture(A.BAR)
-			g:SetStatusBarColor(0, 0, 0, 0)
+			local function bar()
+				local b = CreateFrame("StatusBar", nil, g)
+				b:SetStatusBarTexture(A.BAR)
+				b:SetStatusBarColor(0, 0, 0, 0)
+				return b
+			end
+			g.some, g.enough = bar(), bar()
+			g.some:SetAllPoints()
+			g.some:SetReverseFill(true)
+			g.some:SetMinMaxValues(0, 1)
+			-- starts where the fill of `some` does: at the right end for a 0, else at the left
+			local from = g.some:GetStatusBarTexture()
+			g.enough:SetPoint("TOPLEFT", from, "TOPLEFT")
+			g.enough:SetPoint("BOTTOMLEFT", from, "BOTTOMLEFT")
+			g.enough:SetWidth(lane.spec.w + 1200)   -- as wide as `some`
 			g.clip = CreateFrame("Frame", nil, g)
 			g.clip:SetClipsChildren(true)
-			-- starts left of the fill: never without a size, and never on the text
+			-- starts left of both: never without a size, and never on the text
 			g.clip:SetPoint("TOPLEFT", g, "TOPLEFT", -10, 0)
-			g.clip:SetPoint("BOTTOMRIGHT", g:GetStatusBarTexture(), "BOTTOMRIGHT")
+			g.clip:SetPoint("BOTTOMRIGHT", g.enough:GetStatusBarTexture(), "BOTTOMRIGHT")
 			fs.oxGate = g
 		end
-		g:SetMinMaxValues(least - 1, least)
-		g:SetValue(amount)
+		g.some:SetValue(zero and amount or 1)
+		g.enough:SetMinMaxValues(least - 1, least)
+		g.enough:SetValue(amount)
 		fs:SetParent(g.clip)
 		fs.oxGated = true
 	end)
@@ -228,6 +240,10 @@ local function gate(lane, fs, amount, least)
 	end
 end
 
+-- opts: color, scale (of the lane's size), pop (crit burst), alpha, slow
+-- opts.merge (key), opts.amount (a readable number) and opts.render(total, count):
+-- a like line still young enough takes this hit into its sum instead
+-- opts.gate (a hidden amount), opts.least, opts.zero: see gate()
 local function add(lane, text, opts)
 	if not lane or text == nil then return end
 	opts = opts or {}
@@ -249,7 +265,7 @@ local function add(lane, text, opts)
 		fs:SetShadowColor(0, 0, 0, 0.8)
 		fs:SetShadowOffset(1, -1)
 	end
-	gate(lane, fs, opts.gate, opts.least)
+	gate(lane, fs, opts.gate, opts.least, opts.zero)
 	local size = math.floor((ct.size or 20) * (lane.spec.scale or 1) * (opts.scale or 1) + 0.5)
 	fs:SetFont(A.FONT_TITLE, A.FS(size), "OUTLINE")
 	fs:SetJustifyH(lane.spec.justify)
@@ -533,10 +549,13 @@ local function mergeable(flag, amount)
 end
 
 -- Damage under the smallest you want to see (settings; 0: all). Each hit by itself, before
--- merging. A miss (0) stays, and so does an amount the client hides.
-local function tooSmall(action, amount, least)
-	local v = action == "WOUND" and plain(amount)
-	return type(v) == "number" and v > 0 and v < (least or 0)
+-- merging. A miss (0) stays. An amount the client hides is left to gate().
+local function tooSmall(action, amount, least, opts)
+	least = least or 0
+	if action ~= "WOUND" or amount == nil or least <= 0 then return false end
+	local v = plain(amount)
+	if v == nil then opts.gate, opts.least, opts.zero = amount, least, true end
+	return type(v) == "number" and v > 0 and v < least
 end
 
 local function mergedText(sign, total, count)
@@ -594,7 +613,7 @@ local function incoming(unit, action, flag, amount, school)
 		opts = base
 		opts.color = DIM
 	end
-	if text == nil or tooSmall(action, amount, ct.minIn) then return end
+	if text == nil or tooSmall(action, amount, ct.minIn, opts) then return end
 	if ct.iconsIn then text = withIcon(text, icon, false) end
 	if pet then
 		local ok, out = pcall(function() return "|cffc8b48cPet|r " .. text end)
@@ -776,7 +795,8 @@ local function outgoing(action, flag, amount, school, line, plate, at, over)
 		if not own then return end   -- no telling whose
 		text, opts = number(amount), { color = DIM }
 	end
-	if text and not tooSmall(action, amount, ct.minOut) then
+	-- a hidden kind of event with a line of yours that is no miss: damage
+	if text and not tooSmall(action or "WOUND", amount, ct.minOut, opts) then
 		-- no nameplate to go to: beside you, rather than nowhere
 		local onPlate = over and ct.outWhere ~= "side"
 		if onPlate then add(plateLane(over), text, opts) end
@@ -1095,7 +1115,7 @@ A.Tunable(P, "ct.plateUp", "Height over nameplates", 46, 0, 120, 2, { fmt = A.PX
 A.Tunable(P, "ct.plateRise", "Rise distance over nameplates", 90, 40, 300, 10, { fmt = A.PX, live = liveTune })
 A.Tunable(P, "ct.max",   "Lines at once, per lane", 14, 4, 30, 1, { live = liveTune })
 A.Tunable(P, "ct.crit",  "Crit size", 135, 100, 200, 5, { fmt = A.PCT, live = liveTune })
-A.Tunable(P, "ct.merge", "Merge like hits within", 5, 0, 20, 1, { live = liveTune,
+A.Tunable(P, "ct.merge", "Combine repeated hits within", 5, 0, 20, 1, { live = liveTune,
 	fmt = function(v) return v == 0 and "off" or tenths(v) end })
 
 A.Module("combattext", function()
