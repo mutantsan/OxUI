@@ -424,8 +424,14 @@ local DOTS = {
 	["Insect Swarm"] = { 2, 12 }, ["Flame Shock"] = { 3, 12 }, ["Fireball"] = { 2, 8 },
 	["Pyroblast"] = { 3, 12 }, ["Immolation Trap"] = { 3, 15 }, ["Consecration"] = { 1, 8 },
 }
-local dots = {}   -- name -> { t0, last, icon, every, physical, guid }
+-- channels that don't tick once a second
+local CHANNEL_EVERY = { ["Hellfire"] = 1, ["Rain of Fire"] = 2 }
+-- these hit whoever stands there, not just your target
+local AREA = { ["Consecration"] = true, ["Immolation Trap"] = true, ["Blizzard"] = true, ["Hurricane"] = true,
+	["Rain of Fire"] = true, ["Hellfire"] = true, ["Volley"] = true }
+local dots = {}   -- list of { name, guid, t0, alt, last, icon, every, physical, school, channel, hit }
 local DOT_SLACK = 0.35
+local SCHOOL_WORD = { physical = 1, holy = 2, fire = 4, nature = 8, frost = 16, shadow = 32, arcane = 64 }
 
 local function plainGUID(unit)
 	local g = UnitGUID(unit)
@@ -433,25 +439,72 @@ local function plainGUID(unit)
 	return g
 end
 
--- The icon of a DoT of yours whose tick was due on your target, if any; of several, the
--- one closest to its beat. at: when the hit came (it may be looked up later).
-local function dotTick(physical, at)
-	local now, guid = GetTime(), plainGUID("target")
-	at = at or now
-	local best, gap
-	for name, d in pairs(dots) do
-		if now > d.last + 1 then
-			dots[name] = nil
-		elseif at <= d.last and d.physical == physical and (not d.guid or not guid or d.guid == guid) then
-			local since = at - d.t0
-			if since > d.every - DOT_SLACK then
-				local off = since % d.every
-				off = math.min(off, d.every - off)
-				if off < DOT_SLACK and (not gap or off < gap) then best, gap = d.icon, off end
+-- What the spell's own text says: its school, and how long it goes on ("... over 18 sec").
+-- That finds the DoTs missing from the list above, and talents that make one last longer.
+local function spellFacts(spellID)
+	local ok, text = pcall(C_Spell.GetSpellDescription, spellID)
+	text = ok and plain(text)
+	if type(text) ~= "string" then return end
+	local school
+	for word in text:gmatch("(%a+) damage") do
+		school = SCHOOL_WORD[word:lower()]
+		if school then break end
+	end
+	return school, tonumber(text:match("damage.- over (%d+%.?%d*) sec"))
+end
+
+-- One entry for each enemy it is on. Whether a recast restarts the beat or keeps it isn't
+-- known, so both are tried (alt).
+local function startDot(d)
+	local now = GetTime()
+	for i = #dots, 1, -1 do
+		local o = dots[i]
+		if o.name == d.name and o.guid == d.guid then
+			if now <= o.last and not d.channel then d.alt, d.hit = o.t0, o.hit end
+			table.remove(dots, i)
+		elseif now > o.last + 13 then
+			table.remove(dots, i)
+		end
+	end
+	d.t0 = now
+	dots[#dots + 1] = d
+end
+
+-- The icon of a DoT or channel of yours that a hit belongs to, if any; of several, the one
+-- closest to its beat. at: when the hit came (it may be looked up later). guid: who was hit.
+-- sure: the log says it is a tick of yours, so one off the beat, past its time, or cast
+-- while you had another target counts too, just after the better fits.
+local function dotTick(physical, at, school, guid, sure, channelOnly)
+	at = at or GetTime()
+	local best, gap, fits = nil, nil, 0
+	for _, d in ipairs(dots) do
+		local ok = (not channelOnly or d.channel) and at >= d.t0 - 0.1 and at <= d.last + (sure and not d.channel and 12 or 0)
+		if school and d.school then ok = ok and d.school == school
+		elseif school or not sure then ok = ok and d.physical == physical end
+		local other = d.guid and guid and d.guid ~= guid
+		if ok and (sure or not other) then
+			local off
+			for _, t0 in ipairs({ d.t0, d.alt }) do
+				local since = at - t0
+				local o = since % d.every
+				o = math.min(o, d.every - o)
+				if since < d.every - DOT_SLACK then o = o + 1.5 end   -- too early for a first tick
+				if not off or o < off then off = o end
+			end
+			if other then off = off + 5 end
+			if at > d.last then off = off + 3 end
+			-- ticked just now, and not on several at once
+			if d.hit and at - d.hit > 0.15 and at - d.hit < d.every * 0.5 then off = off + 2 end
+			if sure or off < DOT_SLACK then
+				fits = fits + 1
+				if not gap or off < gap then best, gap = d, off end
 			end
 		end
 	end
-	return best
+	if not best then return end
+	best.hit = at
+	if sure and fits == 1 and not best.channel then best.t0, best.alt = at, nil end   -- no doubt: that's its beat
+	return best.icon
 end
 
 -- Next-swing strikes: on this client they report a hidden zero placeholder and
@@ -472,11 +525,17 @@ local function remember(spellID)
 		isHarm = ok and plain(h)
 	end
 	if name and QUEUED[name] then queuedAt = GetTime() end
+	for _, d in ipairs(dots) do   -- a channel: its hits are found by startChannel's entry
+		if d.channel and d.name == name and GetTime() - d.t0 < 0.5 then return end
+	end
 	local dot = name and DOTS[name]
-	if dot then
-		local now = GetTime()
-		dots[name] = { t0 = now, last = now + dot[2] + DOT_SLACK, icon = icon, every = dot[1],
-			physical = dot[3] == true, guid = plainGUID("target") }
+	local school, lasts = spellFacts(spellID)
+	if name and (dot or (isHarm and lasts)) then
+		local physical
+		if dot then physical = dot[3] == true else physical = school == nil or school == 1 end
+		startDot({ name = name, last = GetTime() + math.max(dot and dot[2] or 0, lasts or 0) + DOT_SLACK, icon = icon,
+			every = dot and dot[1] or 3, physical = physical, school = physical and 1 or school,
+			guid = not AREA[name] and plainGUID("target") or nil })
 		-- the ones with a hit of their own on cast (Immolate, Moonfire...) still queue for it
 		if NO_DAMAGE[name] then return end
 	end
@@ -489,6 +548,30 @@ local function remember(spellID)
 	local q = (isHarm or (name and RANGED[name])) and harmful or helpful
 	q[#q + 1] = { icon = icon, t = GetTime(), ranged = name and RANGED[name], helps = helps }
 	while #q > 6 do table.remove(q, 1) end
+end
+
+-- Mind Flay, Arcane Missiles, Blizzard...: every hit while it lasts is looked up like a tick.
+local function startChannel(spellID)
+	spellID = plain(spellID)
+	if not spellID or not C_Spell then return end
+	local icon, name = plain(C_Spell.GetSpellTexture(spellID)), plain(C_Spell.GetSpellName(spellID))
+	if not icon or not name then return end
+	local ok, harm = pcall(C_Spell.IsSpellHarmful, spellID)
+	if not (AREA[name] or (ok and plain(harm))) then return end
+	local school = spellFacts(spellID)
+	startDot({ name = name, last = GetTime() + 15, icon = icon, every = CHANNEL_EVERY[name] or 1,
+		physical = school == 1, school = school, channel = true, guid = not AREA[name] and plainGUID("target") or nil })
+	-- the cast itself may have come first: it is no hit of its own
+	for _, q in ipairs({ harmful, helpful }) do
+		for i = #q, 1, -1 do
+			if q[i].icon == icon and GetTime() - q[i].t < 0.5 then table.remove(q, i) end
+		end
+	end
+end
+local function stopChannel()
+	for _, d in ipairs(dots) do
+		if d.channel then d.last = math.min(d.last, GetTime() + 1) end   -- the last missile is still flying
+	end
 end
 
 -- The oldest fitting cast, used up. at: when the hit came (it may be looked up later).
@@ -523,6 +606,26 @@ end
 -- Their strikes are all physical: a fire or nature hit is a poison or a weapon's proc,
 -- never the cast before it.
 local ALL_PHYSICAL = ({ ROGUE = true, WARRIOR = true })[select(2, UnitClass("player"))]
+
+-- A spell of yours hit, says the log: the cast before it, the channel, or, for what hits
+-- several at once, the cast that just hit someone else.
+local lastSpell, lastSpellAt
+local function spellHit(at, school, guid)
+	at = at or GetTime()
+	local icon = take(harmful, false, at)
+	if icon then lastSpell, lastSpellAt = icon, at return icon end
+	icon = dotTick(false, at, school, guid, true, true)
+	if icon then return icon end
+	if lastSpell and math.abs(at - lastSpellAt) <= 0.6 then return lastSpell end
+	return strike(at)
+end
+
+-- ticks that no cast of yours starts: Ignite, Deep Wounds
+local PROC_TICK = ({ MAGE = { 4, 12846 }, WARRIOR = { 1, 12834 } })[select(2, UnitClass("player"))]
+local function spellIcon(id)
+	local ok, ic = pcall(C_Spell.GetSpellTexture, id)
+	return ok and plain(ic) or nil
+end
 
 local function schoolIcon(mask)
 	mask = plain(mask)
@@ -705,7 +808,7 @@ local function poisonIcon(tick)
 end
 
 -- The icon a log line points to: its spell link when readable, else by kind.
-local function lineIcon(line, physical, school, at)
+local function lineIcon(line, physical, school, at, guid)
 	if line.spell and C_Spell and C_Spell.GetSpellTexture then
 		local ok, ic = pcall(C_Spell.GetSpellTexture, line.spell)
 		if ok and plain(ic) then return ic end
@@ -716,16 +819,20 @@ local function lineIcon(line, physical, school, at)
 	if ALL_PHYSICAL and not physical then
 		return school == 8 and (k == "direct" or k == "tick") and poisonIcon(k == "tick") or nil
 	end
-	if k == "tick" then return dotTick(physical, at) or take(harmful, physical, at) end
+	if k == "tick" then
+		return dotTick(physical, at, school, guid, true)
+			or (PROC_TICK and PROC_TICK[1] == school and spellIcon(PROC_TICK[2])) or nil
+	end
 	if k == "direct" and physical then return strike(at or GetTime()) end
-	if k == "direct" or k == "ranged" then return take(harmful, physical, at) end
+	if k == "direct" then return spellHit(at, school, guid) end
+	if k == "ranged" then return take(harmful, physical, at) or (not physical and spellIcon(5019)) or nil end   -- 5019: a wand's Shoot
 end
 
 -- line: the log line of yours that came with this hit (nil: none came).
 -- plate: a hit on an enemy other than your target.
 -- at: when the hit came.
--- over: the nameplate of the enemy hit, if it has one.
-local function outgoing(action, flag, amount, school, line, plate, at, over)
+-- over: the nameplate of the enemy hit, if it has one. guid: that enemy, if it can be read.
+local function outgoing(action, flag, amount, school, line, plate, at, over, guid)
 	if not lanes.outgoing then return end
 	local logged = A.CombatLog and A.CombatLog.Active()
 	-- with the log running, a hit without a line of yours is someone else's
@@ -760,24 +867,25 @@ local function outgoing(action, flag, amount, school, line, plate, at, over)
 			local physical = s == nil or s == 1
 			local icon
 			if own then
-				icon = lineIcon(line, physical, s, at)
+				icon = lineIcon(line, physical, s, at, guid)
 			elseif logged then
 				return   -- someone else's
 			else
 				-- no log: a tick of one of your DoTs first, then the cast it most likely came from
-				icon = dotTick(physical, at) or not (ALL_PHYSICAL and not physical) and take(harmful, physical, at) or nil
+				icon = dotTick(physical, at, s, guid) or not (ALL_PHYSICAL and not physical) and take(harmful, physical, at) or nil
 				if not icon and ALL_PHYSICAL and s == 8 and attacking() then icon = poisonIcon(false) end
 				if not ownHit(physical, icon) then return end   -- someone else's, most likely
 			end
 			if plate then opts.scale = (opts.scale or 1) * 0.8 end
 			local shownIcon
 			if ct.iconsOut and (own or not logged) then
-				-- a strike whose cast wasn't found gets none, rather than pass for a white hit
-				local unknown = own and line.kind == "direct" and physical
+				-- a spell, strike or tick that wasn't found gets none, rather than pass for a
+				-- white hit or for the spell on its school's icon (Shadow Bolt for all shadow)
+				local unknown = not physical or (own and (line.kind == "direct" or line.kind == "tick"))
 				if not icon and physical and not unknown then
 					icon = SCHOOL_ICON[1]   -- white hit: the generic melee swing
 				end
-				shownIcon = icon or not unknown and schoolIcon(s) or nil
+				shownIcon = icon
 				text = withIcon(text, shownIcon, true)
 			end
 			-- DoT ticks, multi-hits and cleaves on the same spell come in bursts
@@ -1039,7 +1147,7 @@ end
 function A.PreviewCombatText()
 	if not next(lanes) then A.Print("combat text is off") return end
 	-- as yours, also while the combat log is followed
-	local swing, spell = { kind = "melee" }, { kind = "direct" }
+	local swing, spell = { kind = "melee" }, { kind = "direct", spell = 116 }   -- Frostbolt
 	local function mine(action, flag, amount, school, line)
 		outgoing(action, flag, amount, school, line, nil, nil, plateOf("target"))
 	end
@@ -1132,8 +1240,12 @@ A.Module("combattext", function()
 	end
 	local cev = CreateFrame("Frame")
 	pcall(cev.RegisterUnitEvent, cev, "UNIT_SPELLCAST_SUCCEEDED", "player")
-	cev:SetScript("OnEvent", function(_, _, _, _, spellID)
-		pcall(remember, spellID)   -- also spots next-swing strikes, icons or not
+	pcall(cev.RegisterUnitEvent, cev, "UNIT_SPELLCAST_CHANNEL_START", "player")
+	pcall(cev.RegisterUnitEvent, cev, "UNIT_SPELLCAST_CHANNEL_STOP", "player")
+	cev:SetScript("OnEvent", function(_, event, _, _, spellID)
+		if event == "UNIT_SPELLCAST_CHANNEL_START" then pcall(startChannel, spellID)
+		elseif event == "UNIT_SPELLCAST_CHANNEL_STOP" then pcall(stopChannel)
+		else pcall(remember, spellID) end   -- also spots next-swing strikes, icons or not
 	end)
 	local tev = CreateFrame("Frame")
 	if ct.outgoing then
@@ -1187,7 +1299,7 @@ A.Module("combattext", function()
 				end
 			end
 			for _, r in ipairs(list) do
-				outgoing(r[1], r[2], r[3], r[4], r.line, r.plate, r.at, r.over)
+				outgoing(r[1], r[2], r[3], r[4], r.line, r.plate, r.at, r.over, r.guid)
 			end
 		end
 		pcall(tev.RegisterEvent, tev, "NAME_PLATE_UNIT_ADDED")
@@ -1207,7 +1319,7 @@ A.Module("combattext", function()
 				return
 			end
 			if #batch == 0 then C_Timer.After(A.CombatLog.Active() and 0.15 or 0, flush) end
-			batch[#batch + 1] = { action, flag, amount, school, at = GetTime(), plate = plate,
+			batch[#batch + 1] = { action, flag, amount, school, at = GetTime(), plate = plate, guid = plainGUID(unit),
 				over = ct.outWhere ~= "side" and plateOf(unit) or nil }   -- now: a kill takes the plate away
 		end)
 	end

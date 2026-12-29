@@ -501,6 +501,7 @@ local defaults = {
 	loot = { window = true, cursor = true, quietAuto = true,             -- loot window
 	         feed = true, feedTime = 8, feedMoney = true, feedQuality = 0, -- loot feed (feedQuality: lowest shown)
 	         feedPrice = "auction",   -- or "vendor", "none"
+	         feedFire = true,         -- flames on rare and better, and on quest items
 	         rolls = true, rollTime = 10,                                  -- roll cards (rollTime: result stays, s)
 	         rollHideAfter = "never", -- roll card goes away after your "pass", "greed" (or pass), "any" choice
 	         rollList = "hover" },    -- who rolled what: on "hover", or "always"
@@ -2225,6 +2226,13 @@ function A.CastExtras(cb, fontSize)
 	else s:SetTexture("Interface\\PetBattles\\PetBattle-LockIcon") end
 	s:SetAlpha(0)
 	cb.shield = s
+	-- seconds left, on the right; the spell's name ends before it
+	cb.left = over:CreateFontString(nil, "OVERLAY")
+	cb.left:SetFont(A.FONT_BODY, A.FS(fontSize), "OUTLINE")
+	cb.left:SetPoint("RIGHT", cb, "RIGHT", -3, 0)
+	cb.left:SetJustifyH("RIGHT")
+	cb.text:SetWordWrap(false)
+	cb.text:SetPoint("RIGHT", cb, "RIGHT", -math.ceil(A.FS(fontSize) * 2.6) - 3, 0)
 	-- interrupted: a red bar that says by whom, for a moment
 	local k = CreateFrame("Frame", nil, cb)
 	k:SetAllPoints()
@@ -2243,6 +2251,15 @@ end
 function A.EndKick(cb)
 	cb.kickEnds, cb.kickNamed = nil, nil
 	cb.kick:Hide()
+end
+
+-- Seconds left on the bar. cb.dur: the client's duration object, whose number may be hidden
+-- but can still be written; else the cast's times, or the spell's listed cast time.
+function A.CastTime(cb)
+	if cb.dur and pcall(function() cb.left:SetFormattedText("%.1f", cb.dur:GetRemainingDuration()) end) then return end
+	local ok, left = pcall(function() return cb.e / 1000 - GetTime() end)
+	if not ok or (issecretvalue and issecretvalue(left)) then left = cb.est and cb.est / 1000 - (GetTime() - cb.t0) end
+	if left then cb.left:SetFormattedText("%.1f", math.max(0, left)) else cb.left:SetText("") end
 end
 
 -- notInt can be hidden from us: then the client picks the color and the shield itself.

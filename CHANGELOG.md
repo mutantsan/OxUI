@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.18.0
+
+New
+
+- Nameplates, target and focus: cast bars show the seconds left on the right.
+- Loot feed: flames on good loot. Rare items flare up briefly, epics burn higher with embers, legendaries burn as long as they show, and quest items get fire on the icon. "Flames on good loot" switches it off.
+
+Fixed
+
+- Buffs: in combat, long buffs could switch from exact minutes to rounded hours ("2 h" instead of "91m").
+- Combat text: Shadow Word: Pain and other damage over time often showed a generic icon, such as Shadow Bolt: on several enemies, after a recast, or when a talent makes it last longer. Channeled spells and spells that hit several enemies did too. They get their own icon now, and a spell that can't be told gets none.
+
 ## 0.17.0
 
 New

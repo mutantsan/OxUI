@@ -473,10 +473,12 @@ local function startCast(f, channel)
 	end)
 	if not ok or not name then return false end
 	cb.s, cb.e, cb.channel, cb.t0, cb.est, cb.timer = s, e, channel, GetTime(), nil, false
+	cb.dur = nil
 	local durFn = channel and UnitChannelDuration or UnitCastingDuration
 	if cb.SetTimerDuration and durFn then
 		local okD, d = pcall(durFn, u)
 		if okD and d then
+			cb.dur = d
 			local dir = Enum.StatusBarTimerDirection
 			local interp = Enum.StatusBarInterpolation
 			cb.timer = pcall(cb.SetTimerDuration, cb, d, interp and interp.Immediate or 0,
@@ -502,6 +504,7 @@ end
 
 local function castTick(self)
 	if A.KickTick(self) then return end
+	A.CastTime(self)
 	if self.timer then return end
 	local ok, v = pcall(function()
 		local p = (GetTime() * 1000 - self.s) / (self.e - self.s)
@@ -876,7 +879,10 @@ local function drawSample(f, d)
 		f.cast.text:SetText(d.cast[1])
 		f.cast.icon:SetTexture("Interface\\Icons\\" .. d.cast[2])
 		f.cast:SetStatusBarColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
-		f.cast:SetScript("OnUpdate", function(self) self:SetValue(GetTime() % 3 / 3) end)
+		f.cast:SetScript("OnUpdate", function(self)
+			self:SetValue(GetTime() % 3 / 3)
+			self.left:SetFormattedText("%.1f", 3 - GetTime() % 3)
+		end)
 		f.cast:Show()
 	else
 		f.cast:Hide()

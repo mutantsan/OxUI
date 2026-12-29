@@ -820,13 +820,14 @@ local function buildCastBar(f)
 		end
 		if not name then return false end
 		cb.s, cb.e, cb.channel = s, e, channel
-		cb.t0, cb.est, cb.timer = GetTime(), nil, false
+		cb.t0, cb.est, cb.timer, cb.dur = GetTime(), nil, false, nil
 		-- this client hands out the target's cast times as secret values: let
 		-- the status bar run the timer itself from a duration object if it can
 		local durFn = channel and UnitChannelDuration or UnitCastingDuration
 		if cb.SetTimerDuration and durFn then
 			local ok, d = pcall(durFn, unit)
 			if ok and d then
+				cb.dur = d
 				local dir = Enum.StatusBarTimerDirection
 				local interp = Enum.StatusBarInterpolation
 				cb.timer = pcall(cb.SetTimerDuration, cb, d,
@@ -855,6 +856,7 @@ local function buildCastBar(f)
 	end
 	cb:SetScript("OnUpdate", function(self)
 		if A.KickTick(self) then return end
+		A.CastTime(self)
 		if self.timer then return end
 		local ok, v = pcall(function()
 			local p = (GetTime() * 1000 - self.s) / (self.e - self.s)
@@ -1606,6 +1608,7 @@ local function paintSample(f, d)
 		cb.icon:SetTexture("Interface\\Icons\\Ability_Warrior_Charge")
 		cb:SetStatusBarColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
 		cb.s, cb.e, cb.channel, cb.timer = GetTime() * 1000, (GetTime() + 15) * 1000, false, false
+		cb.dur = nil
 		cb:Show()
 	end
 end

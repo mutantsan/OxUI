@@ -1251,6 +1251,9 @@ GROUPS = {
 			function(v) A.db.loot.feedTime = v end, function(v) return v .. " s" end, nil, A.defaults.loot.feedTime, needs = lootOn("feed") },
 		{ "check", "Money", function() return A.db.loot.feedMoney end,
 			function(v) A.db.loot.feedMoney = v end, needs = lootOn("feed") },
+		{ "check", "Flames on good loot", function() return A.db.loot.feedFire end,
+			function(v) A.db.loot.feedFire = v end,
+			"Rare: a short flare. Epic: taller, with embers. Legendary: burns as long as it shows. Quest items: fire on the icon.", needs = lootOn("feed") },
 		{ "choice", "Items shown", function()
 			return { { 0, "Everything" }, { 1, "Common and better" }, { 2, "Uncommon and better" }, { 3, "Rare and better" } }
 		end, function() return A.db.loot.feedQuality end, function(v) A.db.loot.feedQuality = v end, needs = lootOn("feed") },

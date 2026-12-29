@@ -16,12 +16,87 @@ local function exact(t)
 	return format("%ds", math.max(0, math.floor(t + 0.5)))
 end
 
-local function setExact(dur, timeLeft)
-	if timeLeft > 0 then dur:SetText(exact(timeLeft)) end
+-- In combat the game hides how long your buffs last, and Blizzard's own text is rough
+-- ("2 h" from 90 minutes up). Then the time comes from the game's duration object, which
+-- writes the text without telling the number, or else from when it was last readable.
+local endsAt = {}     -- aura instance -> when it ends
+local iconEnds = {}   -- icon -> the same, for when the instance is hidden too
+local blind = false   -- a buff may have been renewed without us being told which
+
+local function plain(v)
+	if v ~= nil and not (issecretvalue and issecretvalue(v)) then return v end
 end
+
+local formatter
+local function timeFormatter()
+	if formatter == nil then
+		formatter = false
+		pcall(function()
+			local down = Enum.NumericRuleFormatRounding.Down
+			local f = C_StringUtil.CreateNumericRuleFormatter()
+			f:SetBreakpoints({   -- as exact() above
+				{ threshold = 0, step = 1, format = "%ds" },
+				{ threshold = 60, format = "%d:%02d", components = {
+					{ div = 60, step = 1, rounding = down }, { mod = 60, step = 1, rounding = down } } },
+				{ threshold = 600, format = "%dm", components = { { div = 60, step = 1 } } },
+			})
+			formatter = f
+		end)
+	end
+	return formatter
+end
+
+local function auraOf(btn)
+	local info = btn.buttonInfo
+	if type(info) ~= "table" then return end
+	return plain(info.auraInstanceID), plain(info.texture), info
+end
+
+local function setHidden(btn, dur)
+	local id, icon, info = auraOf(btn)
+	if not info then return end
+	local fmt = id and timeFormatter()
+	if fmt then
+		if btn.oxInfo ~= info then   -- Blizzard makes a new one at every change
+			btn.oxInfo, btn.oxLeft = info, nil
+			local ok, d = pcall(C_UnitAuras.GetAuraDuration, PlayerFrame.unit or "player", id)
+			if ok then btn.oxLeft = d end
+		end
+		if btn.oxLeft and pcall(function() dur:SetText(btn.oxLeft:FormatRemainingDuration(fmt)) end) then return end
+	end
+	local ends = id and endsAt[id] or not id and icon and iconEnds[icon]
+	local left = ends and ends - GetTime()
+	-- unsure whether it was renewed: only the long ones, which nobody renews mid-fight
+	if left and left > ((blind or not id) and 3600 or 0) then dur:SetText(exact(left)) end
+end
+
 local function showExact(btn, timeLeft)
 	local dur = btn and (btn.Duration or btn.duration)
-	if dur and timeLeft then pcall(setExact, dur, timeLeft) end   -- the time can be secret
+	if not dur or type(timeLeft) == "nil" then return end
+	local left = plain(timeLeft)
+	if not left then pcall(setHidden, btn, dur) return end
+	if left <= 0 then return end
+	pcall(dur.SetText, dur, exact(left))
+	local id, icon = auraOf(btn)
+	if id then endsAt[id] = GetTime() + left end
+	if icon then iconEnds[icon] = GetTime() + left end
+end
+
+-- What changed on you: a renewed buff's old end is no longer true.
+local function aurasChanged(info)
+	if not InCombatLockdown() then
+		blind = false
+		for id, t in pairs(endsAt) do if t < GetTime() then endsAt[id] = nil end end
+		for icon, t in pairs(iconEnds) do if t < GetTime() then iconEnds[icon] = nil end end
+		return
+	end
+	local ok = pcall(function()
+		if info.isFullUpdate then blind = true return end
+		for _, id in ipairs(info.updatedAuraInstanceIDs or {}) do
+			if plain(id) then endsAt[id] = nil else blind = true end
+		end
+	end)
+	if not ok then blind = true end
 end
 
 local function kindOf(btn)
@@ -192,7 +267,8 @@ A.Module("buffs", function()
 	local ev = CreateFrame("Frame")
 	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 	pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", "player")
-	ev:SetScript("OnEvent", function()
+	ev:SetScript("OnEvent", function(_, event, _, info)
+		if event == "UNIT_AURA" then aurasChanged(info) end
 		C_Timer.After(0, function()
 			skinContainer(BuffFrame)
 			skinContainer(DebuffFrame)

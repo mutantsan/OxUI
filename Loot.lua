@@ -301,6 +301,131 @@ end
 
 local function rowAlpha(e) return math.max(0, math.min(1, (e.expires - GetTime()) / FADE)) end
 
+-- Fire on a row, by what was looted. h: how high, time: how long in seconds (nil: as long
+-- as the row shows), embers: sparks rising off it, icon: fire on the icon and a sweep of
+-- light instead of the whole row burning.
+local FIRE = {
+	rare      = { h = 24, time = 1.8, embers = 0 },
+	epic      = { h = 40, time = 4, embers = 8 },
+	legendary = { h = 48, embers = 14 },
+	quest     = { time = 4, embers = 0, icon = true, color = { 1, 0.78, 0.2 } },
+}
+local FIRE_FRAMES, FIRE_FPS = 32, 24   -- both sheets in Media: flames (4x8), flame-icon (8x4)
+
+local function fireKind(e)
+	local q = e.quality or 1
+	if e.money then return
+	elseif q >= 5 then return "legendary"
+	elseif q == 4 then return "epic"
+	elseif q == 3 then return "rare" end
+	local instant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+	local class = instant and select(6, instant(e.link))
+	if e.quest or class == 12 then return "quest" end   -- 12: the quest item class
+end
+
+local function light(e)
+	local kind = cfg().feedFire and fireKind(e)
+	e.fire, e.lit = kind and FIRE[kind] or nil, GetTime()
+end
+
+local function flameLayer(parent, sheet, w, scale, layer)
+	local t = parent:CreateTexture(nil, layer)
+	t:SetTexture(A.MEDIA .. sheet)
+	t:SetBlendMode("ADD")
+	t:SetWidth(w)
+	t.scale = scale   -- the core is a lower, paler copy of the same flame
+	return t
+end
+
+local function fireOf(r)
+	local f = r.fire
+	if f then return f end
+	f = CreateFrame("Frame", nil, r)
+	f:SetAllPoints()
+	f:SetFrameLevel(r.icon.edge:GetFrameLevel() + 1)   -- in front of the icon
+	f.row, f.icon, f.embers = {}, {}, {}
+	for _, scale in ipairs({ 1, 0.55 }) do
+		for side = 0, 1 do   -- the sheet tiles sideways: two make a row
+			local t = flameLayer(r, "flames", FEED_W / 2, scale, "BORDER")   -- behind the text
+			t:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", side * FEED_W / 2, 0)
+			f.row[#f.row + 1] = t
+		end
+		local t = flameLayer(f, "flame-icon", 38, scale, "ARTWORK")
+		t:SetPoint("BOTTOM", r.icon, "BOTTOM", 0, -1)
+		f.icon[#f.icon + 1] = t
+	end
+	f.sweep = r:CreateTexture(nil, "BORDER")
+	f.sweep:SetColorTexture(1, 1, 1, 1)
+	f.sweep:SetBlendMode("ADD")
+	r.fire = f
+	return f
+end
+
+local function burn(r, e)
+	local spec = e and e.fire
+	local t = spec and GetTime() - e.lit
+	if not spec or (spec.time and t >= spec.time) then
+		if r.fire and r.fire.on then
+			r.fire.on = false
+			r.fire:Hide()
+			for _, x in ipairs(r.fire.row) do x:Hide() end
+			for _, x in ipairs(r.fire.embers) do x:Hide() end
+			r.fire.sweep:Hide()
+		end
+		return
+	end
+	local f = fireOf(r)
+	f.on = true
+	f:Show()
+	local cr, cg, cb = qualityColor(e.quality)
+	if spec.color then cr, cg, cb = unpack(spec.color) end
+	-- flares up, then settles; dies down at the end
+	local size = math.min(1, t / 0.25) * (1 + 0.35 * math.max(0, 1 - t / 0.8))
+	local fade = spec.time and math.min(1, (spec.time - t) / 0.8) or 1
+	size = size * (0.4 + 0.6 * fade)
+	local frame = math.floor(t * FIRE_FPS) % FIRE_FRAMES
+	local function paint(list, shown, h, cols, lines, alpha)
+		local c, l = frame % cols, math.floor(frame / cols)
+		for _, x in ipairs(list) do
+			x:SetShown(shown)
+			if shown then
+				x:SetTexCoord(c / cols, (c + 1) / cols, l / lines, (l + 1) / lines)
+				x:SetHeight(math.max(1, h * size * x.scale))
+				local pale = x.scale < 1 and 0.55 or 0
+				x:SetVertexColor(cr + (1 - cr) * pale, cg + (1 - cg) * pale, cb + (1 - cb) * pale, alpha * fade)
+			end
+		end
+	end
+	paint(f.row, not spec.icon, spec.h or 1, 4, 8, 0.6)
+	paint(f.icon, spec.icon or false, 40, 8, 4, 0.75)
+	for i = 1, math.max(spec.embers, #f.embers) do
+		local x = f.embers[i]
+		if i > spec.embers then x:Hide() else
+			if not x then
+				x = f:CreateTexture(nil, "OVERLAY")
+				x:SetColorTexture(1, 1, 1, 1)
+				x:SetBlendMode("ADD")
+				x:SetSize(2, 2)
+				f.embers[i] = x
+			end
+			-- each its own place, pace and start, the same every time
+			local p = t * (0.45 + (i * 0.37) % 0.4) + (i * 0.61) % 1
+			local up = p % 1
+			local at = (i * 0.618 + math.floor(p) * 0.27) % 1
+			x:SetPoint("BOTTOM", r, "BOTTOMLEFT", 6 + at * (FEED_W - 12) + math.sin(up * 6 + i) * 4, up * (spec.h + 16))
+			x:SetVertexColor(cr + (1 - cr) * 0.4, cg + (1 - cg) * 0.4, cb + (1 - cb) * 0.4, (1 - up) * fade)
+			x:Show()
+		end
+	end
+	local s = t / 0.7
+	f.sweep:SetShown(spec.icon and s < 1 or false)
+	if spec.icon and s < 1 then
+		f.sweep:SetPoint("TOPLEFT", r, "TOPLEFT", s * (FEED_W - 60), 0)
+		f.sweep:SetPoint("BOTTOMRIGHT", r, "BOTTOMLEFT", s * (FEED_W - 60) + 60, 0)
+		f.sweep:SetGradient("HORIZONTAL", CreateColor(cr, cg, cb, 0), CreateColor(cr, cg, cb, 0.45 * (1 - s)))
+	end
+end
+
 -- "1g 6s 18c", each in its metal's color: coin icons are a smudge at this size
 local function coins(n)
 	local g, s, c = math.floor(n / 10000), math.floor(n / 100) % 100, n % 100
@@ -358,6 +483,7 @@ local function drawFeed()
 				r.price:SetText(priceText(e.link, e.count))
 			end
 			r:SetAlpha(rowAlpha(e))
+			burn(r, e)
 			r:Show()
 		else
 			r:Hide()
@@ -374,6 +500,7 @@ local function tickFeed()
 		if e then
 			if r:IsMouseOver() then e.expires = math.max(e.expires, now + 1.5) end
 			r:SetAlpha(rowAlpha(e))
+			burn(r, e)
 		end
 	end
 	for i = #entries, 1, -1 do
@@ -394,6 +521,7 @@ local function addToFeed(new)
 		e = new
 	end
 	e.expires = GetTime() + cfg().feedTime
+	light(e)
 	entries[#entries + 1] = e
 	while #entries > A.Tune("loot.feedMax") do table.remove(entries, 1) end
 	drawFeed()
@@ -1321,6 +1449,8 @@ end
 local T = {}
 -- ids that exist in any version of this world, from grey to orange
 T.LOOT = { { 2589, 3 }, { 14047, 5 }, { 13446, 2 }, { 12363, 1 }, { 1728, 1 } }
+-- the feed's own list, with each kind of fire: quest item, rare, epic, legendary
+T.FEED = { { 2589, 3 }, { 13446, 2 }, { 829, 1 }, { 11815, 1 }, { 1728, 1 }, { 19019, 1 } }
 T.NAMES = { "Grimtok Ashfang", "Elunara Moonwhisper", "Borin Stonehelm", "Zulmara Vex", "Thessia Dawnbrook",
 	"Mokgar Ironhide", "Fenwick Tully", "Isolde Harrowmere", "Rukh Palehoof", "Pella Brightwater", "Dorn Blackanvil",
 	"Sylvie Marsh", "Krag Bonesnap", "Amberle Fairwind", "Tovin Oakes", "Nagrim Wolfheart", "Wren Holloway",
@@ -1366,16 +1496,16 @@ end
 
 function T.feed()
 	local ids = {}
-	for i, l in ipairs(T.LOOT) do ids[i] = l[1] end
+	for i, l in ipairs(T.FEED) do ids[i] = l[1] end
 	T.withItems(ids, function()
-		for i, l in ipairs(T.LOOT) do
+		for i, l in ipairs(T.FEED) do
 			C_Timer.After((i - 1) * 0.6, function() T.loot(T.item(l[1]).link, l[2]) end)
 		end
 		C_Timer.After(1, function()
 			onMoneyChat(format(SILVER_AMOUNT or "%d Silver", 42) .. ", " .. format(COPPER_AMOUNT or "%d Copper", 17))
 		end)
 		-- a second helping adds up on the row that is there
-		C_Timer.After(3.4, function() T.loot(T.item(T.LOOT[1][1]).link, 2) end)
+		C_Timer.After(4, function() T.loot(T.item(T.FEED[1][1]).link, 2) end)
 	end)
 end
 
