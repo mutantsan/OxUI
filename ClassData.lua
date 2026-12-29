@@ -140,7 +140,8 @@ A.CLASS = {
 	},
 	ROGUE = {
 		poisons = true,
-		bar = { match = { "^Slice and Dice$" }, sample = "Slice and Dice", icon = I .. "Ability_Rogue_SliceDice" },
+		bar = { match = { "^Slice and Dice$" }, sample = "Slice and Dice", icon = I .. "Ability_Rogue_SliceDice",
+		        combo = true },   -- lasts longer with more combo points
 		cds = {
 			"Kick", "Gouge", "Kidney Shot", "Riposte", "Ghostly Strike", "Feint", "Distract",
 		},

@@ -1016,9 +1016,30 @@ end
 -- CustomAuraContainerTemplate is filled by the client, so nothing is read here.
 -- o: filter, w, h, max, gap, left (grow leftward), down (grow downward),
 --    anchor, tooltip, only (candidate filters: includeSpellIDs, maxDuration...),
---    level (frame level), onButton (more skin for each icon). Returns the container, or nil where the client lacks it.
+--    level (frame level), dispel (edge in the debuff type's color), onButton (more skin for each icon). Returns the container, or nil where the client lacks it.
 A.HAS_AURA_CONTAINER = C_XMLUtil and C_XMLUtil.GetTemplateInfo
 	and C_XMLUtil.GetTemplateInfo("CustomAuraContainerTemplate") and true or false
+
+-- A debuff type's color (magic blue, poison green...); nil without a type.
+function A.DispelColor(kind)
+	local ok, c = pcall(function() return kind and AuraUtil.GetAuraBorderColor(kind) end)
+	return ok and c or nil
+end
+
+-- The frame around an icon in its debuff type's color. The client paints it, so it
+-- works in combat too; without a type it keeps the usual edge.
+local function dispelEdge(b, e)
+	local style = Enum and Enum.CustomAuraButtonDispelTypeTextureStyle
+	if not (style and b.AddDispelTypeTexture) then return end
+	local none = CreateColor(A.C.edge2[1], A.C.edge2[2], A.C.edge2[3], 1)
+	for _, t in ipairs(e.pieces) do
+		local ok, err = pcall(b.AddDispelTypeTexture, b, t, {
+			style = style.PreserveAsset, showWithoutDispelType = true,
+			customDispelColorMap = { None = none },
+		})
+		if not ok then A.LogError("dispel color", err) return end
+	end
+end
 
 local function skinAuraButton(b, o)
 	local function try(fn, ...) if fn then pcall(fn, ...) end end
@@ -1047,6 +1068,7 @@ local function skinAuraButton(b, o)
 	b.Count:SetFont(A.FONT_BODY, A.FS(o.countSize or 8), "OUTLINE")
 	b.Count:SetPoint("BOTTOMRIGHT", 1, -1)
 	try(b.SetApplicationCount, b, b.Count)
+	if o.dispel then dispelEdge(b, e) end
 	if o.onButton then o.onButton(b, cd, e) end
 end
 

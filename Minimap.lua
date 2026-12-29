@@ -29,9 +29,6 @@ local PVP_INK = {
 	combat    = { 1.00, 0.30, 0.25 },
 }
 
--- Square shape for LibDBIcon and anything else that asks.
-function GetMinimapShape() return "SQUARE" end
-
 local header, footer, border, overlay, zoneText, zoneDot, clockText, coordText
 local menuBtn   -- the ox at the left of the banner: opens the settings
 local micro, drawer, toggle   -- declared up here: the button collector skips our own frames
@@ -1099,6 +1096,8 @@ A.Tunable(P, "mm.btn",      "Addon drawer button size", 30, 20, 44, 1, { fmt = A
 A.Tunable(P, "mm.cols",     "Addon drawer columns", 5, 2, 10, 1, { live = liveDrawer })
 
 A.Module("minimap", function()
+	-- square shape for LibDBIcon and anything else that asks
+	function _G.GetMinimapShape() return "SQUARE" end
 	HEADER_H, FOOTER_H, MARGIN = A.Tune("mm.headerH"), A.Tune("mm.footerH"), A.Tune("mm.margin")
 	BTN, COLS = A.Tune("mm.btn"), A.Tune("mm.cols")
 	build()

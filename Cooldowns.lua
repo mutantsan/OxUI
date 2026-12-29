@@ -1813,6 +1813,12 @@ local function updateBuff()
 		if okN and plainNum(d.expirationTime) and plainNum(d.duration) and d.duration > 0 then
 			main.exp, main.dur = d.expirationTime, d.duration
 			durs[name] = d.duration
+			-- how much longer than the spell says (talents), for the next casts
+			if main.castAt and main.base then
+				local rate = d.duration / main.base
+				if rate > 0.5 and rate < 3 then A.char.finisherRate = rate end
+			end
+			main.base = nil
 			main.castAt = nil
 		elseif not (main.castAt and main.name == name) then
 			-- times hidden and no cast of ours to go by: no countdown
@@ -1849,8 +1855,32 @@ local function spellName(id)
 	if GetSpellInfo then return (GetSpellInfo(id)) end
 end
 
+-- Slice and Dice: the seconds it lasts for the combo points it was cast with.
+-- (one table: this file is at Lua's limit of 200 locals)
+local finisher = {}   -- points: yours as it was cast, before it spent them
+function finisher.sent(spellID)
+	local bar = conf and conf.bar
+	if not (bar and bar.combo) then return end
+	local ok, ours = pcall(function() return matches(spellName(spellID), bar.match) end)
+	if not (ok and ours) then return end
+	local okP, n = pcall(UnitPower, "player", Enum.PowerType.ComboPoints)
+	finisher.points = okP and plainNum(n) and n > 0 and n or nil
+end
+function finisher.lasts(spellID)
+	local n = finisher.points or 1   -- not known: the shortest, so it never promises too much
+	finisher.points = nil
+	-- the spell's own text has a line for each: "3 points: 15 seconds"
+	local ok, secs = pcall(function()
+		for line in C_Spell.GetSpellDescription(spellID):gmatch("[^\r\n]+") do
+			local p, s = line:match("^%D*(%d)%D+(%d+[%.,]?%d*)%D*$")
+			if tonumber(p) == n then return tonumber((s:gsub(",", "."))) end
+		end
+	end)
+	return ok and secs or 6 + 3 * n
+end
+
 -- Your own cast of the key buff (Seal of X, Battle Shout, Slice and Dice):
--- restart the bar now with the duration last read from the aura.
+-- restart the bar now with the duration last read from that buff.
 local function mainFromCast(spellID)
 	local bar = conf.bar
 	if not bar or demo or bar.kind == "imbue" then return end
@@ -1860,8 +1890,13 @@ local function mainFromCast(spellID)
 	end)
 	if not (ok and name) then return end
 	local now = GetTime()
+	if bar.combo then
+		main.base = finisher.lasts(spellID)
+		main.dur = main.base * (A.char.finisherRate or 1)
+	else
+		main.dur = durs[name] or (main.name == name and main.dur) or bar.dur or 30
+	end
 	main.name, main.castAt, main.auraID = name, now, nil
-	main.dur = durs[name] or (main.name == name and main.dur) or bar.dur or 30
 	main.exp = now + main.dur
 	local okI, icon = pcall(function() return C_Spell.GetSpellTexture(spellID) end)
 	if okI and icon then main.icon = icon end
@@ -2500,6 +2535,9 @@ A.Module("cooldowns", function()
 	local cs = CreateFrame("Frame")
 	pcall(cs.RegisterUnitEvent, cs, "UNIT_SPELLCAST_SUCCEEDED", "player")
 	cs:SetScript("OnEvent", function(_, _, _, _, spellID) onCast(spellID) end)
+	local sent = CreateFrame("Frame")
+	pcall(sent.RegisterUnitEvent, sent, "UNIT_SPELLCAST_SENT", "player")
+	sent:SetScript("OnEvent", function(_, _, _, _, _, spellID) finisher.sent(spellID) end)
 	local pc = CreateFrame("Frame")   -- a Voidwalker's Sacrifice
 	pcall(pc.RegisterUnitEvent, pc, "UNIT_SPELLCAST_SUCCEEDED", "pet")
 	pc:SetScript("OnEvent", function(_, _, _, _, spellID) shield.cast(spellID) end)

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.18.1
+
+Fixed
+
+- Chat: Enter, / or a reply brings hidden chat back again, ready to type.
+- Pet frame: hunters see their pet's happiness again, right of the frame. Hover it for damage, loyalty and diet.
+- Party frames: debuffs have their dispel type's color again, now in combat too.
+- Class panel: a new seal no longer starts with the previous one's duration, and Slice and Dice goes by the combo points you spend.
+- Minimap: with the Minimap part off, other addons' buttons follow Blizzard's round map again.
+
 ## 0.18.0
 
 New

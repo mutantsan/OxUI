@@ -564,8 +564,17 @@ local function buildToggle()
 
 	-- Blizzard re-shows the selected window on dock updates; keep it hidden.
 	if FCF_DockUpdate then hooksecurefunc("FCF_DockUpdate", function() if A.char.chatHidden then applyHidden() end end) end
-	for _, fn in ipairs({ "ChatEdit_ActivateChat", "ChatFrame_OpenChat" }) do
-		if _G[fn] then hooksecurefunc(fn, function() if A.char.chatHidden then setChatHidden(false) end end) end
+	-- (OpenChat, not ActivateChat: Blizzard also activates a box for a moment when settings load)
+	local util = ChatFrameUtil
+	if util and util.OpenChat then
+		hooksecurefunc(util, "OpenChat", function()
+			if not A.char.chatHidden then return end
+			local eb = util.GetActiveWindow and util.GetActiveWindow()
+			if not eb then return end   -- another window's box took the text
+			setChatHidden(false)
+			-- it couldn't take the keyboard while its chat window was hidden
+			if not eb:HasFocus() then eb:SetFocus() end
+		end)
 	end
 	setChatHidden(A.char.chatHidden)
 end
@@ -692,17 +701,17 @@ A.Module("chat", function()
 		end)
 	end
 	-- Blizzard re-anchors the input box when the dock changes or chat style is set.
-	for _, fn in ipairs({ "FCF_DockUpdate", "ChatEdit_DeactivateChat", "ChatEdit_ActivateChat" }) do
-		if _G[fn] then
-			hooksecurefunc(fn, function()
-				for i = 1, (NUM_CHAT_WINDOWS or 10) do
-					local cf = _G["ChatFrame" .. i]
-					local eb = cf and (cf.editBox or _G[cf:GetName() .. "EditBox"])
-					if eb and eb.oxDrop and not InCombatLockdown() then eb.oxDrop() end
-				end
-				A.RaiseDock()
-			end)
+	local function dropBoxes()
+		for i = 1, (NUM_CHAT_WINDOWS or 10) do
+			local cf = _G["ChatFrame" .. i]
+			local eb = cf and (cf.editBox or _G[cf:GetName() .. "EditBox"])
+			if eb and eb.oxDrop and not InCombatLockdown() then eb.oxDrop() end
 		end
+		A.RaiseDock()
+	end
+	if FCF_DockUpdate then hooksecurefunc("FCF_DockUpdate", dropBoxes) end
+	for _, fn in ipairs({ "DeactivateChat", "ActivateChat" }) do
+		if ChatFrameUtil and ChatFrameUtil[fn] then hooksecurefunc(ChatFrameUtil, fn, dropBoxes) end
 	end
 
 	-- The dock sizes tabs for their text and then scrolls to the selected one; our

@@ -1138,10 +1138,10 @@ local function partyDebuffs(f)
 		b:Hide()
 		row.buttons[i] = b
 	end
-	-- In combat addon code can't read auras: the client fills this row instead (no
-	-- dispel colors there). Out of combat ours shows, with the colors.
+	-- In combat addon code can't read auras: the client fills this row instead, and
+	-- colors it. Out of combat ours shows.
 	local c = A.AuraContainer(row, { filter = "HARMFUL", w = DEBUFF_SZ, h = DEBUFF_SZ, max = DEBUFFS,
-		anchor = "TOPLEFT", down = true, tooltip = true, numbers = false, countSize = 10 })
+		anchor = "TOPLEFT", down = true, tooltip = true, numbers = false, countSize = 10, dispel = true })
 	if c then c:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0) end
 	row.filled = c
 	layoutDebuffs(row)
@@ -1170,8 +1170,8 @@ local function partyDebuffs(f)
 					if d.duration > 0 then b.cd:SetCooldown(d.expirationTime - d.duration, d.duration) else b.cd:Clear() end
 				end) then b.cd:Clear() end
 				-- edge in the debuff type's color (magic blue, poison green...), so you see what you can dispel
-				local okC, c = pcall(function() return d.dispelName and DebuffTypeColor and DebuffTypeColor[d.dispelName] end)
-				if okC and c then
+				local c = A.DispelColor(d.dispelName)
+				if c then
 					b.edge:SetBackdropBorderColor(c.r, c.g, c.b, 1)
 				else
 					b.edge:SetBackdropBorderColor(A.C.edge2[1], A.C.edge2[2], A.C.edge2[3], 1)
@@ -1298,7 +1298,7 @@ local function partySampleAuras(f, row)
 		for i, b in ipairs(row.buttons) do
 			local d = debuffs and debuffs[i]
 			if d then
-				local c = d[2] and DebuffTypeColor and DebuffTypeColor[d[2]]
+				local c = A.DispelColor(d[2])
 				b.icon:SetTexture("Interface\\Icons\\" .. d[1])
 				b.edge:SetBackdropBorderColor(c and c.r or A.C.edge2[1], c and c.g or A.C.edge2[2], c and c.b or A.C.edge2[3], 1)
 				b.auraID = nil
@@ -1665,6 +1665,21 @@ local previewGuard = CreateFrame("Frame")
 previewGuard:RegisterEvent("PLAYER_REGEN_DISABLED")   -- comes just before the frames lock
 previewGuard:SetScript("OnEvent", A.EndUnitPreview)
 
+-- A hunter's pet: Blizzard's own happiness face, right of the frame. Its tooltip has
+-- the damage it does, the loyalty and what it eats. Hidden for other pets.
+local function petHappiness(f)
+	if select(2, UnitClass("player")) ~= "HUNTER" then return end
+	local ok, face = pcall(CreateFrame, "Frame", nil, f, "PetFrameHappinessTemplate")
+	if not ok or not face.UpdateHappiness then
+		A.LogError("pet happiness", ok and "no template" or face)
+		return
+	end
+	face:SetPoint("LEFT", f, "RIGHT", 6, 0)
+	face:Hide()
+	-- it follows UNIT_HAPPINESS and UNIT_PET itself; this is for login and a new pet
+	function f:UpdateExtra() face:UpdateHappiness() end
+end
+
 local function build()
 	retireBlizzard()
 	local player = create("player", "player", big("LEFT", "uf.playerW"))
@@ -1694,6 +1709,7 @@ local function build()
 	local pet = create("pet", "pet", small())
 	wire(pet)
 	pcall(pet.RegisterUnitEvent, pet, "UNIT_PET", "player")
+	petHappiness(pet)
 	watch(pet)
 
 	if A.db.focusFrame ~= false then
