@@ -809,7 +809,16 @@ local function buildMicro()
 	micro:SetHeight(24)
 	micro:SetFrameLevel(footer:GetFrameLevel())
 	A.Parchment(micro, "TOP")
-	border:SetPoint("BOTTOMRIGHT", micro, "BOTTOMRIGHT", OUT, -OUT)
+	-- the frame ends below the strip; with the strip hidden (it then leaves the
+	-- minimap, see A.Retire), below the clock
+	local function fitBorder()
+		border:SetPoint("BOTTOMRIGHT", micro:GetParent() == Minimap and micro or footer, "BOTTOMRIGHT", OUT, -OUT)
+	end
+	fitBorder()
+	hooksecurefunc(micro, "SetParent", function()
+		fitBorder()
+		A.RefreshMinimap()   -- the preview too
+	end)
 
 	-- the emptied menu's own frame art stays behind as a small dark square
 	for _, k in ipairs({ "BorderArt", "BackgroundArt" }) do
@@ -980,7 +989,6 @@ local preview = A.SidePreview(function(board)
 
 	local edge = A.Frame(all, 16)
 	edge:SetPoint("TOPLEFT", head, "TOPLEFT", -OUT, OUT)
-	edge:SetPoint("BOTTOMRIGHT", strip, "BOTTOMRIGHT", OUT, -OUT)
 	edge:SetFrameLevel(all:GetFrameLevel() + 6)
 
 	local box = CreateFrame("Frame", nil, board)
@@ -995,7 +1003,7 @@ local preview = A.SidePreview(function(board)
 	local ox = head.menu:CreateTexture(nil, "ARTWORK")
 	ox:SetAllPoints()
 	oxIcon(ox)
-	board.head, board.map, board.foot, board.strip, board.box = head, map, foot, strip, box
+	board.head, board.map, board.foot, board.strip, board.box, board.edge = head, map, foot, strip, box, edge
 end, function(board)
 	local all, head, map, foot, strip, box = board.all, board.head, board.map, board.foot, board.strip, board.box
 	local headH, footH = A.Tune("mm.headerH"), A.Tune("mm.footerH")
@@ -1028,6 +1036,10 @@ end, function(board)
 	end
 	local stripH = cell - gap + 2 * edge + 2
 	strip:SetHeight(stripH)
+	local bare = A.Hidden("micro")
+	strip:SetShown(not bare)
+	if bare then stripH = 0 end
+	board.edge:SetPoint("BOTTOMRIGHT", bare and foot or strip, "BOTTOMRIGHT", OUT, -OUT)
 
 	-- the drawer under it
 	local btn, cols = A.Tune("mm.btn"), A.Tune("mm.cols")
