@@ -839,16 +839,122 @@ end
 -- Bag buttons: gone (your bag addon or the B key opens bags). A switch in the settings brings them back.
 local BAG_BUTTONS = { "MainMenuBarBackpackButton", "CharacterBag0Slot", "CharacterBag1Slot",
                       "CharacterBag2Slot", "CharacterBag3Slot", "CharacterReagentBag0Slot", "BagBarExpandToggle" }
+-- The ones on Blizzard's bar go with it. Hidden one by one, its layout would skip
+-- them, and they'd come back out of place.
+local function onBagsBar(f)
+	while f do
+		if f == BagsBar then return true end
+		f = f:GetParent()
+	end
+	return false
+end
 local function hideBags()
 	if not A.db.hideBags then return end
 	if BagsBar then A.Retire(BagsBar) end
 	for _, name in ipairs(BAG_BUTTONS) do
-		if _G[name] then A.Retire(_G[name]) end
+		local b = _G[name]
+		if b and not (BagsBar and onBagsBar(b)) then A.Retire(b) end
+	end
+end
+
+-- Shown: square icons with the thin edge, like the action bars. Where they sit and
+-- whether they run across or down is up to Edit Mode.
+local function skinBag(b)
+	if not b or b.oxEdge then return end
+	local icon = b.icon or b.Icon
+	if not icon then return end
+	local keys = b == KeyRingButton
+	for _, m in ipairs({ "SquareMask", "CircleMask" }) do
+		if b[m] then pcall(icon.RemoveMaskTexture, icon, b[m]) end
+	end
+	icon:ClearAllPoints()
+	icon:SetPoint("TOPLEFT", 2, -2)
+	icon:SetPoint("BOTTOMRIGHT", -2, 2)
+
+	local bg = b:CreateTexture(nil, "BACKGROUND", nil, -8)
+	bg:SetAllPoints(icon)
+	bg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 0.85)
+	local edge = A.Frame(b, 8, true)
+	b.oxEdge = edge
+	edge:SetAllPoints()
+	edge:SetBackdropBorderColor(A.C.gold[1], A.C.gold[2], A.C.gold[3], 1)
+	edge:SetFrameLevel(b:GetFrameLevel() + 1)
+
+	local function wash(t, r, g, bl, a)
+		if not t then return end
+		t:SetColorTexture(r, g, bl, a)
+		t:SetRotation(0)   -- the key ring's are turned on a bar that runs down
+		t:SetAlpha(1)
+		t:ClearAllPoints()
+		t:SetAllPoints(icon)
+	end
+	-- Blizzard sets its art again with every change of bag
+	local function look()
+		local am = A.C.amber
+		local normal = b:GetNormalTexture()
+		if normal then normal:SetAlpha(0) end
+		wash(b:GetHighlightTexture(), 1, 0.95, 0.8, 0.22)
+		wash(b:GetPushedTexture(), am[1], am[2], am[3], 0.35)
+		wash(b.SlotHighlightTexture, am[1], am[2], am[3], 0.30)   -- its bag is open
+		local full
+		if keys then
+			icon:SetTexture("Interface\\Icons\\ui-hud-actionbar-keyring")
+			full = GetCVarBool("showKeyring")
+		else
+			full = not b.HasBagEquipped or b:HasBagEquipped()
+		end
+		icon:SetDesaturated(not full)
+		icon:SetAlpha(full and 1 or 0.4)
+		-- the key ring is narrow: cut its icon to fit instead of squeezing it
+		local w, h = b:GetSize()
+		local cx, cy = 0.08, 0.08
+		if w > 0 and h > w then cx = 0.5 - 0.42 * w / h
+		elseif h > 0 and w > h then cy = 0.5 - 0.42 * h / w end
+		icon:SetTexCoord(cx, 1 - cx, cy, 1 - cy)
+	end
+	if b.UpdateTextures then hooksecurefunc(b, "UpdateTextures", look) end
+	if b.UpdateOrientation then hooksecurefunc(b, "UpdateOrientation", look) end
+	look()
+
+	for _, fs in ipairs({ b.Count or false, b.FreeSlots or false }) do
+		if fs then
+			fs:SetFont(A.FONT_BODY, A.FS(12), "OUTLINE")
+			fs:ClearAllPoints()
+			fs:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", -1, 2)
+		end
+	end
+	-- free slots: "44" instead of "(44)"
+	if b.FreeSlots and b.UpdateFreeSlots then
+		local function free() if b.freeSlots then b.FreeSlots:SetText(b.freeSlots) end end
+		hooksecurefunc(b, "UpdateFreeSlots", free)
+		free()
+	end
+end
+local bagsSkinned
+local function skinBags()
+	if bagsSkinned or A.db.hideBags then return end
+	bagsSkinned = true
+	for _, name in ipairs(BAG_BUTTONS) do
+		if name ~= "BagBarExpandToggle" then skinBag(_G[name]) end
+	end
+	skinBag(KeyRingButton)
+	if not BagsBar then return end
+	if BagsBar.BorderArt then BagsBar.BorderArt:SetAlpha(0) end
+	if BagsBar.UpdateDividers then
+		-- the lines between them come from a pool, taken again on each layout
+		local function noLines()
+			for _, pool in ipairs({ BagsBar.HorizontalDividersPool or false, BagsBar.VerticalDividersPool or false }) do
+				if pool then for d in pool:EnumerateActive() do d:SetAlpha(0) end end
+			end
+		end
+		hooksecurefunc(BagsBar, "UpdateDividers", noLines)
+		noLines()
 	end
 end
 -- Hide anything, live: bags shown or hidden again without a reload
 function A.ApplyBags()
 	if A.db.hideBags then hideBags() return true end
+	skinBags()
 	local all = true
 	if BagsBar then all = A.Unretire(BagsBar) and all end
 	for _, name in ipairs(BAG_BUTTONS) do
@@ -1115,6 +1221,7 @@ A.Module("minimap", function()
 	build()
 	buildMicro()
 	hideBags()
+	skinBags()
 	buildDrawer()
 	squareMask()
 	retireClutter()

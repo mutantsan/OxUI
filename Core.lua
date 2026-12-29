@@ -1017,6 +1017,8 @@ end
 -- o: filter, w, h, max, gap, left (grow leftward), down (grow downward),
 --    anchor, tooltip, only (candidate filters: includeSpellIDs, maxDuration...),
 --    level (frame level), dispel (edge in the debuff type's color), onButton (more skin for each icon). Returns the container, or nil where the client lacks it.
+-- groups: several kinds one after the other in the same row, each a table with its own key
+--    and filter, groupGap (room before it), and any of the above in place of the row's.
 A.HAS_AURA_CONTAINER = C_XMLUtil and C_XMLUtil.GetTemplateInfo
 	and C_XMLUtil.GetTemplateInfo("CustomAuraContainerTemplate") and true or false
 
@@ -1027,14 +1029,15 @@ function A.DispelColor(kind)
 end
 
 -- The frame around an icon in its debuff type's color. The client paints it, so it
--- works in combat too; without a type it keeps the usual edge.
+-- works in combat too; without a type it keeps the usual edge. Buffs as well: blue is
+-- magic, which can be purged.
 local function dispelEdge(b, e)
 	local style = Enum and Enum.CustomAuraButtonDispelTypeTextureStyle
 	if not (style and b.AddDispelTypeTexture) then return end
 	local none = CreateColor(A.C.edge2[1], A.C.edge2[2], A.C.edge2[3], 1)
 	for _, t in ipairs(e.pieces) do
 		local ok, err = pcall(b.AddDispelTypeTexture, b, t, {
-			style = style.PreserveAsset, showWithoutDispelType = true,
+			style = style.PreserveAsset, showWithoutDispelType = true, showWhenHelpful = true,
 			customDispelColorMap = { None = none },
 		})
 		if not ok then A.LogError("dispel color", err) return end
@@ -1081,27 +1084,34 @@ function A.AuraContainer(parent, o)
 	end
 	c:SetSize(1, 1)
 	if o.level then c:SetFrameLevel(o.level) end   -- before its icons are made: later would move them too
-	c.oxButtons, c.oxOpts = {}, o
-	local layout = {
-		elementSpacing = o.gap or 3, lineSpacing = o.lineGap or 3, groupLineSpacing = o.lineGap or 3,
-		elementWidth = o.w, elementHeight = o.h, maximumLineSize = math.huge,
-	}
-	local okG, err = pcall(function()
-		c:AddAuraGroup("ox", o.filter, {
-			maxFrameCount = o.max or 8,
-			candidateFilters = o.only,
+	c.oxButtons = {}
+	local groups = o.groups or { o }
+	local function addGroup(g, i)
+		if g ~= o then setmetatable(g, { __index = o }) end
+		g.key, g.buttons = g.key or "ox", {}
+		g.layout = {
+			elementSpacing = g.gap or 3, lineSpacing = g.lineGap or 3, groupLineSpacing = g.lineGap or 3,
+			elementWidth = g.w, elementHeight = g.h, groupSpacing = g.groupGap or 0, layoutIndex = i,
+		}
+		c:AddAuraGroup(g.key, g.filter, {
+			maxFrameCount = g.max or 8,
+			candidateFilters = g.only,
 			sortMethod = AuraContainerSortMethod and AuraContainerSortMethod.Expiration,
 			sortDirection = AuraContainerSortDirection and AuraContainerSortDirection.Normal,
 			initializeFrame = function(b)
-				skinAuraButton(b, o)
+				skinAuraButton(b, g)
+				g.buttons[#g.buttons + 1] = b
 				c.oxButtons[#c.oxButtons + 1] = b
 			end,
-			layout = layout,
+			layout = g.layout,
 		})
-		c:SetAuraGroupLayout("ox", layout)
-		if c.SetAuraGroupFilterString then c:SetAuraGroupFilterString("ox", o.filter) end
-		if c.SetAuraGroupMaxFrameCount then c:SetAuraGroupMaxFrameCount("ox", o.max or 8) end
-		c:SetAuraGroupEnabled("ox", true)   -- groups start switched off
+		c:SetAuraGroupLayout(g.key, g.layout)
+		if c.SetAuraGroupFilterString then c:SetAuraGroupFilterString(g.key, g.filter) end
+		if c.SetAuraGroupMaxFrameCount then c:SetAuraGroupMaxFrameCount(g.key, g.max or 8) end
+		c:SetAuraGroupEnabled(g.key, true)   -- groups start switched off
+	end
+	local okG, err = pcall(function()
+		for i, g in ipairs(groups) do addGroup(g, i) end
 		local FD = AnchorUtil.FlowDirection
 		c:SetFlowLayoutAnchorPoint(o.anchor or "BOTTOMLEFT")
 		c:SetFlowLayoutGrowthDirection(o.left and FD.Left or FD.Right, o.down and FD.Down or FD.Up)
@@ -1113,19 +1123,23 @@ function A.AuraContainer(parent, o)
 	end
 	c:SetEnabled(false)
 	c:Hide()
-	-- new icon size and count, applied to the buttons already made too
-	function c.oxResize(w, h, max)
-		o.w, o.h, o.max = w, h, max or o.max
-		layout.elementWidth, layout.elementHeight = w, h
-		pcall(c.SetAuraGroupLayout, c, "ox", layout)
-		if c.SetAuraGroupMaxFrameCount then pcall(c.SetAuraGroupMaxFrameCount, c, "ox", o.max or 8) end
+	-- new icon size and count for one group, applied to the buttons already made too
+	function c.oxSizeGroup(g, w, h, max)
+		g.w, g.h, g.max = w, h, max or g.max
+		g.layout.elementWidth, g.layout.elementHeight = w, h
+		pcall(c.SetAuraGroupLayout, c, g.key, g.layout)
+		if c.SetAuraGroupMaxFrameCount then pcall(c.SetAuraGroupMaxFrameCount, c, g.key, g.max or 8) end
 		local crop = (1 - (h / w)) / 2 * 0.84
-		for _, b in ipairs(c.oxButtons) do
-			b:SetSize(w, h)
-			if b.Icon then b.Icon:SetTexCoord(0.08, 0.92, 0.08 + crop, 0.92 - crop) end
+		for _, b in ipairs(g.buttons) do
+			pcall(function()   -- refused while auras are secret
+				b:SetSize(w, h)
+				if b.Icon then b.Icon:SetTexCoord(0.08, 0.92, 0.08 + crop, 0.92 - crop) end
+			end)
 		end
 		if c.oxUnit then pcall(c.UpdateAllAuras, c) end
 	end
+	-- the same for a row with a single group
+	function c.oxResize(w, h, max) c.oxSizeGroup(groups[1], w, h, max) end
 	-- other spells to show; false when the client refuses right now (combat)
 	function c.oxSetOnly(only)
 		return (pcall(c.SetAuraGroupCandidateFilters, c, "ox", only))

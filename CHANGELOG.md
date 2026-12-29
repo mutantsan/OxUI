@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.19.0
+
+New
+
+- Target and focus: on enemies, everyone's debuffs and the enemy's buffs, not just your own debuffs. Yours come first and larger; magic buffs, which can be purged, have a blue edge.
+- Target and focus: on friends, debuffs too, before the buffs and in the color of their type.
+- Unit frames: a switch for each of these, and the number of auras counts each kind by itself.
+- Bag buttons, when shown, match the action bars: square icons with a thin edge, faded empty slots and a plain count of free slots.
+
+Fixed
+
+- Bag buttons no longer come back scattered when you untick "Hide bag buttons".
+
 ## 0.18.1
 
 Fixed

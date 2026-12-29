@@ -21,7 +21,7 @@ one thing back. Move mode locks itself when combat starts.
   Void (obsidian shards, violet light and a black sun), Shinobi (lacquer and red cord, paper scrolls, kunai and a fox mask), Third War (Warcraft III: castle stone, gold, gems and chains), and five flat themes: Tokyo Night (default), Nord, One Dark Pro,
   Black'n'White and Neon. Bar colors, fonts and title strips follow the theme.
 - **Unit frames**: player, target, target of target, focus and pet, with blood-red health bars, incoming
-  heals past the end of the health bar, and firelight on your portrait while you rest by a campfire.
+  heals past the end of the health bar, everyone's debuffs and buffs on your target and focus (yours first, magic buffs to purge in blue), and firelight on your portrait while you rest by a campfire.
 - **Party frames**: OxUI's own, with debuffs (colored by dispel type), leader icon and range fading.
 - **Raid frames**: Blizzard's, restyled in place.
 - **Nameplates**: OxUI's own, with cast bar, your debuffs, threat, level and class colors. Friendly players and NPCs can

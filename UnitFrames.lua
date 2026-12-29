@@ -909,6 +909,7 @@ local function buildAuras(f)
 		local be = A.Frame(b, 8, true)
 		be:SetAllPoints()
 		be:SetFrameLevel(b:GetFrameLevel() + 2)
+		b.edge = be
 		b.cd = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
 		b.cd:SetAllPoints(b.icon)
 		b.cd:SetReverse(true)
@@ -936,19 +937,69 @@ local function buildAuras(f)
 			b:SetSize(cfg.sz, cfg.sz)
 			b:ClearAllPoints()
 			b:SetPoint("LEFT", (i - 1) * (cfg.sz + 3), 0)
+			b.edge:SetBackdropBorderColor(A.C.gold[1], A.C.gold[2], A.C.gold[3], 1)
 		end
 	end
 	layout()
 
-	-- rows the client fills itself (works in combat, where reading auras is
-	-- refused): your debuffs on enemies, buffs on friends
-	local function mk(filter)
-		local c = A.AuraContainer(row, { filter = filter, w = cfg.sz, h = cfg.sz, max = cfg.max,
-			anchor = "TOPLEFT", down = true, tooltip = true, numbers = false, countSize = 10 })
-		if c then c:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0) end
+	-- Rows the client fills itself (works in combat, where reading auras is refused).
+	-- Enemies: your debuffs, then other people's, smaller, then buffs, the ones to purge
+	-- with a blue edge. Friends: debuffs, edged in their type's color, then buffs.
+	local function size(g)
+		local sz = g.small and math.floor(cfg.sz * 0.8 + 0.5) or cfg.sz
+		return sz, sz, (not g.setting or A.db[g.setting] ~= false) and cfg.max or 0
+	end
+	local function mk(groups)
+		for _, g in ipairs(groups) do g.w, g.h, g.max = size(g) end
+		local c = A.AuraContainer(row, { groups = groups, anchor = "TOPLEFT", down = true,
+			lineSize = f:GetWidth() + 4, tooltip = true, numbers = false, countSize = 10 })
+		if not c then return end
+		c:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+		function c.refit()
+			pcall(c.SetFlowLayoutMaximumLineSize, c, f:GetWidth() + 4)
+			for _, g in ipairs(groups) do c.oxSizeGroup(g, size(g)) end
+		end
 		return c
 	end
-	local harmRow, helpRow = mk("HARMFUL|PLAYER"), mk("HELPFUL")
+	local harmRow = mk({
+		{ key = "mine", filter = "HARMFUL|PLAYER" },
+		{ key = "others", filter = "HARMFUL|!PLAYER", small = true, setting = "ufOthersDebuffs" },
+		{ key = "buffs", filter = "HELPFUL", dispel = true, groupGap = 10, setting = "ufEnemyBuffs" },
+	})
+	local helpRow = mk({
+		{ key = "debuffs", filter = "HARMFUL", dispel = true, setting = "ufFriendDebuffs" },
+		{ key = "buffs", filter = "HELPFUL", groupGap = 10 },
+	})
+
+	-- Preview: made-up ones in the same order and sizes
+	function f.sampleRow(d)
+		local n, x = 0, 0
+		local function put(list, gap, small, magic)
+			for i, icon in ipairs(list or {}) do
+				if i > cfg.max or n >= AURA_CAP then return end
+				local sz = small and math.floor(cfg.sz * 0.8 + 0.5) or cfg.sz
+				if i == 1 and x > 0 then x = x + gap end
+				n = n + 1
+				local b = row.buttons[n]
+				b:SetSize(sz, sz)
+				b:ClearAllPoints()
+				b:SetPoint("TOPLEFT", x, 0)
+				x = x + sz + 3
+				local c = magic and A.DispelColor("Magic")
+				if c then b.edge:SetBackdropBorderColor(c.r, c.g, c.b, 1) end
+				b.icon:SetTexture("Interface\\Icons\\" .. icon)
+				b.auraID = nil
+				b.count:SetText("")
+				b.cd:SetCooldown(GetTime() - n, 20 + n)
+				b:Show()
+			end
+		end
+		layout()
+		for _, b in ipairs(row.buttons) do b:Hide() end
+		put(d.auras, 0)
+		if A.db.ufOthersDebuffs ~= false then put(d.others, 0, true) end
+		if A.db.ufEnemyBuffs ~= false then put(d.buffs, 10, false, true) end
+	end
 
 	local function update(_, event)
 		-- the client keeps its own rows up to date; only a new target needs us
@@ -997,16 +1048,26 @@ local function buildAuras(f)
 
 	local ev = CreateFrame("Frame", nil, f)
 	pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", f.unit)
+	pcall(ev.RegisterUnitEvent, ev, "UNIT_FACTION", f.unit)   -- friend turned enemy: a duel, mind control
 	ev:RegisterEvent(f.changed)
 	ev:RegisterEvent("PLAYER_ENTERING_WORLD")
-	ev:SetScript("OnEvent", update)
 
-	-- adjustments: new icon size / count, applied to what's on screen
+	-- adjustments: new icon size / count, applied to what's on screen; the client
+	-- refuses that in combat, so then it waits for the end of the fight
+	local function refit()
+		if InCombatLockdown() then ev:RegisterEvent("PLAYER_REGEN_ENABLED") return end
+		ev:UnregisterEvent("PLAYER_REGEN_ENABLED")
+		for _, c in ipairs({ harmRow or false, helpRow or false }) do
+			if c then c.refit() end
+		end
+	end
+	ev:SetScript("OnEvent", function(self, event)
+		if event == "PLAYER_REGEN_ENABLED" then refit() end
+		update(self, event)
+	end)
 	auraRows[f.key] = function()
 		layout()
-		for _, c in ipairs({ harmRow, helpRow }) do
-			if c and c.oxResize then c.oxResize(cfg.sz, cfg.sz, cfg.max) end
-		end
+		refit()
 		update()
 	end
 end
@@ -1524,6 +1585,7 @@ function A.ResizeUnitFrames()
 			f:SetPoint("TOPLEFT", header, "TOPLEFT", 0, -(i - 1) * (fh + PARTY_GAP))
 		end
 	end
+	refreshAuras()   -- their lines are as wide as the frame
 	if A.RepaintUnitPreview then A.RepaintUnitPreview() end
 end
 
@@ -1535,11 +1597,12 @@ end
 local SAMPLES = {
 	target = { name = "Hogger", level = "Elite 11", icon = "Ability_Mount_WhiteDireWolf", hp = 0.62, max = 1240, react = "hostile",
 	           pow = 0.4, powMax = 300, power = "MANA", cast = true,
-	           auras = { "Ability_Rogue_Rupture", "Ability_Gouge", "Ability_Warrior_Sunder", "Spell_Fire_Immolation" } },
+	           auras = { "Ability_Rogue_Rupture", "Ability_Gouge" }, others = { "Ability_Warrior_Sunder", "Spell_Fire_Immolation" },
+	           buffs = { "Spell_Holy_PowerWordShield" } },
 	tot    = { name = "Borin", level = "12", hp = 0.85, max = 900, react = "friendly", pow = 0.3, powMax = 100, power = "RAGE" },
 	pet    = { name = "Wolf", level = "12", hp = 1, max = 640, react = "friendly", pow = 0.8, powMax = 100, power = "FOCUS" },
 	focus  = { name = "Defias Conjurer", level = "13", icon = "Spell_Frost_FrostBolt02", hp = 0.9, max = 420, react = "hostile", pow = 0.7, powMax = 600, power = "MANA",
-	           cast = true, auras = { "Spell_Nature_Polymorph" } },
+	           cast = true, auras = { "Spell_Nature_Polymorph" }, others = { "Spell_Shadow_ShadowWordPain" }, buffs = { "Spell_Frost_FrostArmor02" } },
 	{ name = "Borin Stonehelm", class = "WARRIOR", level = "17", hp = 0.45, max = 1650, react = "friendly", pow = 0.6, powMax = 100, power = "RAGE", lead = true, role = "TANK",
 	  buffs = { "Spell_Holy_Renew", "Spell_Holy_PowerWordShield" },
 	  debuffs = { { "Ability_Warrior_Sunder", nil, 3 }, { "Spell_Shadow_ShadowWordPain", "Magic" }, { "Ability_Poisons", "Poison" } } },
@@ -1590,18 +1653,7 @@ local function paintSample(f, d)
 	if f.lead then f.lead:SetShown(d.lead == true) end
 	if f.showRole then f.showRole(d.role) end
 	if f.sampleAuras then f.sampleAuras(d.buffs or {}, d.debuffs or {}) end
-	if d.auras and f.auraButtons then
-		for i, btn in ipairs(f.auraButtons) do
-			local icon = i <= AURAS[f.key].max and d.auras[i]
-			if icon then
-				btn.icon:SetTexture("Interface\\Icons\\" .. icon)
-				btn.auraID = nil
-				btn.count:SetText("")
-				btn.cd:SetCooldown(GetTime() - i, 20 + i)
-			end
-			btn:SetShown(icon and true or false)
-		end
-	end
+	if d.auras and f.sampleRow then f.sampleRow(d) end
 	if d.cast and f.castBar then
 		local cb = f.castBar
 		cb.text:SetText("Rushing Charge")
@@ -1760,13 +1812,14 @@ local function liveAuras()
 	refreshAuras()
 	A.RepaintUnitPreview()
 end
+A.RefreshTargetAuras = liveAuras
 A.Tunable(P, "uf.auraSz",   "Target aura size", 24, 14, 40, 1, { group = MAIN, fmt = A.PX, live = liveAuras })
-A.Tunable(P, "uf.auraMax",  "Target auras shown", 12, 0, AURA_CAP, 1, { group = MAIN, live = liveAuras })
+A.Tunable(P, "uf.auraMax",  "Target auras shown, of each kind", 12, 0, AURA_CAP, 1, { group = MAIN, live = liveAuras })
 A.Tunable(P, "uf.focusW",   "Width", 200, 120, 400, 2, { group = FOCUS, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
 A.Tunable(P, "uf.focusHpH", "Health bar height", 20, 10, 48, 1, { group = FOCUS, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
 A.Tunable(P, "uf.focusFont","Text size", 11, 7, 18, 1, { group = FOCUS, live = function() A.ResizeUnitFrames() end })
 A.Tunable(P, "uf.focusAuraSz", "Aura size", 20, 14, 40, 1, { group = FOCUS, fmt = A.PX, live = liveAuras })
-A.Tunable(P, "uf.focusAuraMax", "Auras shown", 8, 0, AURA_CAP, 1, { group = FOCUS, live = liveAuras })
+A.Tunable(P, "uf.focusAuraMax", "Auras shown, of each kind", 8, 0, AURA_CAP, 1, { group = FOCUS, live = liveAuras })
 A.Tunable(P, "uf.partyW",   "Width", 180, 120, 300, 2, { group = GROUP, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
 A.Tunable(P, "uf.partyGap", "Spacing", 14, 4, 40, 1, { group = GROUP, fmt = A.PX, live = function() A.ResizeUnitFrames() end })
 A.Tunable(P, "uf.roleSz",   "Role icon size", 18, 12, 32, 1, { group = GROUP, fmt = A.PX, live = function(v)
