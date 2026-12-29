@@ -80,6 +80,46 @@ function A.ClearErrors()
 	if win then win:Clear() end
 end
 
+-- A broom in the window's top right corner, over the scroll bar: empties the log.
+local function clearButton(cf)
+	if cf.oxClear then return end
+	local b = CreateFrame("Button", nil, cf)
+	cf.oxClear = b
+	b:SetSize(22, 22)
+	-- 6px from the frame on both sides (it is 7 out on the right, 5 at the top)
+	b:SetPoint("TOPRIGHT", cf, "TOPRIGHT", 1, -1)
+	cf.oxScrollTop = -27
+	if cf.ScrollBar and cf.ScrollBar.oxPlace then cf.ScrollBar.oxPlace() end
+	b:SetFrameLevel(cf:GetFrameLevel() + 6)
+	local bg = b:CreateTexture(nil, "BACKGROUND")
+	bg:SetPoint("TOPLEFT", 2, -2)
+	bg:SetPoint("BOTTOMRIGHT", -2, 2)
+	bg:SetColorTexture(A.C.umber[1], A.C.umber[2], A.C.umber[3], 0.95)
+	local icon = b:CreateTexture(nil, "ARTWORK")
+	icon:SetPoint("TOPLEFT", 3, -3)
+	icon:SetPoint("BOTTOMRIGHT", -3, 3)
+	icon:SetAtlas("bags-button-autosort-up")
+	local hl = b:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetAllPoints(icon)
+	hl:SetColorTexture(1, 0.9, 0.7, 0.2)
+	local edge = A.Frame(b, 8, true)
+	edge:SetAllPoints()
+	edge:SetBackdropBorderColor(A.C.gold[1], A.C.gold[2], A.C.gold[3], 1)
+	b:SetScript("OnMouseDown", function() icon:SetAlpha(0.6) end)
+	b:SetScript("OnMouseUp", function() icon:SetAlpha(1) end)
+	b:SetScript("OnClick", function() A.ClearErrors() end)
+	b:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine("Clear errors", 1, 0.82, 0.4)
+		GameTooltip:Show()
+	end)
+	b:SetScript("OnLeave", GameTooltip_Hide)
+	-- the tab was closed and its window is now somebody else's
+	b:SetScript("OnShow", function(self)
+		if A.char.chatKeys[cf:GetName()] ~= "luaerrors" then self:Hide() end
+	end)
+end
+
 A.Module("luaerrors", function()
 	for _, p in ipairs(pending) do pcall(record, p[2], p[3]) end
 	wipe(pending)
@@ -91,10 +131,11 @@ A.Module("luaerrors", function()
 			if not A.EnsureChatWindow then return end
 			win = A.EnsureChatWindow("luaerrors", "Errors")
 			if not win then return end
+			clearButton(win)
 			if ChatFrame_RemoveAllMessageGroups then ChatFrame_RemoveAllMessageGroups(win) end
 			if ChatFrame_RemoveAllChannels then ChatFrame_RemoveAllChannels(win) end
 			local list = A.db.errors or {}
-			win:AddMessage(("|cffffb84dOxUI|r bug grabber: %d error%s in the log%s (empty it in /ox, Bug grabber)")
+			win:AddMessage(("|cffffb84dOxUI|r bug grabber: %d error%s in the log%s")
 				:format(#list, #list == 1 and "" or "s", #list > 0 and ", oldest first:" or ""))
 			-- the log so far, in full: what happened before this tab existed (earlier sessions, loading)
 			for _, e in ipairs(list) do print1(e, e.time or "", true) end

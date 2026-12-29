@@ -36,7 +36,7 @@ one thing back. Move mode locks itself when combat starts.
 - **Timers**: breath, fatigue and Feign Death bars that match the cast bar, and a stopwatch bar for timed quests.
 - **Action bars**: one look for every bar, bars lined up under each other, size in percent.
 - **Minimap**: square, with the zone on a banner, clock and coordinates underneath, a drawer for addon
-  buttons and a micro menu strip.
+  buttons, a micro menu strip and the current biomes in the zone name's tooltip.
 - **Loot**: a loot window at the cursor, a feed of what you looted, and roll cards with everyone's choice and number.
 - **Combat text**: your hits, heals and what hits you, with icons, in place of Blizzard's floating numbers. Your hits show
   beside you, over the enemy's nameplate, or both.

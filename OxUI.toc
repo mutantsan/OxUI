@@ -2,7 +2,7 @@
 ## Title: |cffffb84dOx|rUI
 ## Notes: An opinionated fantasy UI: forged-iron frames, parchment banners, unit, party and raid frames, a class panel, and flat themes.
 ## Author: mutantsan
-## Version: 0.19.0
+## Version: 0.20.0
 ## SavedVariables: OxUIDB
 ## SavedVariablesPerCharacter: OxUICharDB
 ## IconTexture: Interface\AddOns\OxUI\Media\icon
@@ -11,6 +11,7 @@
 
 Core.lua
 ErrorChat.lua
+Biomes.lua
 Minimap.lua
 Tooltip.lua
 Chat.lua

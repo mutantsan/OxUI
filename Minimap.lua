@@ -2,7 +2,7 @@
 -- parchment footer with clock and coordinates. Round art and zoom buttons go.
 --
 --   ╔══════════════════════╗
---   ║ [+]   Ashenvale   [o]║  <- banner: click for world map
+--   ║ [+]   Ashenvale   [o]║  <- banner: click for world map, hover for the biomes
 --   ║──────────────────────║
 --   ║✉                   ◆ ║
 --   ║        (map)         ║  <- mouse wheel zooms
@@ -348,6 +348,12 @@ local function build()
 		GameTooltip:AddLine(GetRealZoneText() or "", 1, 0.82, 0.4)
 		local sub = GetSubZoneText()
 		if sub and sub ~= "" and sub ~= GetRealZoneText() then GameTooltip:AddLine(sub, 1, 1, 1) end
+		local biomes = A.CurrentBiomes()
+		if #biomes > 0 then GameTooltip:AddLine(" ") end
+		for _, b in ipairs(biomes) do
+			GameTooltip:AddLine(("|TInterface\\Icons\\%s:14:14:0:0:64:64:5:59:5:59|t %s"):format(b.icon, b.name), 1, 1, 1)
+		end
+		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine("Click for the world map", 0.75, 0.75, 0.75)
 		GameTooltip:Show()
 	end)

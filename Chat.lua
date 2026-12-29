@@ -375,7 +375,7 @@ local function styleScroll(cf)
 	end
 	local function place()
 		sb:ClearAllPoints()
-		sb:SetPoint("TOPRIGHT", cf, "TOPRIGHT", 2, -2)
+		sb:SetPoint("TOPRIGHT", cf, "TOPRIGHT", 2, cf.oxScrollTop or -2)   -- lower under a corner button
 		sb:SetPoint("BOTTOMRIGHT", cf, "BOTTOMRIGHT", 2, BOTTOM_BTN + 6)
 		sb:SetWidth(SB_W)
 		if sb.Track and sb.Track.Thumb then sb.Track.Thumb:SetWidth(SB_W) end
