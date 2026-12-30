@@ -1107,6 +1107,9 @@ local function hideBlizzard(hide)
 	local db = A.db.ct
 	if InCombatLockdown() then pending = hide return end
 	pending = nil
+	-- a test version switched some on while in a group
+	for name, v in pairs(db.forced or {}) do cvarSet(name, v) end
+	db.forced, db.groupNumbers = nil, nil
 	if hide then
 		db.saved = db.saved or {}
 		for _, base in ipairs(BLIZZ) do
@@ -1255,72 +1258,95 @@ A.Module("combattext", function()
 		end
 		-- a miss of yours in the log that no report came with
 		A.CombatLog.onMiss = function(line)
-			C_Timer.After(0.3, function()
+			-- (a swing's report comes later than its line, and tells dodge from parry)
+			C_Timer.After(line.kind == "meleeMiss" and 1.5 or 0.4, function()
 				if line.claimed or not A.CombatLog.Active() then return end
 				line.claimed = true
 				outgoing("MISS", nil, nil, nil, line, false, nil, plateOf("target"))
 			end)
 		end
 		tev:RegisterEvent("UNIT_COMBAT")
-		-- reports are held a moment: a next-swing strike's placeholder is told
-		-- from its real hit, and each hit waits for its log line
-		local batch = {}
-		local function flush()
-			local list = batch
-			batch = {}
-			if GetTime() - queuedAt < 0.5 then
-				local phys, dodged = {}, false
-				for i, r in ipairs(list) do
-					local s = plain(r[4])
-					if not r.plate and AVOIDED_T[plain(r[1]) or ""] then dodged = true end
-					if not r.plate and plain(r[1]) == "WOUND" and (s == nil or s == 1) then phys[#phys + 1] = i end
-				end
-				if #phys >= 2 or (dodged and #phys == 1 and plain(list[phys[1]][3]) == nil) then
-					table.remove(list, phys[1])   -- the placeholder comes first
-					queuedAt = 0
-				end
-			end
-			local logged = A.CombatLog.Active()
-			-- the hits that came together with a line first: someone else's just before
-			-- yours must not take your line
-			for _, window in ipairs(logged and { 0.005, 0.1 } or {}) do
-				for _, r in ipairs(list) do
-					if not r.line then
-						local class = (plain(r[1]) == "WOUND" and plain(r[3]) ~= 0) and "damage" or "miss"
-						local s = plain(r[4])
-						local physical
-						if s ~= nil then physical = s == 1 end
-						r.line = A.CombatLog.Claim(r.at, class, physical, window)
-						-- a hidden amount may be a hidden zero
-						if not r.line and class == "damage" and plain(r[3]) == nil then
-							r.line = A.CombatLog.Claim(r.at, "miss", nil, window)
+		-- A next-swing strike is reported twice: an empty placeholder, then the real hit
+		-- (or the dodge).
+		local function dropPlaceholder(list)
+			for i, r in ipairs(list) do
+				local s, n = plain(r[4]), plain(r[3])
+				if not r.plate and plain(r[1]) == "WOUND" and (s == nil or s <= 1) and (n == nil or n == 0)
+					and math.abs(r.at - queuedAt) < 0.5 then
+					for j = i + 1, #list do
+						local o = list[j]
+						local os, a = plain(o[4]), plain(o[1])
+						-- a hidden amount only passes for one with the real hit in its frame
+						if not o.plate and o.at - r.at <= (n == 0 and 0.15 or 0)
+							and (AVOIDED_T[a or ""] or (a == "WOUND" and (os == nil or os <= 1))) then
+							table.remove(list, i)
+							queuedAt = -10
+							return
 						end
 					end
 				end
 			end
-			for _, r in ipairs(list) do
-				outgoing(r[1], r[2], r[3], r[4], r.line, r.plate, r.at, r.over, r.guid)
-			end
+		end
+		local function show(r, line)
+			outgoing(r[1], r[2], r[3], r[4], line, r.plate, r.at, r.over, r.guid)
+		end
+		A.CombatLog.sift = dropPlaceholder
+		A.CombatLog.onHit = show
+		-- without the log: a frame's reports together
+		local batch = {}
+		local function flush()
+			local list = batch
+			batch = {}
+			dropPlaceholder(list)
+			for _, r in ipairs(list) do show(r) end
 		end
 		pcall(tev.RegisterEvent, tev, "NAME_PLATE_UNIT_ADDED")
+		local SOFT = { softinteract = true, softenemy = true }
+		local lastPlate = -1
 		tev:SetScript("OnEvent", function(_, event, unit, action, flag, amount, school)
 			if event == "NAME_PLATE_UNIT_ADDED" then clearPlateLane(plateOf(unit)) return end
-			local plate
+			if type(unit) ~= "string" then return end
+			local logged = A.CombatLog.Active()
+			local now, guid = GetTime(), plainGUID(unit)
+			local isPlate = unit:find("^nameplate")
+			if isPlate then lastPlate = now end
+			local plate, key
 			if unit == "target" then
-				plate = false
-			elseif type(unit) == "string" and unit:find("^nameplate") and A.CombatLog.Active() then
+				plate, key = false, A.CombatLog.TargetKey()
+			elseif not logged then
+				return
+			elseif not UnitExists("target") and A.CombatLog.LostKey() and (isPlate or SOFT[unit]) then
+				-- a killing swing lands when the target is dead and gone: its nameplate, or
+				-- the corpse you could loot, has the report then
+				if SOFT[unit] and lastPlate == now then return end   -- the same hit again
+				local lost = A.CombatLog.LostKey()
+				local okD, dead = pcall(UnitIsDead, unit)
+				key = guid or (okD and plain(dead) and lost) or nil
+				plate = key ~= lost
+			elseif isPlate then
 				-- the target's own report covers it (unknown: skip, no doubles)
 				local ok, same = pcall(UnitIsUnit, unit, "target")
 				if not ok or plain(same) ~= false then return end
 				local okE, enemy = pcall(UnitCanAttack, "player", unit)
 				if not okE or plain(enemy) ~= true then return end
-				plate = true
+				plate, key = true, guid
 			else
 				return
 			end
-			if #batch == 0 then C_Timer.After(A.CombatLog.Active() and 0.15 or 0, flush) end
-			batch[#batch + 1] = { action, flag, amount, school, at = GetTime(), plate = plate, guid = plainGUID(unit),
+			local hit = { action, flag, amount, school, at = now, plate = plate, guid = guid, key = key,
 				over = ct.outWhere ~= "side" and plateOf(unit) or nil }   -- now: a kill takes the plate away
+			if not logged then
+				if #batch == 0 then C_Timer.After(0, flush) end
+				batch[#batch + 1] = hit
+				return
+			end
+			local a, n, s = plain(action), plain(amount), plain(school)
+			if a == "WOUND" then hit.class = n == nil and "either" or n == 0 and "miss" or "damage"
+			elseif a == nil then hit.class = "either"
+			elseif AVOIDED_T[a] then hit.class = "miss"
+			else return end
+			if s ~= nil then hit.physical = s <= 1 end
+			A.CombatLog.Hold(hit)
 		end)
 	end
 	if ct.notices then
@@ -1370,5 +1396,5 @@ restore:RegisterEvent("PLAYER_LOGIN")
 restore:SetScript("OnEvent", function()
 	local db = A.db and A.db.ct
 	if not db or A.db.modules.combattext ~= false then return end
-	if db.saved or db.savedFCT then hideBlizzard(false) end
+	if db.saved or db.savedFCT or db.forced then hideBlizzard(false) end
 end)

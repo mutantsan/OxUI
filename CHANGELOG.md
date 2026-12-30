@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.21.0
+
+New
+
+- Class panel: a warrior's main bar is rage, with the attack timer under it.
+- Target and focus: your own debuffs show their time left.
+
+Changed
+
+- Class panel: Battle Shout and shaman weapon imbues are icons in the top row, next to the other buffs. They glow while missing.
+- Class panel: a shaman's main bar is the attack timer.
+- Class panel: your debuffs above the target frame are always bars. The icons-only look is gone.
+- Class panel: these bars sit higher by default, right of your character and clear of the target and focus frames.
+- Combat text: a hit that could be someone else's is not shown, rather than guessed.
+
+Fixed
+
+- Combat text: your white hits show again, killing blows too. The game reports a swing's hit about half a second after its combat log line, and OxUI took it for someone else's.
+
 ## 0.20.0
 
 New

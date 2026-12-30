@@ -913,7 +913,8 @@ local function buildAuras(f)
 		b.cd = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
 		b.cd:SetAllPoints(b.icon)
 		b.cd:SetReverse(true)
-		-- countdown numbers do not fit 24px icons; they ran into each other
+		-- time left on your own debuffs only: on every icon the numbers ran into each other
+		pcall(b.cd.SetCountdownFont, b.cd, "GameFontHighlightOutline")
 		if b.cd.SetHideCountdownNumbers then b.cd:SetHideCountdownNumbers(true) end
 		if b.cd.SetDrawEdge then b.cd:SetDrawEdge(false) end
 		b.count = b:CreateFontString(nil, "OVERLAY")
@@ -962,7 +963,8 @@ local function buildAuras(f)
 		return c
 	end
 	local harmRow = mk({
-		{ key = "mine", filter = "HARMFUL|PLAYER" },
+		{ key = "mine", filter = "HARMFUL|PLAYER", numbers = true,
+		  onButton = function(_, cd) pcall(cd.SetCountdownFont, cd, "GameFontHighlightOutline") end },
 		{ key = "others", filter = "HARMFUL|!PLAYER", small = true, setting = "ufOthersDebuffs" },
 		{ key = "buffs", filter = "HELPFUL", dispel = true, groupGap = 10, setting = "ufEnemyBuffs" },
 	})
@@ -974,7 +976,7 @@ local function buildAuras(f)
 	-- Preview: made-up ones in the same order and sizes
 	function f.sampleRow(d)
 		local n, x = 0, 0
-		local function put(list, gap, small, magic)
+		local function put(list, gap, small, magic, time)
 			for i, icon in ipairs(list or {}) do
 				if i > cfg.max or n >= AURA_CAP then return end
 				local sz = small and math.floor(cfg.sz * 0.8 + 0.5) or cfg.sz
@@ -990,13 +992,14 @@ local function buildAuras(f)
 				b.icon:SetTexture("Interface\\Icons\\" .. icon)
 				b.auraID = nil
 				b.count:SetText("")
+				pcall(b.cd.SetHideCountdownNumbers, b.cd, not time)
 				b.cd:SetCooldown(GetTime() - n, 20 + n)
 				b:Show()
 			end
 		end
 		layout()
 		for _, b in ipairs(row.buttons) do b:Hide() end
-		put(d.auras, 0)
+		put(d.auras, 0, false, false, d.react ~= "friendly")
 		if A.db.ufOthersDebuffs ~= false then put(d.others, 0, true) end
 		if A.db.ufEnemyBuffs ~= false then put(d.buffs, 10, false, true) end
 	end
@@ -1023,6 +1026,7 @@ local function buildAuras(f)
 				local b = row.buttons[shown]
 				pcall(b.icon.SetTexture, b.icon, data.icon)
 				b.auraID = data.auraInstanceID
+				pcall(b.cd.SetHideCountdownNumbers, b.cd, filter == "HELPFUL")
 				if not pcall(function()
 					b.count:SetText(data.applications > 1 and data.applications or "")
 				end) then b.count:SetText("") end
@@ -1106,29 +1110,10 @@ end
 ---------------------------------------------------------------------------
 -- Positions and move mode
 ---------------------------------------------------------------------------
-local lift = 0   -- room for the debuffs on top of the target frame (Debuffs.lua)
 local function place(f)
 	local p = A.db.pos[f.key] or DEFAULT_POS[f.key]
 	f:ClearAllPoints()
-	f:SetPoint(p[1], _G[p[2]] or UIParent, p[3], p[4],
-		p[5] + (f.key == "focus" and not A.db.pos.focus and lift or 0))
-end
-
--- The focus frame, over the target frame unless you moved it, goes up by that much.
-local liftLater
-function A.LiftFocus(h)
-	if h == lift and not liftLater then return end
-	lift = h
-	if not frames.focus or A.moving then return end
-	if not InCombatLockdown() then place(frames.focus) return end
-	if liftLater then return end   -- the focus frame can't move in combat
-	liftLater = CreateFrame("Frame")
-	liftLater:RegisterEvent("PLAYER_REGEN_ENABLED")
-	liftLater:SetScript("OnEvent", function(self)
-		self:UnregisterAllEvents()
-		liftLater = nil
-		place(frames.focus)
-	end)
+	f:SetPoint(p[1], _G[p[2]] or UIParent, p[3], p[4], p[5])
 end
 
 local LABEL = { player = "Player", target = "Target", tot = "Target of target", focus = "Focus", pet = "Pet", party = "Party" }

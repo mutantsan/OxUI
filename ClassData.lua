@@ -12,11 +12,15 @@ local I = "Interface\\Icons\\"
 --   blessings   paladin: blessings on you (special: up to 3, remembered)
 --   poisons     rogue: poisons in the bags show on the consumables bar
 --   groups      self-buffs: match = name patterns, cast = spells to remind with
---               (first known; the last one you had wins)
+--               (first known; the last one you had wins). kind "imbue": on the weapon.
+--               dur: lasts this long (seconds) until the real
+--               time was read; for buffs only you get from it, then your own cast counts in combat
+--   wasBar      the group that was the main bar's buff before 0.21.0 (saved settings move there)
 --   totems      shaman: the four totem slots
---   bar         main timer: kind "buff" (match/strip/icon/pulse) or "imbue"; sample: Preview's name;
+--   bar         main bar: a buff's timer (match/strip/icon/pulse; sample: Preview's name),
+--               or kind "power": your rage. None: the attack timer.
 --               pulse: its name in the settings' reminders, for those that pulse in combat
---               while missing; cast / cast1: the spells for it (known: it is in that list)
+--               while missing; cast1: the spell for it (known: it is in that list)
 --   cds         main row: short cooldowns by spell name, in priority order
 --   long        second row, larger: defensives, burst and other long cooldowns
 --               (both only the start: the spell picker keeps each character's own rows)
@@ -127,8 +131,11 @@ A.CLASS = {
 	},
 	WARRIOR = {
 		stance = true, stanceSpell = " Stance$", stanceNeed = true,
-		bar = { match = { "^Battle Shout$" }, sample = "Battle Shout", icon = I .. "Ability_Warrior_BattleShout",
-		        pulse = "Battle Shout", cast1 = "Battle Shout" },
+		groups = {
+			{ key = "shout", match = { "^Battle Shout$" }, cast = { "Battle Shout" }, dur = 120 },
+		},
+		wasBar = "own:shout",
+		bar = { kind = "power", power = Enum.PowerType.Rage, color = "rage" },
 		cds = {
 			"Overpower", "Revenge", "Shield Slam", "Mortal Strike", "Bloodthirst", "Whirlwind",
 			"Charge", "Intercept", "Pummel", "Shield Bash", "Taunt",
@@ -222,9 +229,11 @@ A.CLASS = {
 		totems = true,
 		groups = {
 			{ key = "shield", match = { "^Lightning Shield$" }, cast = { "Lightning Shield" } },
+			{ key = "imbue", kind = "imbue", dur = 300,
+			  match = { "^Windfury Weapon$", "^Flametongue Weapon$", "^Frostbrand Weapon$", "^Rockbiter Weapon$" },
+			  cast = { "Windfury Weapon", "Flametongue Weapon", "Frostbrand Weapon", "Rockbiter Weapon" } },
 		},
-		bar = { kind = "imbue", sample = "Flametongue", icon = I .. "Spell_Nature_RockBiter", pulse = "Weapon imbue",
-		        cast = { "Windfury Weapon", "Flametongue Weapon", "Frostbrand Weapon", "Rockbiter Weapon" } },
+		wasBar = "own:imbue",
 		cds = {
 			"Earth Shock", "Stormstrike", "Chain Lightning", "Grounding Totem", "Fire Nova Totem",
 			"Earthbind Totem",

@@ -480,7 +480,7 @@ local defaults = {
 	showMacroNames = false,
 	readyFlash = true,  -- flash a button once when its cooldown ends
 	consTime = true,    -- consumables: time left on the icon
-	debuffs = { on = true, look = "icons" },   -- your debuffs over the target frame (which ones: per character)
+	debuffs = { on = true },   -- your debuffs over the target frame (which ones: per character)
 	cdOOC = 55,         -- class panel opacity out of combat, percent (0: hidden)
 	modules = { minimap = true, tooltip = true, chat = true, unitframes = true, actionbars = true,
 	            tracker = true, meter = true, character = true,
@@ -1841,6 +1841,11 @@ local MIGRATIONS = {
 	end,
 	-- 20: /ox meter is gone, and the frame it picked with it
 	function(db) db.meterFrame = nil end,
+	-- 21: the debuffs over the target frame are always bars
+	function(db)
+		if type(db.debuffs) == "table" then db.debuffs.look = nil end
+		if type(db.tune) == "table" then db.tune["cd.debuff"] = nil end
+	end,
 }
 
 -- Exports and stored profiles came with step 4: one without a number is from then.

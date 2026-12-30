@@ -4,7 +4,7 @@
 --     class's self-buffs and the ones you added in the settings (glowing reminder
 --     when one is missing), shaman totems
 --   * main row: an icon and a bar for the class's key timer (seal, Slice and
---     Dice, Battle Shout, weapon imbue), with the attack timer tucked under it.
+--     Dice) or a warrior's rage, with the attack timer tucked under it.
 --     Classes without one get the attack timer as the main bar; a caster's shield
 --     takes it over while it is up, and the timer goes under it.
 --   * cooldowns you know, in two rows: short ones, then the long ones larger.
@@ -231,6 +231,8 @@ local function buffTooltip(self)
 	if self.missing then
 		GameTooltip:AddLine("Missing", 1, 0.7, 0.3)
 		GameTooltip:AddLine("Cast " .. self.missing, 1, 1, 1)
+	elseif self.weapon then
+		pcall(GameTooltip.SetInventoryItem, GameTooltip, "player", 16)
 	elseif self.auraIndex then
 		pcall(GameTooltip.SetUnitBuff, GameTooltip, "player", self.auraIndex)
 	end
@@ -418,6 +420,7 @@ local function build()
 	swing:SetAlpha(0.35)
 	-- no key buff for this class: the attack timer is the main bar
 	swing:SetShown(conf.bar ~= nil)
+	if conf.bar and conf.bar.kind == "power" then mainIcon:Hide() end   -- the bar takes its room (layoutMain)
 
 	-- cast bar slot (no idle casing: it appears only while casting)
 	castSlot = CreateFrame("Frame", nil, panel)
@@ -497,11 +500,13 @@ local function ownReminder(name, key)
 		local bar = c.bar
 		if not (bar and bar.pulse) then return end
 		local want
-		want, icon = firstKnown(bar.cast or { bar.cast1 }, bar.cast and A.char.lastImbue)
+		want, icon = firstKnown({ bar.cast1 })
 		label = want and bar.pulse
 	else
 		for _, g in ipairs(c.groups or {}) do
-			if g.key == key then label, icon = firstKnown(g.cast, A.char.lastBuff and A.char.lastBuff[key]) end
+			if g.key == key then
+				label, icon = firstKnown(g.cast, A.char.lastBuff and A.char.lastBuff[key])
+			end
 		end
 	end
 	return label and { name = name, kind = "own", id = name, icon = icon, label = label } or nil
@@ -952,7 +957,15 @@ local function layoutMain()
 	mainBar:SetHeight(h)
 	swing:SetHeight(SWING_H)
 	swing:ClearAllPoints()
-	swing:SetPoint("TOPLEFT", mainIcon, "TOPRIGHT", 7, -y)
+	if conf.bar.kind == "power" then
+		-- no icon: from edge to edge
+		mainBar:ClearAllPoints()
+		mainBar:SetPoint("TOPLEFT", lower, "TOPLEFT", 2, -2)
+		mainBar:SetPoint("RIGHT", panel, "RIGHT", -2, 0)
+		swing:SetPoint("TOPLEFT", lower, "TOPLEFT", 2, -y)
+	else
+		swing:SetPoint("TOPLEFT", mainIcon, "TOPRIGHT", 7, -y)
+	end
 	swing:SetPoint("RIGHT", mainBar, "RIGHT", 0, 0)
 	return math.max(ICON, y + SWING_H + 1)
 end
@@ -1648,6 +1661,28 @@ local function updateBlessings()
 	end
 end
 
+-- The imbue on your main hand, as a buff. Its name is in the weapon's tooltip
+-- ("Flametongue 3 (5 min)"). nil: none; nil, true: can't tell.
+local function imbueBuff()
+	local ok, has, ms = pcall(GetWeaponEnchantInfo)
+	if not ok or hidden(has) or hidden(ms) then return nil, true end
+	if not has or not ms or ms <= 0 then return nil end
+	local name
+	local data = C_TooltipInfo and C_TooltipInfo.GetInventoryItem and C_TooltipInfo.GetInventoryItem("player", 16)
+	for _, line in ipairs(data and data.lines or {}) do
+		pcall(function()
+			local t = line.leftText and line.leftText:match("^(.-) %(%d+ %a+%)$")
+			if t and t ~= "" and not name then name = t:gsub(" %d+$", "") .. " Weapon" end
+		end)
+	end
+	local icon
+	if name then _, icon = spellInfo(name) end
+	-- duration is not given: imbues last 5 minutes (30 for longer ones)
+	local left = ms / 1000
+	return { name = icon and name or nil, icon = icon or GetInventoryItemTexture("player", 16),
+		duration = left > 300 and 1800 or 300, expirationTime = GetTime() + left }
+end
+
 -- Self-buffs: shown while up; a glowing reminder when missing and you know a spell for it.
 local function updateGroups()
 	if not conf.groups then return end
@@ -1656,14 +1691,25 @@ local function updateGroups()
 		local b = groupIcons[i]
 		local on = inTop["own:" .. g.key]
 		local d, index
-		if on then d, index = findBuff(g.match) end
+		if on then
+			if g.kind == "imbue" then d, index = imbueBuff() else d, index = findBuff(g.match) end
+		end
+		b.weapon = g.kind == "imbue" and d ~= nil
 		if not on then
 			b.setGlow(false)
 			b:Hide()
 		elseif d then
-			showBuff(b, d, index)
+			-- times hidden: the countdown from your own cast goes on
+			if not (g.dur and not plainVal(d.expirationTime) and b.expires and b.expires > GetTime()) then
+				showBuff(b, d, index)
+			end
 			pcall(function() A.char.lastBuff[g.key] = d.name .. "" end)
-		elseif index ~= true then   -- index is "uncertain" here; keep the icon as it is
+			if g.dur and g.kind ~= "imbue" and plainVal(d.duration) and d.duration > 0 then
+				A.char.buffDur = A.char.buffDur or {}
+				A.char.buffDur[g.key] = d.duration
+			end
+		elseif index ~= true or (g.dur and b.expires and b.expires <= GetTime()) then
+			-- index is "uncertain" here; keep the icon as it is, unless its time is up
 			local want, icon = firstKnown(g.cast, A.char.lastBuff[g.key])
 			if want then showMissing(b, want, icon, "own:" .. g.key) else b:Hide() end
 		end
@@ -1743,18 +1789,6 @@ end
 ---------------------------------------------------------------------------
 local main = {}
 
--- weapon imbue: name from the weapon's tooltip ("Flametongue 3 (5 min)")
-local function imbueName()
-	local data = C_TooltipInfo and C_TooltipInfo.GetInventoryItem and C_TooltipInfo.GetInventoryItem("player", 16)
-	for _, line in ipairs(data and data.lines or {}) do
-		local ok, n = pcall(function()
-			local t = line.leftText and line.leftText:match("^(.-) %(%d+ %a+%)$")
-			return t and (t:gsub(" %d+$", ""))
-		end)
-		if ok and n and n ~= "" then return n end
-	end
-end
-
 local durs = {}   -- last readable duration per buff name (seals 30s); times casts when auras are unreadable
 local function plainNum(v) return v ~= nil and not (issecretvalue and issecretvalue(v)) end
 
@@ -1770,35 +1804,13 @@ local function renderMain()
 		mainBar:Show()
 		mainEdge:Hide(); mainEdge.pulse:Stop()
 	else
-		local icon = bar.icon
-		if bar.cast then
-			local _, ic = firstKnown(bar.cast, A.char.lastImbue)
-			icon = ic or icon
-		end
-		mainIcon.icon:SetTexture(icon)
+		mainIcon.icon:SetTexture(bar.icon)
 		mainIcon.icon:SetDesaturated(true)
 		-- missing: no bar; the greyed icon (pulsing in combat) is the reminder
 		mainBar:Hide()
 		local fight = bar.pulse and InCombatLockdown() and inTop["own:bar"] and A.Glows("own:bar")
 		mainEdge:SetShown(fight or false)
 		if fight then mainEdge.pulse:Play() else mainEdge.pulse:Stop() end
-	end
-end
-
-local function updateImbue()
-	local was = main.name
-	main.name, main.exp, main.dur, main.icon = nil, nil, nil, nil
-	local ok, has, ms = pcall(GetWeaponEnchantInfo)
-	local okH, up = pcall(function() return ok and has and ms and ms > 0 end)
-	if okH and up then
-		local left = ms / 1000
-		-- duration is not given: imbues last 5 minutes (30 for longer ones)
-		main.dur = left > 300 and 1800 or 300
-		main.exp = GetTime() + left
-		main.name = imbueName() or was or "Imbue"
-		local _, icon = spellInfo(main.name .. " Weapon")
-		main.icon = icon or GetInventoryItemTexture("player", 16)
-		A.char.lastImbue = main.name .. " Weapon"
 	end
 end
 
@@ -1846,7 +1858,18 @@ end
 local function updateMain()
 	local bar = conf.bar
 	if not bar or demo then return end
-	if bar.kind == "imbue" then updateImbue() else updateBuff() end
+	if bar.kind == "power" then
+		-- the amount may be hidden: only handed on
+		local c = A.C[bar.color]
+		mainBar:SetStatusBarColor(c[1], c[2], c[3])
+		local ok, cur, max = pcall(function() return UnitPower("player", bar.power), UnitPowerMax("player", bar.power) end)
+		if not ok then return end
+		pcall(mainBar.SetMinMaxValues, mainBar, 0, max)
+		pcall(mainBar.SetValue, mainBar, cur)
+		pcall(mainTime.SetFormattedText, mainTime, "%d", cur)
+		return
+	end
+	updateBuff()
 	renderMain()
 end
 
@@ -1879,11 +1902,26 @@ function finisher.lasts(spellID)
 	return ok and secs or 6 + 3 * n
 end
 
--- Your own cast of the key buff (Seal of X, Battle Shout, Slice and Dice):
+-- Your own cast of a self-buff in the top row (Battle Shout, an imbue): in combat it may
+-- not be readable, so its icon starts from the cast.
+function finisher.groupCast(spellID)
+	for i, g in ipairs(conf.groups or {}) do
+		local ok, ours = pcall(function() return matches(spellName(spellID), g.match) end)
+		if g.dur and ok and ours and inTop["own:" .. g.key] then
+			local dur = A.char.buffDur and A.char.buffDur[g.key] or g.dur
+			showBuff(groupIcons[i], { icon = C_Spell.GetSpellTexture(spellID), duration = dur, expirationTime = GetTime() + dur })
+			groupIcons[i].weapon = g.kind == "imbue"
+			layoutRow()
+			C_Timer.After(0.3, updateTop)   -- with the exact times, when they can be read
+		end
+	end
+end
+
+-- Your own cast of the key buff (Seal of X, Slice and Dice):
 -- restart the bar now with the duration last read from that buff.
 local function mainFromCast(spellID)
 	local bar = conf.bar
-	if not bar or demo or bar.kind == "imbue" then return end
+	if not bar or demo or bar.kind == "power" then return end
 	local ok, name = pcall(function()
 		local n = spellName(spellID)
 		return n and matches(n, bar.match) and (n .. "") or nil
@@ -2036,6 +2074,7 @@ local function onCast(spellID)
 	C_Timer.After(0.1, cooldownsSoon)
 	C_Timer.After(0.5, cooldownsSoon)
 	mainFromCast(spellID)
+	finisher.groupCast(spellID)
 	consFromCast(spellID)
 	shield.cast(spellID)
 	C_Timer.After(0.3, function() learnBuff(spellID) end)
@@ -2265,7 +2304,11 @@ function A.PreviewCooldowns(onDone)
 	if not panel then A.Print("the class panel is off") return end
 	if InCombatLockdown() then A.Print("can't do that in combat") return end
 	demo, demoDone, timerIdle = GetTime(), onDone, false
-	if conf.bar then
+	if conf.bar and conf.bar.kind == "power" then
+		mainBar:SetMinMaxValues(0, 100)
+		mainBar:SetValue(65)
+		mainTime:SetText("65")
+	elseif conf.bar then
 		wipe(main)
 		main.name, main.icon = conf.bar.sample, conf.bar.icon
 		main.exp, main.dur = demo + DEMO_TIME, 15
@@ -2475,6 +2518,16 @@ A.Module("cooldowns", function()
 	end
 	A.char.cdPulseMoved = true
 
+	-- a buff that was on the main bar is in the top row now: its place, glow and hiding go along
+	if conf.wasBar then
+		for _, row in pairs(A.char.cdSpells or {}) do
+			for i, n in ipairs(row) do if n == "own:bar" then row[i] = conf.wasBar end end
+		end
+		for _, t in ipairs({ A.char.cdRemind or {}, A.char.cdWas or {} }) do
+			if t["own:bar"] ~= nil then t[conf.wasBar], t["own:bar"] = t["own:bar"], nil end
+		end
+	end
+
 	build()
 	buildCons()
 	rebuild()
@@ -2509,10 +2562,11 @@ A.Module("cooldowns", function()
 		if rng > 0.2 then rng = 0; updateRange() end
 		acc = acc + el
 		if acc > 0.1 then acc = 0; tickMain() end
-		-- weapon imbues have no aura event; look every second
-		if conf.bar and conf.bar.kind == "imbue" then
+		-- weapon imbues have no aura event, and a buff that ran out in combat may not be
+		-- readable; look every second
+		if conf.wasBar then
 			imb = imb + el
-			if imb > 1 then imb = 0; updateMain() end
+			if imb > 1 then imb = 0; updateGroups() end
 		end
 	end)
 
@@ -2544,6 +2598,11 @@ A.Module("cooldowns", function()
 	local ab = CreateFrame("Frame")
 	pcall(ab.RegisterUnitEvent, ab, "UNIT_ABSORB_AMOUNT_CHANGED", "player")
 	ab:SetScript("OnEvent", shield.changed)
+	if conf.bar and conf.bar.kind == "power" then
+		local pw = CreateFrame("Frame")
+		for _, e in ipairs({ "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER" }) do pcall(pw.RegisterUnitEvent, pw, e, "player") end
+		pw:SetScript("OnEvent", updateMain)
+	end
 	local sp = CreateFrame("Frame")
 	pcall(sp.RegisterUnitEvent, sp, "UNIT_ATTACK_SPEED", "player")
 	sp:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
@@ -2598,6 +2657,7 @@ A.Module("cooldowns", function()
 		end
 		if e:find("SHAPESHIFT") or e == "PLAYER_ENTERING_WORLD" or e == "SPELLS_CHANGED"
 			or e == "UNIT_AURA" or e == "PLAYER_TOTEM_UPDATE"
+			or e == "UNIT_INVENTORY_CHANGED" or e == "PLAYER_REGEN_DISABLED"
 			or e == "PLAYER_REGEN_ENABLED" then   -- buffs can be read again
 			updateTop()
 		end

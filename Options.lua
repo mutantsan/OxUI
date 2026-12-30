@@ -704,7 +704,7 @@ local function spellPicker(parent)
 	for i, def in ipairs({ { "short", "Short cooldowns", DROP }, { "long", "Long cooldowns", DROP },
 		{ "consume", "Consumables", "Drop elixirs, food, potions, poisons, oils and stones here. Click them on their own bar to use them. They can glow while missing on you or your weapon, potions and healthstones while ready. Right-click one here to turn its glow on or off." },
 		{ "remind", "Reminders", "Drop your own buffs from the spell book here. They show in the panel's top row and glow while missing. Right-click one here to turn its glow on or off." },
-		{ "debuff", "Debuffs on your target", "Drop spells from your spell book here, or a poison from your bags. While yours is on the target it shows above the target frame, the first one applied on top (icons: on the left)." },
+		{ "debuff", "Debuffs on your target", "Drop spells from your spell book here, or a poison from your bags. While yours is on the target it shows above the target frame as a bar, the first one applied on top." },
 		{ "hidden", "Hidden", DROP } }) do
 		local z = CreateFrame("Frame", nil, holder)
 		z:SetSize(WIDTH, HEIGHT)
@@ -1000,14 +1000,8 @@ GROUPS = {
 		{ "button", "Reset spells", function()
 			confirm("Put this character's spells and items back to the default rows?", "Reset", A.ResetCooldownSpells)
 		end },
-		{ "choice", "Debuffs above the target frame", function()
-			return { { "icons", "Icons" }, { "bars", "Icons with bars" }, { "off", "Off" } }
-		end, function() return A.db.debuffs.on and A.db.debuffs.look or "off" end,
-			function(v)
-				A.db.debuffs.on = v ~= "off"
-				if v ~= "off" then A.db.debuffs.look = v end
-				A.DebuffsRefresh()
-			end },
+		{ "check", "Debuffs above the target frame", function() return A.db.debuffs.on end,
+			function(v) A.db.debuffs.on = v; A.DebuffsRefresh() end },
 		{ "check", "Time left on consumables", function() return A.db.consTime ~= false end,
 			function(v) A.db.consTime = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
 			"Oils and stones show it once you apply them from this bar." },

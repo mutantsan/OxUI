@@ -1,7 +1,7 @@
--- OxUI Target debuffs: part of the class panel, on top of the target frame. Your debuffs
+-- OxUI Target debuffs: part of the class panel, above the target frame. Your debuffs
 -- that are on the target now, out of those in their box of the spell picker (Class panel
--- page), in the order they went on. As icons, the first on the left; or as bars like Slice
--- and Dice's, as wide as the target frame, the first on top.
+-- page), in the order they went on: bars like Slice and Dice's, as wide as the target
+-- frame, the first on top.
 -- Enemy auras can't be read in combat on this client, so nothing is read: one AuraContainer
 -- (Core.lua) has the client pick, sort and fill the icons, the bars and their times.
 
@@ -36,12 +36,9 @@ local POISONS = {
 	[9] = { 439465, 439473, 439503 },            -- Atrophic
 }
 
-local GAP, MARGIN = 4, 8   -- between icons; over the target frame
-local OVER_CAST = 38       -- over it while its cast bar shows (14 up, 14 high, and the casing)
+local GAP = 4              -- between bars
 local MAX = 8              -- at once
-local SZ, BAR_SZ = 28, 24   -- icon size: in a row; beside a bar
-local function bars() return A.db.debuffs.look == "bars" end
-local function iconSize() return bars() and BAR_SZ or SZ end
+local BAR_SZ = 24          -- a bar's row, and the icon beside it
 local barW = 200           -- the bar's own width, from the target frame's
 local holder
 local row                  -- the client's icons
@@ -179,15 +176,12 @@ local function sizeBar(bar, icon)
 	bar:SetPoint("LEFT", icon, "RIGHT", 7, 0)
 end
 
--- an icon the client fills, in the look that is on: time on the icon, or on the bar
+-- the time is on the bar, not on its icon (unless the client gave us no bar)
 local function dress(b)
-	local on = bars()
+	local on = b.oxBar ~= nil
 	pcall(b.Cooldown.SetHideCountdownNumbers, b.Cooldown, on)
 	pcall(b.Cooldown.SetDrawSwipe, b.Cooldown, not on)
-	if b.oxBar then
-		sizeBar(b.oxBar, b)
-		b.oxBar:SetShown(on)
-	end
+	if on then sizeBar(b.oxBar, b) end
 end
 
 local function lit(b, cd, edge)
@@ -210,19 +204,19 @@ local function lit(b, cd, edge)
 	dress(b)
 end
 
--- Bars go up from the frame, the newest at the bottom, so the first one is on top; icons
--- go right, the newest last. (The IDs of auras count up as they are applied.)
+-- Bars go up from the frame, the newest at the bottom, so the first one is on top.
+-- (The IDs of auras count up as they are applied.)
 local arranged   -- how it is laid out now
 local function arrange()
-	local size, on = iconSize(), bars()
-	local key = size .. ":" .. tostring(on) .. ":" .. barW .. ":" .. count
+	local size = BAR_SZ
+	local key = size .. ":" .. barW .. ":" .. count
 	if key == arranged then return end
 	local FD, by, dir = AnchorUtil.FlowDirection, AuraContainerSortMethod, AuraContainerSortDirection
 	local ok, err = pcall(function()
 		row:SetFlowLayoutAnchorPoint("BOTTOMLEFT")
 		row:SetFlowLayoutGrowthDirection(FD.Right, FD.Up)
-		row:SetFlowLayoutMaximumLineSize(on and size or math.huge)   -- bars: one to a line
-		row:SetAuraGroupSortMethod("ox", by.AuraInstanceIDOnly, on and dir.Reverse or dir.Normal)
+		row:SetFlowLayoutMaximumLineSize(size)   -- one to a line
+		row:SetAuraGroupSortMethod("ox", by.AuraInstanceIDOnly, dir.Reverse)
 	end)
 	if not ok then
 		if InCombatLockdown() then later = true return end   -- again after the fight
@@ -237,7 +231,7 @@ local function watch(ids)
 	local key = idKey(ids)
 	local only = { includeSpellIDs = ids }
 	if not row then
-		row = A.AuraContainer(holder, { filter = "HARMFUL|PLAYER", w = iconSize(), h = iconSize(), max = MAX, gap = GAP, lineGap = GAP,
+		row = A.AuraContainer(holder, { filter = "HARMFUL|PLAYER", w = BAR_SZ, h = BAR_SZ, max = MAX, gap = GAP, lineGap = GAP,
 			countSize = 10, only = only, onButton = lit })
 		if not row then later = InCombatLockdown() return end
 		row:SetPoint("BOTTOMLEFT")
@@ -263,17 +257,15 @@ local function sample(i, icon, label)
 		b.bar = addBar(b)
 		samples[i] = b
 	end
-	local size = iconSize()
+	local size = BAR_SZ
 	b:SetSize(size, size)
 	b:ClearAllPoints()
-	if bars() then b:SetPoint("TOPLEFT", 0, -(i - 1) * (size + GAP))
-	else b:SetPoint("BOTTOMLEFT", (i - 1) * (size + GAP), 0) end
+	b:SetPoint("TOPLEFT", 0, -(i - 1) * (size + GAP))
 	b.icon:SetTexture(icon)
 	sizeBar(b.bar, b)
 	b.bar:SetValue(1 - i * 0.2)
 	b.bar.name:SetText(label)
 	b.bar.time:SetText(tostring(18 - i * 4))
-	b.bar:SetShown(bars())
 	b:Show()
 end
 
@@ -298,23 +290,17 @@ local function show()
 	if row then row.oxSetUnit(enemy and "target" or nil) end
 end
 
--- On the target frame; while the target casts, on top of its cast bar.
+-- By default right of the character, above the target and focus frames.
 local function place()
 	holder:ClearAllPoints()
 	local p = A.db.pos.targetdebuffs   -- ("debuffs" are the ones on you, Buffs.lua)
-	local tf = _G.OxUI_target
-	local cast = tf and tf.castBar
 	if p then holder:SetPoint(p[1], _G[p[2]] or UIParent, p[3], p[4], p[5])
-	elseif tf or TargetFrame then
-		holder:SetPoint("BOTTOMLEFT", tf or TargetFrame, "TOPLEFT", 0, cast and cast:IsShown() and OVER_CAST or MARGIN)
-	else holder:SetPoint("BOTTOMLEFT", UIParent, "CENTER", 100, -160) end
-	-- the focus frame leaves room for a few of them
-	if A.LiftFocus then A.LiftFocus(not p and A.db.debuffs.on and count > 0 and holder:GetHeight() + MARGIN or 0) end
+	else holder:SetPoint("BOTTOMLEFT", UIParent, "CENTER", 217, 67) end
 end
 
 local function layout()
 	if not holder then return end
-	local size = iconSize()
+	local size = BAR_SZ
 	local tf = _G.OxUI_target
 	local wide = tf and tf:GetWidth() * tf:GetEffectiveScale() / UIParent:GetEffectiveScale() or 270
 	barW = math.max(60, wide - BAR_SZ - 9)
@@ -338,7 +324,7 @@ local function layout()
 	end
 	-- as large as three of them (Move frames, Preview)
 	local long = math.max(1, math.min(3, n) * (size + GAP) - GAP)
-	if bars() then holder:SetSize(wide, long) else holder:SetSize(long, size) end
+	holder:SetSize(wide, long)
 	place()
 	show()
 end
@@ -363,10 +349,6 @@ local function onCast(id)
 	if not tContains(known, id) then known[#known + 1] = id; layout() end
 end
 
-A.Tunable("Class panel", "cd.debuff", "Target debuff icon size", 28, 18, 48, 1, { fmt = A.PX, live = function(v)
-	SZ = v
-	layout()
-end })
 A.Tunable("Class panel", "cd.debuffBar", "Target debuff bar height", 24, 16, 40, 1, { fmt = A.PX, live = function(v)
 	BAR_SZ = v
 	layout()
@@ -374,19 +356,13 @@ end })
 
 A.Module("cooldowns", function()
 	if not A.HAS_AURA_CONTAINER then return end
-	SZ, BAR_SZ = A.Tune("cd.debuff"), A.Tune("cd.debuffBar")
+	BAR_SZ = A.Tune("cd.debuffBar")
 	holder = CreateFrame("Frame", "OxUITargetDebuffs", UIParent)
 	holder:SetFrameStrata("LOW")
-	holder:SetSize(1, SZ)
+	holder:SetSize(1, BAR_SZ)
 	layout()
 	local tf = _G.OxUI_target
-	if tf then
-		tf:HookScript("OnSizeChanged", function() if bars() then layout() end end)
-		if tf.castBar then
-			tf.castBar:HookScript("OnShow", function() if not A.moving then place() end end)
-			tf.castBar:HookScript("OnHide", function() if not A.moving then place() end end)
-		end
-	end
+	if tf then tf:HookScript("OnSizeChanged", layout) end
 
 	local ev = CreateFrame("Frame")
 	for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "PLAYER_TARGET_CHANGED", "PLAYER_REGEN_ENABLED" }) do
