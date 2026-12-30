@@ -4,7 +4,7 @@
 
 New
 
-- Class panel: a warrior's main bar is rage, with the attack timer under it.
+- Class panel: a warrior's main bar is rage, with the attack timer under it. It burns at 90% rage or more; "Flames at 90% rage" switches that off.
 - Target and focus: your own debuffs show their time left.
 
 Changed
@@ -18,6 +18,7 @@ Changed
 Fixed
 
 - Combat text: your white hits show again, killing blows too. The game reports a swing's hit about half a second after its combat log line, and OxUI took it for someone else's.
+- Breath bar: out of the water, the time no longer climbs past your full breath.
 
 ## 0.20.0
 

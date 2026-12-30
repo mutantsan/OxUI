@@ -76,6 +76,8 @@ local function onUpdate(row)
 	end
 	pcall(function()
 		local ms = GetMirrorTimerProgress(row.kind)
+		-- coming back, it counts on past the full time until the game ends it
+		if ms and row.max and row.max > 0 then ms = math.min(ms, row.max) end
 		if ms then show(row, ms, row.max) end
 	end)
 end

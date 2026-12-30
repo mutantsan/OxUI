@@ -382,7 +382,7 @@ local function build()
 	mainBar:SetStatusBarColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
 	local txt = CreateFrame("Frame", nil, mainBar)
 	txt:SetAllPoints()
-	txt:SetFrameLevel(mainBar.edge:GetFrameLevel() + 1)
+	txt:SetFrameLevel(mainBar.edge:GetFrameLevel() + 2)   -- the flames of a full power bar go between
 	mainName = txt:CreateFontString(nil, "OVERLAY")
 	mainName:SetFont(A.FONT_BODY, A.FS(11), "OUTLINE")
 	mainName:SetPoint("LEFT", 6, 0)
@@ -1855,6 +1855,117 @@ local function updateBuff()
 	main.name, main.exp, main.dur, main.icon, main.castAt = nil, nil, nil, nil, nil
 end
 
+-- (one table: this file is near Lua's limit of 200 locals)
+local finisher = {}
+
+-- Flames on the power bar when it is nearly full. They come and go softly, also when the
+-- amount is hidden and nobody can tell that it dropped: several thin copies on top of each
+-- other, each a little further behind the present, so they go out one after another. The
+-- last to go are the lowest.
+local FLAMES_AT = 0.9
+finisher.COPIES, finisher.BEHIND = 6, 0.1
+function finisher.flames()
+	local f = finisher.fire
+	if f then return f end
+	f = CreateFrame("Frame", nil, mainBar)
+	f:SetAllPoints()
+	f:SetFrameLevel(mainBar.edge:GetFrameLevel() + 1)
+	f.past = {}   -- { at, opacity }, oldest first; the opacity may be hidden
+	local copies = {}
+	for i = 1, finisher.COPIES do
+		local copy = CreateFrame("Frame", nil, f)
+		copy:SetAllPoints()
+		copy:SetFrameLevel(f:GetFrameLevel())
+		copy:SetAlpha(0)
+		copies[i] = copy
+		for _, scale in ipairs({ 1, 0.55 }) do   -- a lower, paler core in the flame
+			for side = 0, 1 do   -- the sheet tiles sideways
+				local t = copy:CreateTexture(nil, "ARTWORK")
+				t:SetTexture(A.MEDIA .. "flames")
+				t:SetBlendMode("ADD")
+				t:SetPoint("BOTTOMLEFT", f, side == 0 and "BOTTOMLEFT" or "BOTTOM", 0, 0)
+				t:SetPoint("BOTTOMRIGHT", f, side == 0 and "BOTTOM" or "BOTTOMRIGHT", 0, 0)
+				local thin = 1 / finisher.COPIES
+				if scale == 1 then t:SetVertexColor(1, 0.45, 0.1, thin) else t:SetVertexColor(1, 0.8, 0.4, thin) end
+				t.scale = scale * (1 - (i - 1) * 0.08)
+				copy[#copy + 1] = t
+			end
+		end
+	end
+	local function draw()
+		local now = GetTime()
+		local past = f.past
+		for i, copy in ipairs(copies) do
+			local seen
+			for j = #past, 1, -1 do
+				if past[j][1] <= now - (i - 1) * finisher.BEHIND then seen = past[j] break end
+			end
+			if copy.seen ~= seen then
+				copy.seen = seen
+				copy:SetAlpha(seen and seen[2] or 0)
+			end
+		end
+		local longest = finisher.COPIES * finisher.BEHIND
+		while past[2] and past[2][1] < now - longest do table.remove(past, 1) end
+		if f.out and now - f.out > longest then f:Hide() return end
+		local t = now - f.since
+		local size = math.min(1, t / 0.25) * (1 + 0.35 * math.max(0, 1 - t / 0.8))   -- flares up, then settles
+		local frame = math.floor(t * 24) % 32   -- 4 x 8 frames
+		local c, l = frame % 4, math.floor(frame / 4)
+		local h = mainBar:GetHeight() * 2.2 * size
+		for _, copy in ipairs(copies) do
+			for _, x in ipairs(copy) do
+				x:SetTexCoord(c / 4, (c + 1) / 4, l / 8, (l + 1) / 8)
+				x:SetHeight(math.max(1, h * x.scale))
+			end
+		end
+	end
+	f:Hide()
+	f:SetScript("OnShow", function() f.since = GetTime(); draw() end)
+	f:SetScript("OnHide", function() wipe(f.past) end)
+	f:SetScript("OnUpdate", draw)
+	finisher.fire = f
+	return f
+end
+function finisher.burn(cur, max, power)
+	if A.db.cdFlames == false then
+		if finisher.fire then finisher.fire:Hide() end
+		return
+	end
+	local f = finisher.flames()
+	local a
+	if plainNum(cur) and plainNum(max) then
+		a = max > 0 and cur >= max * FLAMES_AT and 1 or 0
+	else
+		-- the amount is hidden: a curve turns the hidden percent into the flames' opacity
+		if finisher.curve == nil then
+			local ok, curve = pcall(function()
+				local c = C_CurveUtil.CreateCurve()
+				c:SetType(Enum.LuaCurveType.Step)
+				c:AddPoint(0, 0); c:AddPoint(FLAMES_AT, 1); c:AddPoint(1, 1)
+				return c
+			end)
+			finisher.curve = ok and curve or false
+		end
+		local ok, v
+		if finisher.curve then ok, v = pcall(UnitPowerPercent, "player", power, false, finisher.curve) end
+		-- a readable number other than the curve's 0 or 1: the curve wasn't applied
+		a = ok and v ~= nil and (not plainNum(v) or v == 0 or v == 1) and v or 0
+	end
+	local last = f.past[#f.past]
+	local known = plainNum(a)
+	if known and a == 0 then
+		if not f:IsShown() then return end
+		f.out = f.out or GetTime()   -- hidden once the last copy is out
+	else
+		f.out = nil
+	end
+	if not (known and last and plainNum(last[2]) and last[2] == a) then
+		f.past[#f.past + 1] = { GetTime(), a }
+	end
+	f:Show()
+end
+
 local function updateMain()
 	local bar = conf.bar
 	if not bar or demo then return end
@@ -1867,6 +1978,7 @@ local function updateMain()
 		pcall(mainBar.SetMinMaxValues, mainBar, 0, max)
 		pcall(mainBar.SetValue, mainBar, cur)
 		pcall(mainTime.SetFormattedText, mainTime, "%d", cur)
+		finisher.burn(cur, max, bar.power)
 		return
 	end
 	updateBuff()
@@ -1879,8 +1991,7 @@ local function spellName(id)
 end
 
 -- Slice and Dice: the seconds it lasts for the combo points it was cast with.
--- (one table: this file is at Lua's limit of 200 locals)
-local finisher = {}   -- points: yours as it was cast, before it spent them
+-- finisher.points: yours as it was cast, before it spent them
 function finisher.sent(spellID)
 	local bar = conf and conf.bar
 	if not (bar and bar.combo) then return end
@@ -2306,8 +2417,9 @@ function A.PreviewCooldowns(onDone)
 	demo, demoDone, timerIdle = GetTime(), onDone, false
 	if conf.bar and conf.bar.kind == "power" then
 		mainBar:SetMinMaxValues(0, 100)
-		mainBar:SetValue(65)
-		mainTime:SetText("65")
+		mainBar:SetValue(95)
+		mainTime:SetText("95")
+		finisher.burn(95, 100)
 	elseif conf.bar then
 		wipe(main)
 		main.name, main.icon = conf.bar.sample, conf.bar.icon
@@ -2542,6 +2654,7 @@ A.Module("cooldowns", function()
 			rowsDirty = false
 			rebuild()
 			updateTop()
+			updateMain()
 			shield.look()
 			cooldownsSoon()
 			updateCons()

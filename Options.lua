@@ -995,6 +995,9 @@ GROUPS = {
 			function(v) A.db.cdShieldBar = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
 			"Priest, mage and warlock. While a shield is on you, the main bar shows what it can still take and its time left; the spirit regen timer is a strip under it.",
 			needs = function() return (A.CLASS[select(2, UnitClass("player"))] or {}).shieldBar ~= nil end },
+		{ "check", "Flames at 90% rage", function() return A.db.cdFlames ~= false end,
+			function(v) A.db.cdFlames = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
+			needs = function() return ((A.CLASS[select(2, UnitClass("player"))] or {}).bar or {}).kind == "power" end },
 		{ "heading", "Spells and items" },
 		{ "spells", "Short cooldowns, long cooldowns, consumables, trinkets, potions, reminders, missing buffs, target debuffs, hidden spells" },
 		{ "button", "Reset spells", function()
