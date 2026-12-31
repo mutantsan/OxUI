@@ -65,7 +65,7 @@ local function skinButton(b, text, gap)
 	gap = gap or 0
 	bg:SetPoint("TOPLEFT", 2, -2 - gap)
 	bg:SetPoint("BOTTOMRIGHT", -2, 2 + gap)
-	bg:SetTexture(A.PARCHMENT)
+	bg:SetTexture(A.PARCHMENT, nil, nil, "TRILINEAR")
 	local edge = A.Frame(b, 8, true)
 	edge:SetPoint("TOPLEFT", 0, -gap)
 	edge:SetPoint("BOTTOMRIGHT", 0, gap)
@@ -192,7 +192,7 @@ local function skinInset(f, solid)
 	local bg = f:CreateTexture(nil, "BACKGROUND", nil, -6)
 	bg:SetAllPoints()
 	if solid then
-		bg:SetTexture(A.FELT)
+		bg:SetTexture(A.FELT, nil, nil, "TRILINEAR")
 	else
 		bg:SetColorTexture(0, 0, 0, 0.28)
 	end
@@ -315,7 +315,7 @@ end, "The mob list window.")
 local function paintTab(t)
 	if not t.oxBg then return end
 	if t.oxSelected then
-		t.oxBg:SetTexture(A.PARCHMENT)
+		t.oxBg:SetTexture(A.PARCHMENT, nil, nil, "TRILINEAR")
 		t.oxEdge:SetBackdropBorderColor(A.C.amber[1], A.C.amber[2], A.C.amber[3], 1)
 	else
 		t.oxBg:SetColorTexture(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1)

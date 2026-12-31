@@ -132,11 +132,11 @@ end
 local function powerColor(unit)
 	local _, token = UnitPowerType(unit)
 	if readable(token) then
-		if POWER[token] then return POWER[token] end
+		if POWER[token] then return POWER[token], token end
 		local c = PowerBarColor and PowerBarColor[token]
-		if c then return { c.r, c.g, c.b } end
+		if c then return { c.r, c.g, c.b }, token end
 	end
-	return POWER.MANA
+	return POWER.MANA, "MANA"
 end
 
 ---------------------------------------------------------------------------
@@ -319,7 +319,7 @@ local function create(key, unit, opts)
 	rule(area, strip, nil, true)
 
 	f.hp = newBar(area, opts.hpH, opts.hpFont)
-	f.hp:SetStatusBarTexture(A.BLOOD)
+	A.BloodFill(f.hp)
 	-- the reaction color moves to a thin strip along the top of the bar
 	f.hp.react = f.hp:CreateTexture(nil, "ARTWORK", nil, 7)
 	f.hp.react:SetPoint("TOPLEFT")
@@ -359,6 +359,7 @@ local function updateName(f)
 		local ok, full = pcall(function() return name .. " " .. last end)
 		if ok then name = full end
 	end
+	if u == "player" and A.db.ufOwnName == false then name = nil end
 	if name == nil or not pcall(f.name.SetText, f.name, name) then f.name:SetText("") end
 	-- players: name in their class color
 	local cc = flag(UnitIsPlayer, u) and classColor(u)
@@ -431,8 +432,8 @@ end
 local function updatePower(f)
 	local u = f.unit
 	local cur, max = UnitPower(u), UnitPowerMax(u)
-	local c = powerColor(u)
-	f.pow:SetStatusBarColor(c[1], c[2], c[3])
+	local c, token = powerColor(u)
+	A.PowerFill(f.pow, token, c)
 	setValues(f.pow, cur, max)
 	local none = readable(max) and max == 0
 	if not none then
@@ -773,7 +774,7 @@ local function refreshAuras() for _, fn in pairs(auraRows) do fn() end end
 
 local function buildCastBar(f)
 	local cb = CreateFrame("StatusBar", nil, f)
-	cb:SetStatusBarTexture(A.BAR)
+	A.CastFill(cb)
 	cb:SetHeight(14)
 	-- above the frame, clear of the raid mark (11px over the portrait): below are
 	-- the auras, and the class panel reaches under the frame.
@@ -1626,8 +1627,7 @@ local function paintSample(f, d)
 	setValues(f.hp, hp, d.max)
 	valueText(f.hp.left, hp, d.max, f.opts.compact)
 	percentText(f.hp.right, nil, hp, d.max, false)
-	c = POWER[d.power]
-	f.pow:SetStatusBarColor(c[1], c[2], c[3])
+	A.PowerFill(f.pow, d.power, POWER[d.power])
 	setValues(f.pow, pow, d.powMax)
 	if f.opts.compact then
 		f.pow.left:SetText(""); f.pow.right:SetText("")

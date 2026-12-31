@@ -17,19 +17,20 @@ local SIZE, GAP, FADE, HURRY = 64, 34, 0.35, 1.5
 local WINDOW = 5                   -- seconds to use a strike after what it waits for
 
 -- mine: what you did to an attack. theirs: what your target did to yours, by the combat
--- log (CombatLog.lua). form: the stance it needs, if it's worth changing for.
+-- log (CombatLog.lua); it can only be used on that one. any: it is up to you alone, so it
+-- can be used on anyone, and shows with no target too. form: the stance it needs, if it's worth changing for.
 local WAITS = {
 	["Overpower"] = { theirs = { DODGE = true }, form = 1, stance = 2457, need = "Battle Stance",
 		when = "after your target dodges" },
-	["Revenge"] = { mine = { DODGE = true, PARRY = true, BLOCK = true }, when = "after you dodge, parry or block" },
-	["Riposte"] = { mine = { PARRY = true }, when = "after you parry" },
-	["Counterattack"] = { mine = { PARRY = true }, when = "after you parry" },
-	["Mongoose Bite"] = { mine = { DODGE = true }, when = "after you dodge" },
+	["Revenge"] = { any = true, mine = { DODGE = true, PARRY = true, BLOCK = true }, when = "after you dodge, parry or block" },
+	["Riposte"] = { any = true, mine = { PARRY = true }, when = "after you parry" },
+	["Counterattack"] = { any = true, mine = { PARRY = true }, when = "after you parry" },
+	["Mongoose Bite"] = { any = true, mine = { DODGE = true }, when = "after you dodge" },
 	["Execute"] = { when = "on a target low on health" },
 	["Hammer of Wrath"] = { when = "on a target low on health" },
-	["Victory Rush"] = { when = "after a kill" },
-	["Raging Blow"] = { when = "while you are enraged" },
-	["Enraged Regeneration"] = { when = "while you are enraged" },
+	["Victory Rush"] = { any = true, when = "after a kill" },
+	["Raging Blow"] = { any = true, when = "while you are enraged" },
+	["Enraged Regeneration"] = { any = true, when = "while you are enraged" },
 }
 -- The buffs talents give, from the game's own data (build 1.60.1: SpellEffect, Talent and
 -- TraitDefinition). on: from the start, for those that change what you press next; the
@@ -217,7 +218,7 @@ end
 local function newIcon(name)
 	local ic = CreateFrame("Frame", nil, holder)
 	ic:SetSize(SIZE, SIZE)
-	ic.name, ic.usedAt, ic.toldAt, ic.lastSound = name, -1000, -10, -10
+	ic.name, ic.usedAt, ic.lastSound = name, -1000, -10
 	local body = CreateFrame("Frame", nil, ic)   -- what pops and pulses; the icon keeps its place
 	ic.body = body
 	body:SetSize(SIZE, SIZE)
@@ -275,11 +276,43 @@ function arrange()
 	end
 end
 
+-- OxUI's own (made by art/sounds.c), then the game's: spells that hit at once, loud and short.
+-- A.db.cdProcSound: one of these keys, nil for the first, false for none.
+local ALARM = 12889   -- a sound kit
+local SOUNDS = {
+	{ "alarm", "Alarm" },
+	{ "slash", "Slash", A.MEDIA .. "sound-slash.mp3" },
+	{ "heart", "Heartbeat", A.MEDIA .. "sound-lubdub.mp3" },
+	{ "drum", "War drum", A.MEDIA .. "sound-drum.mp3" },
+	{ "anvil", "Anvil", A.MEDIA .. "sound-anvil.mp3" },
+	{ "hammer", "Hammer of Justice", 1250596 },
+	{ "clear", "Clearcasting", 569649 },
+}
+function A.ProcSounds()
+	local out = { { false, "None" } }
+	for _, s in ipairs(SOUNDS) do out[#out + 1] = { s[1], s[2] } end
+	return out
+end
+function A.ProcSound()
+	local key = A.db.cdProcSound
+	if key == false then return false end
+	for _, s in ipairs(SOUNDS) do if s[1] == key then return key end end
+	return SOUNDS[1][1]
+end
+function A.PlayProcSound()
+	local key = A.ProcSound()
+	for _, s in ipairs(SOUNDS) do
+		if s[1] == key then
+			local ok, plays = pcall(s[3] and PlaySoundFile or error, s[3], "Master")
+			if not (ok and plays) then pcall(PlaySound, ALARM, "Master") end
+		end
+	end
+end
 local function sound()
 	local now = GetTime()
-	if A.db.cdProcSound == false or now - soundAt < 0.3 then return end
+	if now - soundAt < 0.3 then return end
 	soundAt = now
-	pcall(PlaySound, SOUNDKIT.ALARM_CLOCK_WARNING_3 or SOUNDKIT.RAID_WARNING, "Master")
+	A.PlayProcSound()
 end
 
 local function hide(ic)
@@ -350,14 +383,22 @@ local function glows(ic)
 	return ok and plain(on) == true
 end
 
+local function targetGUID()
+	local ok, guid = pcall(UnitGUID, "target")
+	return ok and plain(guid) or nil
+end
+
 local function check(ic)
 	local now = GetTime()
 	local w = WAITS[ic.name]
 	if glows(ic) then return show(ic) end
 	if not w and ic.cooldown <= 1.5 then return hide(ic) end
 	-- the rest is for a fight, and strikes need someone to hit
-	if not UnitAffectingCombat("player") or ic.harmful and (not UnitExists("target") or plain(UnitIsDead("target"))) then
-		ic.since, ic.was, ic.moment = nil, nil, nil
+	if not UnitAffectingCombat("player") then
+		ic.since, ic.was, ic.moment, ic.owner = nil, nil, nil, nil
+		return hide(ic)
+	end
+	if ic.harmful and not (w and w.any) and (not UnitExists("target") or plain(UnitIsDead("target"))) then
 		return hide(ic)
 	end
 	if ic.moment and now - ic.moment > WINDOW then ic.moment = nil end
@@ -367,9 +408,15 @@ local function check(ic)
 	-- It just came up. When, is only known if nothing else had been missing.
 	if u and ic.was and not ic.was.usable then
 		ic.since = ic.was.form and not ic.was.short and now - targetAt > 0.3 and now or nil
-	elseif not u then ic.since = nil end
+		if w and w.theirs and not ic.moment then ic.owner = targetGUID() end
+	elseif not u then
+		ic.since = nil
+		if not ic.moment then ic.owner = nil end
+	end
 	ic.was = { usable = u, short = short, form = form }
 	if not isReady(ic) then return hide(ic) end
+	-- another target than the one that dodged
+	if ic.owner and ic.owner ~= (targetGUID() or ic.owner) then return hide(ic) end
 	if not w then
 		-- a cooldown: no sound for all that is ready as the fight starts
 		if u then return show(ic, nil, nil, now - fightAt < 0.5 or now - targetAt < 0.5) end
@@ -383,8 +430,6 @@ local function check(ic)
 	if ic.moment then
 		if not form then return show(ic, ic.moment + WINDOW, w.need) end
 		if short then return show(ic, ic.moment + WINDOW, shortBy(ic.id)) end
-		-- nothing is missing and still no: it is over (the client may need a moment)
-		if now - ic.toldAt > 0.5 then ic.moment = nil end
 	end
 	hide(ic)
 end
@@ -404,8 +449,11 @@ local function happened(side, what, at)
 	each(function(ic)
 		local w = WAITS[ic.name]
 		if not (w and w[side] and w[side][what]) or at <= ic.usedAt then return end
-		if side == "theirs" and at <= targetAt then return end   -- it only works on the one that dodged
-		ic.moment, ic.toldAt = at, GetTime()
+		if side == "theirs" then
+			if at <= targetAt then return end   -- the target you had before
+			ic.owner = targetGUID()
+		end
+		ic.moment = at
 	end)
 	checkAll()
 end
@@ -571,12 +619,13 @@ A.Module("cooldowns", function()
 			local ok, name = pcall(C_Spell.GetSpellName, id)
 			local ic = ok and plain(name) and icons[name]
 			if not ic then return end
-			ic.usedAt, ic.moment, ic.since = GetTime(), nil, nil
+			ic.usedAt, ic.moment, ic.since, ic.owner = GetTime(), nil, nil, nil
 		elseif e == "PLAYER_TARGET_CHANGED" then
 			targetAt = GetTime()
 			each(function(ic)
 				local w = WAITS[ic.name]
-				if w and w.theirs then ic.moment = nil end
+				-- (kept for when you turn back to it, if it can be told apart)
+				if w and w.theirs and not ic.owner then ic.moment = nil end
 				ic.since, ic.was = nil, nil
 			end)
 		elseif e == "PLAYER_REGEN_DISABLED" then fightAt = GetTime()

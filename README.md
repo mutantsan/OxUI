@@ -16,7 +16,7 @@ one thing back. Move mode locks itself when combat starts.
 
 ## What it changes
 
-- **Styles**: Forged iron, Gold, Warcamp (blackened steel, horns, dark cloth and hide),
+- **Styles**: Forged iron, Gold, Warcamp (riveted iron straps, dark cloth and leather),
   Warband (riveted iron, ivory horns, red cloth), Dead Channel (cyberpunk HUD with cut corners and holograms),
   Void (obsidian shards, violet light and a black sun), Shinobi (lacquer and red cord, paper scrolls, kunai and a fox mask), Third War (Warcraft III: castle stone, gold, gems and chains), and five flat themes: Tokyo Night (default), Nord, One Dark Pro,
   Black'n'White and Neon. Bar colors, fonts and title strips follow the theme.
@@ -46,6 +46,7 @@ one thing back. Move mode locks itself when combat starts.
 - **Character sheet**: the enchant on each item (or that it lacks one) written next to its slot, with item level and durability on the icon.
 - **Upcoming**: one more tab in the spell book (P) with the new spells and higher ranks ahead of you, by level,
   with prices.
+- **Map tab**: the zone map in a chat tab, following you. Drawn or terrain, with Questie's icons. Wheel zooms, drag looks around, Shift-M opens it.
 - **Bug grabber**: Lua errors from any addon, kept in a chat tab of their own.
 - **Other addons**: Pointy and Baganator (on Baganator's "Blizzard" skin) are restyled to match, and RestedXP
   guides get an OxUI theme. Blizzard's popups, Esc menu, and quest, vendor, mail and trainer

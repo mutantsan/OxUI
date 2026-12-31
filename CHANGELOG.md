@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.23.0
+
+New
+
+- Chat: a Map tab with the zone map, your group, flight masters, your body and your map pin. It follows you; the wheel zooms, dragging looks around, right-click goes back to you. Shift-M opens and closes it. It can show the terrain with place names instead of the drawn map (button in its corner), and Questie's icons: quests, and the trainers, bankers and the like ticked in its map menu. The zoom it opens with and following you can be set. "Map tab" on the Modules page turns it off, and "Unexplored areas" on the Chat page shows the places you haven't been to, tinted or in full.
+- Unit frames: "Your name on your own frame" can be switched off.
+- Procs: "Sound for procs" is a choice: a slash, a heartbeat, a war drum or an anvil made for OxUI, the alarm, Hammer of Justice, Clearcasting, or none. Picking one plays it.
+
+Changed
+
+- Warcamp: its art is redrawn, sharp at any size.
+  - Borders are one flat iron strap with a riveted plate on each corner. The thorns and horns are gone.
+  - The horned helm on top of windows is gone.
+  - Health is wet blood, rage is molten, mana is rippling water.
+  - Cast bars burn through a row of war glyphs.
+  - Debuffs on your target are filled by what they are: blood for bleeds, bubbling poison, fire, ice, shadow, holy light, arcane, or cracked iron for blows and shouts. Debuffs of a kind stay together, in the order of their box.
+  - Chat and windows have a leather background that isn't stretched.
+
+Fixed
+
+- Procs: Revenge and other skills that work on any enemy burn after your block, dodge or parry whatever you target. Overpower burns only on the enemy that dodged.
+
 ## 0.22.0
 
 New

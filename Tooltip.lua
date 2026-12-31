@@ -58,7 +58,7 @@ local function hook(tt)
 end
 
 -- health bar under unit tooltips: crimson, as on the unit frames
-local function barLook() return A.BLOOD, A.C.blood end
+local function barLook() return A.C.blood end
 
 ---------------------------------------------------------------------------
 -- Helpers
@@ -420,8 +420,8 @@ end, function(board)
 		end
 		tint(tt, d.quality)
 		if tt.oxBar then
-			local file, c = barLook()
-			tt.oxBar:SetStatusBarTexture(file)
+			local c = barLook()
+			A.BloodFill(tt.oxBar)
 			tt.oxBar:SetStatusBarColor(c[1], c[2], c[3])
 			tt.oxBar:SetHeight(A.Tune("tt.hpH"))
 		end
@@ -508,8 +508,8 @@ A.Module("tooltip", function()
 	end
 
 	if GameTooltipStatusBar then
-		local file, col = barLook()
-		GameTooltipStatusBar:SetStatusBarTexture(file)
+		local col = barLook()
+		A.BloodFill(GameTooltipStatusBar)
 		hooksecurefunc(GameTooltipStatusBar, "SetStatusBarColor", function(bar, r, g, b)
 			if r == col[1] and g == col[2] and b == col[3] then return end
 			bar:SetStatusBarColor(col[1], col[2], col[3])

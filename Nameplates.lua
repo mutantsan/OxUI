@@ -62,7 +62,7 @@ local function build(plate)
 
 	local hp = CreateFrame("StatusBar", nil, f)
 	hp:SetAllPoints()
-	hp:SetStatusBarTexture(A.BLOOD)   -- the texture of the unit frames, the color by reaction
+	A.BloodFill(hp)   -- the texture of the unit frames, the color by reaction
 	hp:SetMinMaxValues(0, 1)
 	local bg = hp:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints()
@@ -133,7 +133,7 @@ local function build(plate)
 	cb:SetPoint("TOPLEFT", hp, "BOTTOMLEFT", CAST_H + 3, -4)
 	cb:SetPoint("TOPRIGHT", hp, "BOTTOMRIGHT", 0, -4)
 	cb:SetHeight(CAST_H)
-	cb:SetStatusBarTexture(A.BAR)
+	A.CastFill(cb)
 	cb:SetMinMaxValues(0, 1)
 	local cbg = cb:CreateTexture(nil, "BACKGROUND")
 	cbg:SetAllPoints()

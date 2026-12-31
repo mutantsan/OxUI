@@ -146,7 +146,7 @@ local function styleTitle(h, sample)
 	local strip = h:CreateTexture(nil, "BACKGROUND", nil, -7)
 	strip:SetPoint("TOPLEFT", -INDENT, -1)
 	strip:SetPoint("BOTTOMRIGHT", 2, 1)
-	strip:SetTexture(A.PARCHMENT)
+	strip:SetTexture(A.PARCHMENT, nil, nil, "TRILINEAR")
 
 	local edge = A.Frame(h, 12, false)
 	local o = A.Outset(12)

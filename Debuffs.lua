@@ -1,7 +1,7 @@
 -- OxUI Target debuffs: part of the class panel, above the target frame. Your debuffs
 -- that are on the target now, out of those in their box of the spell picker (Class panel
--- page), in the order they went on: bars like Slice and Dice's, as wide as the target
--- frame, the first on top.
+-- page): bars like Slice and Dice's, as wide as the target frame, in the order they went
+-- on, the first on top. In Warcamp each kind has its own fill, and kinds stay together.
 -- Enemy auras can't be read in combat on this client, so nothing is read: one AuraContainer
 -- (Core.lua) has the client pick, sort and fill the icons, the bars and their times.
 
@@ -35,6 +35,33 @@ local POISONS = {
 	[8] = { 439464, 439472, 439505 },            -- Numbing
 	[9] = { 439465, 439473, 439503 },            -- Atrophic
 }
+
+-- What a debuff is, for looks with a fill for each kind (Warcamp). Which bar shows which debuff
+-- can't be known in combat, so each kind is a group of its own in the container, in the
+-- order of the box. Not listed: iron, a blow or a shout.
+local KINDS = { "bleed", "iron", "poison", "fire", "frost", "shadow", "holy", "arcane" }
+local KIND = {}
+for kind, names in pairs({
+	bleed = { "Rend", "Rupture", "Garrote", "Hemorrhage", "Rake", "Rip", "Lacerate", "Pounce", "Pounce Bleed", "Mortal Strike" },
+	poison = { "Serpent Sting", "Viper Sting", "Scorpid Sting", "Insect Swarm", "Faerie Fire", "Faerie Fire (Feral)",
+		"Entangling Roots", "Hibernate", "Soothe Animal", "Stormstrike", "Blind" },
+	fire = { "Fireball", "Pyroblast", "Blast Wave", "Living Bomb", "Living Flame", "Immolate", "Shadowflame", "Flame Shock",
+		"Immolation Trap", "Sunfire" },
+	frost = { "Frostbolt", "Cone of Cold", "Frost Nova", "Frozen Orb", "Frostfire Bolt", "Spellfrost Bolt", "Frost Shock" },
+	shadow = { "Shadow Word: Pain", "Devouring Plague", "Void Plague", "Vampiric Embrace", "Vampiric Touch", "Mind Flay",
+		"Mind Sear", "Mind Spike", "Mind Control", "Mind Soothe", "Mind Vision", "Psychic Scream", "Silence", "Hex of Weakness",
+		"Touch of Weakness", "Corruption", "Bane of Agony", "Bane of Doom", "Bane of Havoc", "Banish", "Curse of Idiocy",
+		"Curse of Recklessness", "Curse of Tongues", "Curse of Weakness", "Death Coil", "Drain Life", "Drain Mana",
+		"Drain Soul", "Fear", "Howl of Terror", "Shadowburn", "Siphon Life", "Subjugate Demon", "Wrack", "Death Mark" },
+	holy = { "Judgement", "Holy Fire", "Chastise", "Shackle Undead", "Hammer of Justice", "Repentance", "Turn Undead" },
+	arcane = { "Moonfire", "Starshards", "Arcane Missiles", "Polymorph", "Hunter's Mark", "Concussive Shot", "Enchanted Flare" },
+}) do
+	for _, name in ipairs(names) do KIND[name] = kind end
+end
+local function kindOf(name)
+	if A.Style() ~= "warcamp" then return "ox" end   -- one group, in the order they went on
+	return KIND[name] or name:find("^poison:") and "poison" or "iron"
+end
 
 local GAP = 4              -- between bars
 local MAX = 8              -- at once
@@ -147,10 +174,12 @@ local function idKey(ids)
 end
 
 -- the bar beside an icon, with a name and a time (the class panel's main bar, smaller)
-local function addBar(parent)
+local function addBar(parent, kind)
 	local bar = CreateFrame("StatusBar", nil, parent)
-	bar:SetStatusBarTexture(A.BAR)
-	bar:SetStatusBarColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
+	if not A.KindFill(bar, kind) then
+		bar:SetStatusBarTexture(A.BAR)
+		bar:SetStatusBarColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
+	end
 	bar:SetMinMaxValues(0, 1)
 	local bg = bar:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints()
@@ -184,12 +213,12 @@ local function dress(b)
 	if on then sizeBar(b.oxBar, b) end
 end
 
-local function lit(b, cd, edge)
+local function lit(b, cd, edge, kind)
 	pcall(cd.SetCountdownFont, cd, "GameFontHighlightOutline")
 	edge:SetBackdropBorderColor(A.C.amber[1], A.C.amber[2], A.C.amber[3], 1)
 	-- the client runs the bar and its texts too, so they are right in combat
 	if b.SetDurationBar then
-		local bar = addBar(b)
+		local bar = addBar(b, kind)
 		local left = Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime
 		local ok, err = pcall(b.SetDurationBar, b, bar, { direction = left })
 		if ok then
@@ -207,43 +236,57 @@ end
 -- Bars go up from the frame, the newest at the bottom, so the first one is on top.
 -- (The IDs of auras count up as they are applied.)
 local arranged   -- how it is laid out now
-local function arrange()
+local groups = {}   -- kind -> its group in the container
+local function arrange(kinds)
 	local size = BAR_SZ
-	local key = size .. ":" .. barW .. ":" .. count
+	local key = size .. ":" .. barW
+	for _, k in ipairs(kinds) do key = key .. ":" .. k .. kinds[k] end
 	if key == arranged then return end
 	local FD, by, dir = AnchorUtil.FlowDirection, AuraContainerSortMethod, AuraContainerSortDirection
 	local ok, err = pcall(function()
 		row:SetFlowLayoutAnchorPoint("BOTTOMLEFT")
 		row:SetFlowLayoutGrowthDirection(FD.Right, FD.Up)
 		row:SetFlowLayoutMaximumLineSize(size)   -- one to a line
-		row:SetAuraGroupSortMethod("ox", by.AuraInstanceIDOnly, dir.Reverse)
+		for k in pairs(groups) do row:SetAuraGroupSortMethod(k, by.AuraInstanceIDOnly, dir.Reverse) end
 	end)
 	if not ok then
 		if InCombatLockdown() then later = true return end   -- again after the fight
 		A.LogError("debuff order", err)
 	end
 	arranged = key
-	row.oxResize(size, size, math.min(MAX, math.max(1, count)))
+	for i, k in ipairs(kinds) do groups[k].layout.layoutIndex = #kinds + 1 - i end   -- the first on top
+	for k, g in pairs(groups) do row.oxSizeGroup(g, size, size, math.min(MAX, kinds[k] or 0)) end
 	for _, b in ipairs(row.oxButtons) do dress(b) end
 end
 
-local function watch(ids)
-	local key = idKey(ids)
-	local only = { includeSpellIDs = ids }
+-- ids: kind -> the spell IDs of that kind; kinds: how many debuffs of each
+local function watch(ids, kinds)
+	local key = ""
+	for _, k in ipairs(kinds) do key = key .. k .. "=" .. idKey(ids[k]) .. ";" end
 	if not row then
-		row = A.AuraContainer(holder, { filter = "HARMFUL|PLAYER", w = BAR_SZ, h = BAR_SZ, max = MAX, gap = GAP, lineGap = GAP,
-			countSize = 10, only = only, onButton = lit })
+		local made = {}
+		for i, k in ipairs(kinds[1] == "ox" and kinds or KINDS) do
+			made[i] = { key = k, only = { includeSpellIDs = ids[k] or {} }, max = math.min(MAX, kinds[k] or 0),
+				onButton = function(b, cd, edge) lit(b, cd, edge, k) end }
+		end
+		row = A.AuraContainer(holder, { filter = "HARMFUL|PLAYER", w = BAR_SZ, h = BAR_SZ, gap = GAP, lineGap = GAP,
+			countSize = 10, groups = made })
 		if not row then later = InCombatLockdown() return end
+		for _, g in ipairs(made) do groups[g.key] = g end
 		row:SetPoint("BOTTOMLEFT")
-	elseif key ~= rowKey and not row.oxSetOnly(only) then
-		later = true   -- refused in combat
-		return
+	elseif key ~= rowKey then
+		for k in pairs(groups) do
+			if not row.oxSetOnly({ includeSpellIDs = ids[k] or {} }, k) then
+				later = true   -- refused in combat
+				return
+			end
+		end
 	end
 	rowKey = key
 end
 
 -- made-up ones, laid out the same way
-local function sample(i, icon, label)
+local function sample(i, icon, label, kind)
 	local b = samples[i]
 	if not b then
 		b = CreateFrame("Frame", nil, holder)
@@ -254,9 +297,10 @@ local function sample(i, icon, label)
 		edge:SetPoint("TOPLEFT", -1, 1)
 		edge:SetPoint("BOTTOMRIGHT", 1, -1)
 		edge:SetBackdropBorderColor(A.C.amber[1], A.C.amber[2], A.C.amber[3], 1)
-		b.bar = addBar(b)
+		b.bar = addBar(b, kind)
 		samples[i] = b
 	end
+	A.KindFill(b.bar, kind)
 	local size = BAR_SZ
 	b:SetSize(size, size)
 	b:ClearAllPoints()
@@ -305,22 +349,25 @@ local function layout()
 	local wide = tf and tf:GetWidth() * tf:GetEffectiveScale() / UIParent:GetEffectiveScale() or 270
 	barW = math.max(60, wide - BAR_SZ - 9)
 	later = false
-	local all, n = {}, 0
+	local all, kinds, n = {}, {}, 0
 	for _, name in ipairs(list()) do
 		local ids, icon = watchFor(name)
 		if ids then
 			n = n + 1
-			for id in pairs(ids) do all[id] = true end
+			local k = kindOf(name)
+			if not kinds[k] then kinds[#kinds + 1] = k; kinds[k], all[k] = 0, {} end
+			kinds[k] = kinds[k] + 1
+			for id in pairs(ids) do all[k][id] = true end
 			if n <= 3 then
 				local _, item = poisonItem(name)
-				sample(n, icon, item and C_Item.GetItemNameByID(item) or name)
+				sample(n, icon, item and C_Item.GetItemNameByID(item) or name, k)
 			end
 		end
 	end
 	count = n
 	if n > 0 then
-		watch(all)
-		if row then arrange() end
+		watch(all, kinds)
+		if row and not later then arrange(kinds) end
 	end
 	-- as large as three of them (Move frames, Preview)
 	local long = math.max(1, math.min(3, n) * (size + GAP) - GAP)

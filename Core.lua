@@ -39,7 +39,7 @@ A.C = {
 -- applied once at load before any part builds, so a change needs a reload.
 --   iron    forged iron frames, aged paper, charcoal
 --   gold    the same with thin gold frames
---   warcamp Warcamp: blackened steel blades, horns, dark war cloth, charred hide.
+--   warcamp Warcamp: iron straps with riveted corners, dark war cloth, worn leather.
 --   warband Warband: the brighter, rougher take: riveted iron, ivory horns, red cloth.
 --   wire    Dead Channel: cyberpunk. Cut corners, HUD brackets, a grid under a
 --           skyline, circuit-ended bars, an ox hologram; the flat themes' mono font.
@@ -338,6 +338,9 @@ function A.Style() return (A.db and A.db.style) or "tokyo" end
 -- Warcamp, Warband, Dead Channel, Void, Shinobi and Third War: same construction, each with its own art
 function A.OwnArt() return ART_STYLE[A.Style()] == true end
 local function ownArt(name) return A.MEDIA .. A.Style() .. "-" .. name end
+-- Most art is shown much smaller than it is drawn. With this the client uses the smaller
+-- versions that come in a .blp (Warcamp's); without them it skips pixels and edges get jagged.
+local SMOOTH = "TRILINEAR"
 -- Cased bars (finials at both ends); gold and flat styles use plain frames.
 function A.Iron() return A.Style() == "iron" or A.OwnArt() end
 -- Flat: 1px borders, no art, no shadows.
@@ -451,7 +454,9 @@ function A.ApplyStyle()
 		A.BAR        = ownArt("bar")
 		A.PARCHMENT  = ownArt("title")
 		A.FELT       = ownArt("panel")
-		if A.Style() == "warcamp" or A.Style() == "void" then
+		if A.Style() == "warcamp" then
+			A.BLOOD = ownArt("blood")
+		elseif A.Style() == "void" then
 			A.BLOOD = A.BAR
 		elseif A.Style() == "thirdwar" then
 			A.BLOOD = A.BAR
@@ -482,7 +487,7 @@ local defaults = {
 	consTime = true,    -- consumables: time left on the icon
 	cdOOC = 55,         -- class panel opacity out of combat, percent (0: hidden)
 	modules = { minimap = true, tooltip = true, chat = true, unitframes = true, actionbars = true,
-	            tracker = true, meter = true, character = true,
+	            tracker = true, meter = true, maptab = true, character = true,
 	            xpbar = true, buffs = true, levelup = true, castbar = true, timers = true, cooldowns = true,
 	            skins = true, raidframes = true, nameplates = true, gather = true, combattext = true,
 	            loot = true, upcoming = true, luaerrors = true, waypoint = true, combo = true, quickmenu = true,
@@ -585,6 +590,49 @@ function A.Unretire(obj)
 	return true
 end
 
+-- A health bar's fill. Bars take a file only, so how it shrinks is set on the texture after.
+function A.BloodFill(bar)
+	bar:SetStatusBarTexture(A.BLOOD)
+	local t = bar:GetStatusBarTexture()
+	if t and A.OwnArt() then t:SetTexture(A.BLOOD, nil, nil, SMOOTH) end
+end
+
+-- A power bar's fill. Warcamp draws rage and mana in their own colors; the rest is tinted.
+local OWN_POWER = { RAGE = "rage", MANA = "mana" }
+function A.PowerFill(bar, token, c)
+	local own = A.Style() == "warcamp" and OWN_POWER[token] or nil
+	if bar.oxPower ~= own then
+		bar.oxPower = own
+		local file = own and ownArt(own) or A.BAR
+		bar:SetStatusBarTexture(file)
+		local t = bar:GetStatusBarTexture()
+		if t and own then t:SetTexture(file, nil, nil, SMOOTH) end
+	end
+	if own then bar:SetStatusBarColor(1, 1, 1) else bar:SetStatusBarColor(c[1], c[2], c[3]) end
+end
+
+-- A cast bar's fill. Grey in every look: the color tells the cast's state.
+function A.CastFill(bar)
+	if A.Style() ~= "warcamp" then bar:SetStatusBarTexture(A.BAR) return end
+	local file = ownArt("cast")
+	bar:SetStatusBarTexture(file)
+	local t = bar:GetStatusBarTexture()
+	if t then t:SetTexture(file, nil, nil, SMOOTH) end
+end
+
+-- A debuff bar's fill by kind (Debuffs.lua); false: this look has none of its own.
+local KIND_ART = { bleed = "blood", fire = "rage" }
+function A.KindFill(bar, kind)
+	if A.Style() ~= "warcamp" or kind == "ox" then return false end
+	local file = ownArt(KIND_ART[kind] or kind)
+	bar:SetStatusBarTexture(file)
+	local t = bar:GetStatusBarTexture()
+	if t then t:SetTexture(file, nil, nil, SMOOTH) end
+	local c = kind == "bleed" and A.C.blood or { 1, 1, 1 }
+	bar:SetStatusBarColor(c[1], c[2], c[3])
+	return true
+end
+
 -- Call fn(w, h) now and on every resize. Sizes can be secret on this client (a
 -- tooltip around a secret text): those are skipped and the last look stays.
 local function onSize(f, fn)
@@ -603,11 +651,11 @@ function A.Parchment(frame, ruleEdge, sublevel)
 	bg:SetTexture(A.PARCHMENT)
 	if A.OwnArt() then
 		-- cloth keeps its weave at any width; a title's lower edge hangs torn
-		bg:SetTexture(A.PARCHMENT, "REPEAT", "CLAMP")
+		bg:SetTexture(A.PARCHMENT, "REPEAT", "CLAMP", SMOOTH)
 		local hem
 		if ruleEdge == "BOTTOM" then
 			hem = frame:CreateTexture(nil, "BORDER")
-			hem:SetTexture(ownArt("hem"), "REPEAT", "CLAMP")
+			hem:SetTexture(ownArt("hem"), "REPEAT", "CLAMP", SMOOTH)
 			hem:SetPoint("TOPLEFT", frame, "BOTTOMLEFT")
 			hem:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT")
 			hem:SetHeight(9)
@@ -671,14 +719,14 @@ local function dropShadow(parent, f)
 	right:SetPoint("TOPLEFT", tr, "BOTTOMLEFT"); right:SetPoint("BOTTOMRIGHT", br, "TOPRIGHT")
 end
 
--- The main frame of the looks with their own art: bands that repeat instead of stretching, crossed
--- blades on each corner and, on the larger frames, horns above and spikes below
+-- The main frame of the looks with their own art: bands that repeat instead of stretching, an
+-- ornament on each corner and, on the larger frames, horns above and spikes below
 -- that reach out of the frame. Art: band 21px thick, corners 128px per
 -- quarter with the frame's own corner 48px in.
 local function artFrame(parent, f, size)
 	local function piece(file, layer, sub, wrapX, wrapY)
 		local x = f:CreateTexture(nil, layer, nil, sub)
-		x:SetTexture(ownArt(file), wrapX, wrapY)
+		x:SetTexture(ownArt(file), wrapX, wrapY, SMOOTH)
 		return x
 	end
 	local top, bottom = piece("edge-h", "BORDER", 0, "REPEAT", "CLAMP"), piece("edge-h", "BORDER", 0, "REPEAT", "CLAMP")
@@ -696,7 +744,7 @@ local function artFrame(parent, f, size)
 	for _, c in ipairs({ { "TOPLEFT", -1, 1, 0, 0 }, { "TOPRIGHT", 1, 1, 0.5, 0 },
 		{ "BOTTOMLEFT", -1, -1, 0, 0.5 }, { "BOTTOMRIGHT", 1, -1, 0.5, 0.5 } }) do
 		f.pieces[#f.pieces + 1] = corner("corner", 0, unpack(c))
-		if size >= 16 then
+		if size >= 16 and A.Style() ~= "warcamp" then
 			f.decor[#f.decor + 1] = corner("tusk", 1, unpack(c))
 		end
 	end
@@ -735,12 +783,12 @@ local function artFrame(parent, f, size)
 	dropShadow(parent, f)
 end
 
--- The same looks: the horned helm, skull, ox hologram, black sun, fox mask or keystone on top of a window's frame. Nothing in other styles.
+-- The same looks: the horned skull, ox hologram, black sun, fox mask or keystone on top of a window's frame. Nothing in Warcamp and the other styles.
 function A.Crest(edge, width)
-	if not A.OwnArt() then return end
+	if not A.OwnArt() or A.Style() == "warcamp" then return end
 	width = width or 84
 	local t = edge:CreateTexture(nil, "OVERLAY", nil, 2)
-	t:SetTexture(ownArt("crest"))
+	t:SetTexture(ownArt("crest"), nil, nil, SMOOTH)
 	t:SetSize(width, width * 144 / 256)
 	t:SetPoint("BOTTOM", edge, "TOP", 0, -width * 0.09)
 	return t
@@ -777,7 +825,7 @@ function A.Frame(parent, size, plain)
 	local c = 0.25
 	local function piece(l, r, t, b)
 		local x = f:CreateTexture(nil, "BORDER")
-		x:SetTexture(file)
+		x:SetTexture(file, nil, nil, SMOOTH)
 		x:SetTexCoord(l, r, t, b)
 		return x
 	end
@@ -803,8 +851,14 @@ end
 -- Panel fill: dark leather-brown art, darker toward the edges like an inset.
 function A.Panel(frame, alpha, sublevel)
 	local t = frame:CreateTexture(nil, "BACKGROUND", nil, sublevel or -7)
-	t:SetTexture(A.FELT)
 	t:SetAlpha(alpha or 1)
+	if A.Style() == "warcamp" then
+		-- leather keeps its grain at any size
+		t:SetTexture(A.FELT, "REPEAT", "REPEAT", SMOOTH)
+		onSize(frame, function(w, h) t:SetTexCoord(0, w / 512, 0, h / 512) end)
+	else
+		t:SetTexture(A.FELT, nil, nil, SMOOTH)
+	end
 	return t
 end
 
@@ -854,14 +908,14 @@ function A.BarCase(bar, parent, h)
 	local f = CreateFrame("Frame", nil, parent or bar)
 	f:EnableMouse(false)
 	f:SetFrameLevel(bar:GetFrameLevel() + 3)
-	local function piece(name)
+	local function piece(name, wrap)
 		local t = f:CreateTexture(nil, "OVERLAY")
-		t:SetTexture(A.MEDIA .. name, A.OwnArt() and "REPEAT" or nil, A.OwnArt() and "CLAMP" or nil)
+		t:SetTexture(A.MEDIA .. name, A.OwnArt() and (wrap or "CLAMP") or nil, A.OwnArt() and "CLAMP" or nil, SMOOTH)
 		return t
 	end
 	local l, r, m
 	if A.OwnArt() then
-		l, r, m = piece(A.Style() .. "-cap-left"), piece(A.Style() .. "-cap-right"), piece(A.Style() .. "-mid")
+		l, r, m = piece(A.Style() .. "-cap-left"), piece(A.Style() .. "-cap-right"), piece(A.Style() .. "-mid", "REPEAT")
 	else
 		l, r, m = piece("barcap-left"), piece("barcap-right"), piece("bar-mid")
 	end
@@ -1140,8 +1194,8 @@ function A.AuraContainer(parent, o)
 	-- the same for a row with a single group
 	function c.oxResize(w, h, max) c.oxSizeGroup(groups[1], w, h, max) end
 	-- other spells to show; false when the client refuses right now (combat)
-	function c.oxSetOnly(only)
-		return (pcall(c.SetAuraGroupCandidateFilters, c, "ox", only))
+	function c.oxSetOnly(only, key)
+		return (pcall(c.SetAuraGroupCandidateFilters, c, key or "ox", only))
 	end
 	-- point it at a unit (nil switches it off)
 	function c.oxSetUnit(unit)

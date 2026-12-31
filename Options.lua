@@ -101,7 +101,7 @@ local function button(parent, text, width, onClick)
 	local bg = b:CreateTexture(nil, "BACKGROUND")
 	bg:SetPoint("TOPLEFT", 2, -2)
 	bg:SetPoint("BOTTOMRIGHT", -2, 2)
-	bg:SetTexture(A.PARCHMENT)
+	bg:SetTexture(A.PARCHMENT, nil, nil, "TRILINEAR")
 	local fr = A.Frame(b, 8, true)
 	fr:SetAllPoints()
 	local hl = b:CreateTexture(nil, "HIGHLIGHT")
@@ -877,8 +877,9 @@ GROUPS = {
 		for _, g in ipairs(GROUPS) do
 			if g.part then names[g.part] = g.name end
 		end
-		names.meter, names.windowart = "Damage meter tab", "Window drawings"
+		names.meter, names.maptab, names.windowart = "Damage meter tab", "Map tab", "Window drawings"
 		local tips = { meter = "Blizzard's damage meter, in a chat tab.",
+			maptab = "The zone map, in a chat tab. The key of Blizzard's zone map (Shift-M) opens it.",
 			windowart = "Faint drawings in the quest, vendor, mail and trainer windows, where Integrations restyles them." }
 		local list = {}
 		for _, m in ipairs(A.modules) do
@@ -1020,8 +1021,8 @@ GROUPS = {
 		{ "check", "Flames at 90% rage", function() return A.db.cdFlames ~= false end,
 			function(v) A.db.cdFlames = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
 			needs = function() return ((A.CLASS[select(2, UnitClass("player"))] or {}).bar or {}).kind == "power" end },
-		{ "check", "Sound for procs", function() return A.db.cdProcSound ~= false end,
-			function(v) A.db.cdProcSound = v end, "When a skill in the Procs box lights up." },
+		{ "choice", "Sound for procs", function() return A.ProcSounds() end, function() return A.ProcSound() end,
+			function(v) A.db.cdProcSound = v; A.PlayProcSound() end },
 		{ "heading", "Spells and items" },
 		{ "spells", "Short cooldowns, long cooldowns, consumables, trinkets, potions, reminders, missing buffs, procs, target debuffs, hidden spells" },
 		{ "button", "Reset spells", function()
@@ -1051,6 +1052,8 @@ GROUPS = {
 		{ "button", "Preview", function() A.PreviewUnitFrames() end },
 		{ "check", "Players' full names (first and last)", function() return A.db.ufFullNames ~= false end,
 			function(v) A.db.ufFullNames = v; if A.RefreshUnitNames then A.RefreshUnitNames() end end },
+		{ "check", "Your name on your own frame", function() return A.db.ufOwnName ~= false end,
+			function(v) A.db.ufOwnName = v; if A.RefreshUnitNames then A.RefreshUnitNames() end end },
 		{ "check", "Focus frame", function() return A.db.focusFrame ~= false end,
 			function(v) A.db.focusFrame = v; markReload() end,
 			"The unit you set with /focus, with its cast bar and auras. Off: Blizzard's." },
@@ -1307,6 +1310,31 @@ GROUPS = {
 	{ name = "Chat", part = "chat", items = function()
 		local items = {
 		{ "button", "Rebuild chat tabs", function() if A.SetupChatTabs then A.SetupChatTabs() end end },
+		{ "heading", "Map tab" },
+		{ "choice", "Look", function()
+			return { { "drawn", "Drawn map" }, { "terrain", "Terrain" } }
+		end, function() return A.db.mapTerrain and "terrain" or "drawn" end, function(v)
+			A.db.mapTerrain = v == "terrain" or nil
+			if A.RefreshMapTab then A.RefreshMapTab() end
+		end },
+		{ "slider", "Default zoom", 50, 500, 25, function() return A.db.mapZoom or 100 end, function(v)
+			A.db.mapZoom = v ~= 100 and v or nil
+			if A.ResetMapTab then A.ResetMapTab() end
+		end, A.PCT, true, 100, "The zoom it opens with. 100%: the map just fills the tab." },
+		{ "check", "Follow you", function() return A.db.mapFollow ~= false end, function(v)
+			A.db.mapFollow = v
+			if A.ResetMapTab then A.ResetMapTab() end
+		end, "Off: it opens on you and then stays where it is." },
+		{ "check", "Questie's icons", function() return A.db.mapQuestie ~= false end, function(v)
+			A.db.mapQuestie = v
+			if A.RefreshMapTab then A.RefreshMapTab() end
+		end, "Quests, and what is ticked in Questie's menu on the world map: trainers, bankers, mailboxes..." },
+		{ "choice", "Unexplored areas", function()
+			return { { "blank", "Blank" }, { "tint", "Shown, tinted blue" }, { "full", "Shown in full" } }
+		end, function() return A.db.mapUnexplored or "blank" end, function(v)
+			A.db.mapUnexplored = v ~= "blank" and v or nil
+			if A.RefreshMapTab then A.RefreshMapTab() end
+		end },
 		{ "heading", "Side buttons" },
 		}
 		for _, e in ipairs(A.HIDEABLE) do

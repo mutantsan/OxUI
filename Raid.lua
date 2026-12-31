@@ -34,11 +34,12 @@ local function dress(frame)
 	end
 	local hp, pw = frame.healthBar, frame.powerBar
 	if hp then
-		hp:SetStatusBarTexture(A.BLOOD)   -- the look's, as on the unit frames
+		A.BloodFill(hp)   -- the look's, as on the unit frames
 		if hp.background then hp.background:SetTexture(A.WHITE); hp.background:SetVertexColor(A.C.trough[1], A.C.trough[2], A.C.trough[3], 1) end
 	end
 	if pw then
 		pw:SetStatusBarTexture(A.BAR)
+		pw.oxPower = nil   -- (A.PowerFill)
 		if pw.background then pw.background:SetTexture(A.WHITE); pw.background:SetVertexColor(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1) end
 	end
 	font(frame.name, A.db.raidName or 10, "OUTLINE")
@@ -82,6 +83,7 @@ local function addEdge(frame)
 end
 
 local skinned = {}
+local powerColor
 local function skin(frame)
 	if not isRaidFrame(frame) or frame.oxSkin then return end
 	frame.oxSkin = true
@@ -97,6 +99,7 @@ end
 -- Blizzard has just set the frame up (again)
 local function setup(frame)
 	if isRaidFrame(frame) and frame.oxSkin then dress(frame) else skin(frame) end
+	powerColor(frame)
 end
 
 -- Health: class colors stay; Blizzard's plain green becomes the look's
@@ -117,11 +120,11 @@ end
 
 -- Power: the style's mana / rage / energy / focus.
 local POWER = { MANA = A.C.mana, RAGE = A.C.rage, ENERGY = A.C.energy, FOCUS = A.C.focus }
-local function powerColor(frame)
+function powerColor(frame)
 	if not frame.oxSkin or not frame.powerBar or not frame.unit then return end
 	local ok, _, token = pcall(UnitPowerType, frame.unit)
 	local okP, c = pcall(function() return ok and POWER[token] end)
-	if okP and c then frame.powerBar:SetStatusBarColor(c[1], c[2], c[3]) end
+	if okP and c then A.PowerFill(frame.powerBar, token, c) end
 end
 
 -- Group titles ("Group 1") in the body font.
@@ -196,10 +199,9 @@ end, function(board)
 		if ok and class then r, g, b = A.ClassColor(d[2]) end
 		local c = r and { r, g, b } or A.C.blood
 		f.healthBar:SetStatusBarColor(c[1], c[2], c[3])
-		c = POWER[d[4]]
 		f.powerBar:SetMinMaxValues(0, 1)
 		f.powerBar:SetValue(0.7)
-		f.powerBar:SetStatusBarColor(c[1], c[2], c[3])
+		A.PowerFill(f.powerBar, d[4], POWER[d[4]])
 	end
 end)
 A.PreviewRaid = preview.toggle
@@ -209,6 +211,7 @@ function A.RaidRefresh()
 	preview.refresh()
 	for _, f in ipairs(skinned) do
 		dress(f)
+		powerColor(f)
 		if A.db.raidFullNames ~= false then
 			-- back to what Blizzard writes
 			if f.unit and f.name then pcall(function() f.name:SetText(GetUnitName(f.unit)) end) end

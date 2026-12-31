@@ -44,6 +44,7 @@ local ICONS = {
 	whisper = "Interface\\Icons\\INV_Letter_15",
 	meter   = "Interface\\Icons\\INV_Sword_04",
 	logs    = "Interface\\Icons\\INV_Misc_Book_09",
+	map     = "Interface\\Icons\\INV_Misc_Map_01",
 	luaerrors = "Interface\\Icons\\INV_Misc_Bomb_04",   -- the bug grabber's tab (ErrorChat.lua)
 }
 

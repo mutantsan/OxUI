@@ -1971,8 +1971,7 @@ local function updateMain()
 	if not bar or demo then return end
 	if bar.kind == "power" then
 		-- the amount may be hidden: only handed on
-		local c = A.C[bar.color]
-		mainBar:SetStatusBarColor(c[1], c[2], c[3])
+		A.PowerFill(mainBar, bar.color:upper(), A.C[bar.color])
 		local ok, cur, max = pcall(function() return UnitPower("player", bar.power), UnitPowerMax("player", bar.power) end)
 		if not ok then return end
 		pcall(mainBar.SetMinMaxValues, mainBar, 0, max)

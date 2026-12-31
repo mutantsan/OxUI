@@ -98,6 +98,7 @@ local function build()
 	holder:SetMovable(true)
 	holder:SetClampedToScreen(true)
 	bar, spark, name, timer, icon = holder.bar, holder.spark, holder.name, holder.timer, holder.icon
+	A.CastFill(bar)
 end
 
 -- Unless dragged somewhere, the bar sits just above the action bars.

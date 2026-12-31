@@ -25,7 +25,7 @@ copy LICENSE
 copy Media/FONT-LICENSE.md
 
 # Art and fonts: loaded by path from the code, not listed in the .toc.
-for file in Media/*.tga Media/*.ttf; do
+for file in Media/*.tga Media/*.blp Media/*.mp3 Media/*.ttf; do
     copy "$file"
 done
 
