@@ -12,7 +12,7 @@
 --                      none of the people talking
 --
 -- Tabs show an icon instead of a name (hover for the name). Unselected tabs are
--- greyed; Blizzard still flashes a tab when something new arrives on it.
+-- greyed; one with a new whisper gets its color back and pulses in the accent color until opened.
 -- Windows get a dark leather-brown background that fits the gold border, and a
 -- button in the bottom-left corner of the screen hides and shows the whole chat.
 -- All of it is applied once per character;
@@ -243,11 +243,23 @@ local function tabText(tab)
 	return tab.Text or _G[tab:GetName() .. "Text"]
 end
 
+-- Blizzard's own "new whisper" mark, set until the window is shown.
+local function hasNew(tab)
+	return ChatFrameUtil and ChatFrameUtil.IsTabAlerting and ChatFrameUtil.IsTabAlerting(tab) or false
+end
+
 local function paintSelected(tab, selected)
 	local icon = tab.oxIcon
 	if not icon then return end
-	icon:SetDesaturated(not selected)
-	icon:SetAlpha(selected and 1 or 0.65)
+	local new = hasNew(tab)
+	icon:SetDesaturated(not selected and not new)
+	icon:SetAlpha((selected or new) and 1 or 0.65)
+	tab.oxNew:SetShown(new)
+	if not new then
+		tab.oxNew.pulse:Stop()
+	elseif not tab.oxNew.pulse:IsPlaying() then
+		tab.oxNew.pulse:Play()
+	end
 	if tab.oxEdge then
 		if selected then
 			tab.oxEdge:SetBackdropBorderColor(A.C.amber[1], A.C.amber[2], A.C.amber[3], 1)
@@ -257,8 +269,13 @@ local function paintSelected(tab, selected)
 	end
 end
 
+local function isSelected(frame)
+	return GENERAL_CHAT_DOCK and FCFDock_GetSelectedWindow
+		and FCFDock_GetSelectedWindow(GENERAL_CHAT_DOCK) == frame
+end
+
 -- Blizzard's tab art (rounded grey shapes, active/highlight pieces) goes; the
--- new-message glow stays.
+-- new-message glow stays, though our box covers most of it (see oxNew).
 local function fadeTabArt(tab)
 	local glow = tab.glow or _G[tab:GetName() .. "Glow"]
 	for _, r in ipairs({ tab:GetRegions() }) do
@@ -286,6 +303,18 @@ local function styleTab(frame)
 		icon:SetPoint("BOTTOMRIGHT", -4, 4)
 		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 		tab.oxIconTex = icon
+		local new = box:CreateTexture(nil, "ARTWORK", nil, 2)   -- a new whisper: amber, breathing
+		new:SetAllPoints(icon)
+		new:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.6)
+		new:Hide()
+		new.pulse = new:CreateAnimationGroup()
+		new.pulse:SetLooping("BOUNCE")
+		local fade = new.pulse:CreateAnimation("Alpha")
+		fade:SetFromAlpha(1)
+		fade:SetToAlpha(0.15)
+		fade:SetDuration(0.8)
+		fade:SetSmoothing("IN_OUT")
+		tab.oxNew = new
 		local hl = box:CreateTexture(nil, "OVERLAY")
 		hl:SetAllPoints(icon)
 		hl:SetColorTexture(1, 0.9, 0.7, 0.18)
@@ -297,6 +326,7 @@ local function styleTab(frame)
 			hl:Show()
 			GameTooltip:SetOwner(self, "ANCHOR_TOP", 0, 2)
 			GameTooltip:SetText(frame.name or (GetChatWindowInfo(frame:GetID())) or "", 1, 0.82, 0.4)
+			if hasNew(self) then GameTooltip:AddLine("New whisper", 1, 1, 1) end
 			GameTooltip:Show()
 		end)
 		tab:HookScript("OnLeave", function() hl:Hide(); GameTooltip_Hide() end)
@@ -316,9 +346,7 @@ local function styleTab(frame)
 	tab:SetWidth(TAB_W)
 	if A.HoldChatTabWidth then A.HoldChatTabWidth(tab) end
 
-	local selected = GENERAL_CHAT_DOCK and FCFDock_GetSelectedWindow
-		and FCFDock_GetSelectedWindow(GENERAL_CHAT_DOCK) == frame
-	paintSelected(tab, selected)
+	paintSelected(tab, isSelected(frame))
 end
 
 -- A tab that is no longer ours: Blizzard's look again, for whatever window comes next.
@@ -766,6 +794,15 @@ A.Module("chat", function()
 	end
 	if FCFTab_UpdateColors then
 		hooksecurefunc("FCFTab_UpdateColors", function(tab, selected) paintSelected(tab, selected) end)
+	end
+	-- A whisper arrived on a window that isn't showing, or that window was opened.
+	for _, fn in ipairs({ "FCF_StartAlertFlash", "FCF_StopAlertFlash" }) do
+		if _G[fn] then
+			hooksecurefunc(fn, function(frame)
+				local tab = tabOf(frame)
+				if tab then paintSelected(tab, isSelected(frame)) end
+			end)
+		end
 	end
 
 	local ev = CreateFrame("Frame")

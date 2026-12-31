@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.0
+
+New
+
+- Chat: the Whispers tab lights up and pulses when a new whisper arrives, until you open it.
+
 ## 0.24.0
 
 Changed
