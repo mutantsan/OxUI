@@ -408,6 +408,12 @@ local function updateThreat(f)
 	drawThreat(f, level, scaled)
 end
 
+-- The liquid in the health bar moves on your target only, on every plate or on none.
+local function updateFlow(f, isTarget)
+	local mode = S().flow or "target"
+	A.StillFlow(f.hp, not (mode == "all" or (mode == "target" and isTarget)))
+end
+
 -- Edge: amber on your target, red when the mob is after you, plain otherwise. For a
 -- tank in a group that is as it should be: no red, the threat glow tells the rest.
 local function updateEdge(f)
@@ -419,6 +425,7 @@ local function updateEdge(f)
 	elseif onMe and flag(UnitAffectingCombat, u) and not (threatOn() and threatMode() == "tank") then c = { 0.9, 0.25, 0.2 }
 	else c = A.C.gold end
 	f.edge:SetBackdropBorderColor(c[1], c[2], c[3], 1)
+	updateFlow(f, isTarget)
 	local hasTarget = UnitExists("target")
 	f:SetAlpha((isTarget or not hasTarget) and 1 or S().fade / 100)
 	f:SetScale(isTarget and S().targetScale / 100 or 1)
@@ -856,6 +863,7 @@ local function drawSample(f, d)
 		or s.healthText == "both" and (d.health .. " · " .. pct) or pct)
 	local e = d.target and A.C.amber or A.C.gold
 	f.edge:SetBackdropBorderColor(e[1], e[2], e[3], 1)
+	updateFlow(f, d.target)
 
 	-- the first plate goes through every threat stage, two seconds each
 	drawThreat(f, 0)

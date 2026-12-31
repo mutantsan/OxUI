@@ -479,6 +479,7 @@ local defaults = {
 	coords  = true,     -- coordinates in the minimap footer
 	hideBags = true,    -- hide the bag buttons next to the micro menu
 	style = "warcamp",  -- look: "warcamp", a flat theme, "iron", "gold", "warband", "wire", "void", "shinobi" or "thirdwar"; see A.STYLES
+	barFlow = true,     -- Warcamp: the liquids in the bars move
 	barScale = 0.7,     -- action bar size (Edit Mode icon size, steps of 10)
 	showEmpty = true,   -- empty action slots drawn faded (false: invisible)
 	showKeybinds = true, -- hotkey text on action buttons
@@ -496,6 +497,7 @@ local defaults = {
 	np = { width = 124, height = 10, nameSize = 10, healthText = "percent", level = true,
 	       classColors = true, cast = true, auras = 5, fade = 70, targetScale = 110,
 	       threat = "auto", threatPct = true,   -- threat glow: "auto" (by group role), "dps", "tank", "off"
+	       flow = "target",   -- plates whose liquid moves: "target", "all", "none" (barFlow off: none)
 	       friendlyMode = "name", friendNameSize = 12 },   -- friendly plates: "name" only, "full" plate, or "blizzard"
 	ch = { enchants = true, missing = "max", ilvl = true, durability = true },   -- character sheet (missing: "max" level, "always", "never")
 	quick = {},         -- quick menu: rows left out ([key] = false, A.QUICK keys)
@@ -590,11 +592,137 @@ function A.Unretire(obj)
 	return true
 end
 
+-- Warcamp's liquids move: the fill's art again, drifting over the fill, and light drifting
+-- over that at another speed. Both are as wide as the bar and cut to its filled part by a mask.
+-- art, its speed, light, its speed (bar widths per second, below 0: to the left), the light's
+-- strength and color (none: the bar's own color, for both).
+local FLOWS = {
+	blood  = { "blood", 0.030, "sheen", -0.021, 0.80 },
+	bar    = { "bar", 0.050, "ripple", -0.035, 0.30 },
+	mana   = { "mana", 0.045, "ripple", -0.034, 1, { 0.30, 0.50, 0.70 } },
+	rage   = { "rage", 0.035, "ripple", -0.050, 1, { 0.75, 0.30, 0.06 } },
+	poison = { "poison", 0.025, "ripple", -0.020, 1, { 0.22, 0.40, 0.08 } },
+	shadow = { "shadow", 0.030, "ripple", -0.045, 1, { 0.30, 0.14, 0.45 } },
+	holy   = { "holy", 0.020, "ripple", 0.050, 1, { 0.45, 0.38, 0.18 } },
+	arcane = { "arcane", 0.050, "ripple", -0.060, 1, { 0.45, 0.20, 0.50 } },
+}
+local flows = {}   -- bar -> its moving layers
+-- The game can put a bar off limits after it was set up: any call on it then throws, and
+-- IsForbidden still says no. So every touch after that goes through pcall.
+local flowClock = CreateFrame("Frame")
+flowClock:Hide()
+
+-- the color may be hidden (secret): only handed on
+local function flowTint(bar, f)
+	local r, g, b = bar:GetStatusBarColor()
+	f.base:SetVertexColor(r, g, b)
+	f.light:SetVertexColor(r, g, b, f.spec[5])
+end
+
+local function flowMove(bar, f, now)
+	local s = f.spec
+	local u = (f.phase - now * s[2]) % 1
+	f.base:SetTexCoord(u, u + 1, 0, 1)
+	u = (f.phase - now * s[4]) % 1
+	local v = 0.08 + 0.08 * math.sin(now * 0.7 + f.phase * 6.28)
+	f.light:SetTexCoord(u, u + 0.9, v, v + 0.84)
+	if not s[6] then pcall(flowTint, bar, f) end
+end
+
+local function flowStep(bar, f, now)
+	local seen = bar:IsVisible()   -- can be secret too: then it moves, seen or not
+	if (issecretvalue and issecretvalue(seen)) or seen then flowMove(bar, f, now) end
+end
+
+local flowWait = 0
+flowClock:SetScript("OnUpdate", function(_, dt)
+	flowWait = flowWait + dt
+	if flowWait < 0.03 then return end
+	flowWait = 0
+	local now = GetTime()
+	for bar, f in pairs(flows) do
+		if f.spec and not f.still and now >= (f.retry or 0) and not pcall(flowStep, bar, f, now) then
+			f.retry = now + 1   -- off limits: asked again in a second
+		end
+	end
+end)
+
+-- kind: a key of FLOWS; anything else stops the bar's movement.
+local function applyFlow(bar, kind)
+	local spec = A.Style() == "warcamp" and FLOWS[kind] or nil
+	local f = flows[bar]
+	if not f then
+		if not spec then return end
+		f = { phase = math.random() }
+		f.base, f.light, f.mask = bar:CreateTexture(), bar:CreateTexture(), bar:CreateMaskTexture()
+		f.mask:SetTexture(A.WHITE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE", "NEAREST")
+		for _, t in ipairs({ f.base, f.light }) do
+			t:SetAllPoints(bar)
+			t:AddMaskTexture(f.mask)
+		end
+		f.light:SetBlendMode("ADD")
+		flows[bar] = f
+	end
+	local fill = bar:GetStatusBarTexture()
+	if fill and f.fill ~= fill then
+		f.fill = fill
+		f.mask:ClearAllPoints()
+		f.mask:SetPoint("TOPLEFT", bar, "TOPLEFT", -2, 0)   -- never without a size, also on an empty bar
+		f.mask:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT")
+		local layer, sub = fill:GetDrawLayer()
+		sub = math.min(sub or 0, 5)
+		f.base:SetDrawLayer(layer or "ARTWORK", sub + 1)
+		f.light:SetDrawLayer(layer or "ARTWORK", sub + 2)
+	end
+	if f.spec ~= spec then
+		f.spec = spec
+		if spec then
+			f.base:SetTexture(ownArt(spec[1]), "REPEAT", "CLAMP", SMOOTH)
+			f.light:SetTexture(ownArt(spec[3]), "REPEAT", "CLAMP", SMOOTH)
+			local c = spec[6]
+			if c then
+				f.base:SetVertexColor(1, 1, 1)
+				f.light:SetVertexColor(c[1], c[2], c[3], spec[5])
+			end
+			flowMove(bar, f, GetTime())
+		end
+	end
+	local on = spec ~= nil and not f.still and A.db.barFlow ~= false
+	f.base:SetShown(on)
+	f.light:SetShown(on)
+	if on then flowClock:Show() end
+end
+local function setFlow(bar, kind) pcall(applyFlow, bar, kind) end
+
+local function flowShow(f, on)
+	f.base:SetShown(on)
+	f.light:SetShown(on)
+end
+
+-- After the setting changed.
+function A.RefreshFlow()
+	local on = A.db.barFlow ~= false
+	for _, f in pairs(flows) do pcall(flowShow, f, on and f.spec ~= nil and not f.still) end
+	flowClock:SetShown(on and next(flows) ~= nil)
+end
+
+-- One bar without its moving layers (still = true), or with them again: the plain fill
+-- under them has the same art and color.
+function A.StillFlow(bar, still)
+	local f = flows[bar]
+	if not f or (f.still or false) == still then return end
+	f.still = still
+	local on = not still and f.spec ~= nil and A.db.barFlow ~= false
+	if on then pcall(flowMove, bar, f, GetTime()) end   -- its color may have changed meanwhile
+	pcall(flowShow, f, on)
+end
+
 -- A health bar's fill. Bars take a file only, so how it shrinks is set on the texture after.
 function A.BloodFill(bar)
 	bar:SetStatusBarTexture(A.BLOOD)
 	local t = bar:GetStatusBarTexture()
 	if t and A.OwnArt() then t:SetTexture(A.BLOOD, nil, nil, SMOOTH) end
+	setFlow(bar, "blood")
 end
 
 -- A power bar's fill. Warcamp draws rage and mana in their own colors; the rest is tinted.
@@ -609,6 +737,7 @@ function A.PowerFill(bar, token, c)
 		if t and own then t:SetTexture(file, nil, nil, SMOOTH) end
 	end
 	if own then bar:SetStatusBarColor(1, 1, 1) else bar:SetStatusBarColor(c[1], c[2], c[3]) end
+	setFlow(bar, own or "bar")
 end
 
 -- A cast bar's fill. Grey in every look: the color tells the cast's state.
@@ -630,6 +759,7 @@ function A.KindFill(bar, kind)
 	if t then t:SetTexture(file, nil, nil, SMOOTH) end
 	local c = kind == "bleed" and A.C.blood or { 1, 1, 1 }
 	bar:SetStatusBarColor(c[1], c[2], c[3])
+	setFlow(bar, KIND_ART[kind] or kind)   -- ice and iron stand still
 	return true
 end
 

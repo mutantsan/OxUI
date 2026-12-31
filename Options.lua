@@ -907,6 +907,13 @@ GROUPS = {
 			for _, st in ipairs(A.STYLES) do o[#o + 1] = { st.key, st.name, A.StyleSwatch(st.key) } end
 			return o
 		end, function() return A.Style() end, function(v) A.db.style = v; markReload() end },
+		{ "check", "Moving liquid in bars", function() return A.db.barFlow ~= false end,
+			function(v) A.db.barFlow = v; A.RefreshFlow() end, "Health, power and debuff bars. Warcamp only.",
+			needs = function() return A.Style() == "warcamp" end },
+		{ "choice", "On nameplates", function()
+			return { { "target", "Your target only" }, { "all", "All" }, { "none", "None" } }
+		end, function() return A.db.np.flow or "target" end, function(v) A.db.np.flow = v; npRefresh() end,
+			sub = true, needs = function() return A.Style() == "warcamp" and A.db.barFlow ~= false and A.db.modules.nameplates ~= false end },
 		{ "heading", "Profile" },
 		{ "choice", "This character uses", function()
 			local o = {}

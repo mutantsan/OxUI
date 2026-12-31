@@ -5,6 +5,7 @@
 New
 
 - Chat: the Whispers tab lights up and pulses when a new whisper arrives, until you open it.
+- Warcamp: the liquid in health, power and debuff bars moves. "Moving liquid in bars" on the General page turns it off. On nameplates only your target's moves; "On nameplates" makes it all of them, or none.
 
 ## 0.24.0
 
