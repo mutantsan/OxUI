@@ -2403,6 +2403,7 @@ local function stopDemo()
 	shield.look()
 	updateCooldowns(); updateRange(); updateMain(); fade()
 	if A.PreviewDebuffs then A.PreviewDebuffs(false) end
+	if A.PreviewProcs then A.PreviewProcs(false) end
 	local done = demoDone
 	demoDone = nil
 	if done then done() end
@@ -2431,6 +2432,7 @@ function A.PreviewCooldowns(onDone)
 	demoIcons()
 	fade()
 	if A.PreviewDebuffs then A.PreviewDebuffs(true) end
+	if A.PreviewProcs then A.PreviewProcs(true) end
 	if A.db.modules.castbar ~= false and A.PreviewCastBar then A.PreviewCastBar() end
 	demoTimer = C_Timer.NewTimer(DEMO_TIME, stopDemo)
 	return true
@@ -2562,6 +2564,7 @@ end
 function A.ResetCooldownSpells()
 	A.char.cdSpells, A.char.cdRemind, A.char.cdWas = nil, nil, nil
 	A.ResetDebuffs()
+	A.ResetProcs()
 	spellsChanged()
 end
 

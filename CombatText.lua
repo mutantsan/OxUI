@@ -1288,6 +1288,8 @@ A.Module("combattext", function()
 			end
 		end
 		local function show(r, line)
+			local what = plain(r[1])
+			if line and not r.plate and line.hand ~= "pet" and AVOIDED_T[what or ""] and A.OnMyAvoided then A.OnMyAvoided(what, r.at) end
 			outgoing(r[1], r[2], r[3], r[4], line, r.plate, r.at, r.over, r.guid)
 		end
 		A.CombatLog.sift = dropPlaceholder

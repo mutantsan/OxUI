@@ -30,7 +30,7 @@ one thing back. Move mode locks itself when combat starts.
   armor, blessings, Battle Shout, weapon imbue, totems), one main bar (rage, Slice and Dice, seal, Auto Shot, swing timer, the
   five-second rule or a caster's shield) and the cooldowns you've learned: short ones in one row, long ones in a
   larger row below. Trinkets, potions and your racial are there too, and a movable
-  bar of clickable consumables that glow when missing. Your debuffs on the target are bars above the target frame. Pick and order everything in the settings. The cast bar sits inside it.
+  bar of clickable consumables that glow when missing. Procs burn above the panel: talent buffs like Clearcasting or Shadow Trance, strikes like Overpower or Riposte while you can use them, and any skill you add. Your debuffs on the target are bars above the target frame. Pick and order everything in the settings. The cast bar sits inside it.
 - **Quick menu**: a button that opens on hover, for sound volumes, auto loot, nameplates and camera distance. A click
   mutes the game.
 - **Timers**: breath, fatigue and Feign Death bars that match the cast bar, and a stopwatch bar for timed quests.

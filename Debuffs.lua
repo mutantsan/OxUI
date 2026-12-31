@@ -282,7 +282,7 @@ end
 
 local function show()
 	if not holder then return end
-	local on = A.db.debuffs.on and count > 0
+	local on = count > 0
 	local fake = on and (demo or A.moving)
 	local enemy = on and not fake and hostile()
 	holder:SetShown(fake or enemy or false)
@@ -388,7 +388,7 @@ A.Module("cooldowns", function()
 
 	A.RegisterMover({
 		key = "targetdebuffs", label = "Target debuffs", target = holder, place = place, point = "BOTTOMLEFT",
-		enabled = function() return A.db.debuffs.on and count > 0 end,
+		enabled = function() return count > 0 end,
 		onUnlock = show,
 		onLock = function() place(); show() end,
 	})

@@ -517,21 +517,27 @@ local function choice(parent, text, getOptions, get, set)
 end
 
 ---------------------------------------------------------------------------
--- Spell picker for the class panel: six boxes (short row, long row,
--- consumables, reminders, target debuffs, hidden). The debuffs are a list of their own
--- (Debuffs.lua): a spell can be there and in a row, and a click takes it out.
+-- Spell picker for the class panel: seven boxes (short row, long row, consumables,
+-- reminders, procs, target debuffs, hidden). Procs and debuffs are lists of their own
+-- (Proc.lua, Debuffs.lua): a spell can be there and in a row, and a click takes it out.
 -- Click hides or shows a spell, right-click sets whether a consumable or reminder glows
 -- when missing (amber corner: on), dragging moves it, dragging it out of the window
 -- removes it; spells from the spell book and items from the bags can be dropped in.
 -- Per character.
 ---------------------------------------------------------------------------
+local OWN_LISTS = {
+	debuff = { fits = function(n) return A.DebuffFits(n) end, spells = function() return A.DebuffSpells() end,
+		add = function(n, before) return A.AddDebuff(n, before) end, remove = function(n) A.RemoveDebuff(n) end },
+	proc = { fits = function(n) return A.ProcFits(n) end, spells = function() return A.ProcSpells() end,
+		add = function(n, before) return A.AddProc(n, before) end, remove = function(n) A.RemoveProc(n) end },
+}
 local function spellPicker(parent)
 	local WIDTH, HEIGHT, PAD, SPACE = 352, 70, 5, 4
 	local holder = CreateFrame("Frame", nil, parent)
-	holder:SetSize(WIDTH, 6 * (HEIGHT + 26))
+	holder:SetSize(WIDTH, 7 * (HEIGHT + 26))
 	local zones = {}
 	local function fits(name, row)
-		if row == "debuff" then return A.DebuffFits(name) end
+		if OWN_LISTS[row] then return OWN_LISTS[row].fits(name) end
 		return A.CooldownFits(name, row)
 	end
 	local dragged   -- { name, row } while an icon is on the cursor
@@ -595,7 +601,7 @@ local function spellPicker(parent)
 		ghost:ClearAllPoints()
 		ghost:SetPoint("CENTER", holder, "TOPLEFT", x, -y)
 		local z = zoneUnder()
-		showMarker(z and dragged and (dragged.row ~= "debuff" or z.row == "debuff") and fits(dragged.name, z.row) and z or nil)
+		showMarker(z and dragged and (not OWN_LISTS[dragged.row] or z.row == dragged.row) and fits(dragged.name, z.row) and z or nil)
 		-- outside the window: letting go removes it
 		local out = not win:IsMouseOver()
 		gtex:SetDesaturated(out)
@@ -606,9 +612,10 @@ local function spellPicker(parent)
 	local function takeCursor(z)
 		local kind, item, _, id = GetCursorInfo()
 		local before = gapIn(z)
-		if z.row == "debuff" and (kind == "item" and item or kind == "spell" and id) then
+		local own = OWN_LISTS[z.row]
+		if own and (kind == "item" and item or kind == "spell" and id) then
 			local name = kind == "item" and "item:" .. item or C_Spell.GetSpellName(id)
-			if name and A.AddDebuff(name, before) then ClearCursor() end
+			if name and own.add(name, before) then ClearCursor() end
 		elseif kind == "item" and item then
 			if A.AddCooldownItem(item, z.row, before) then ClearCursor() end
 		elseif kind == "spell" and id then
@@ -647,13 +654,20 @@ local function spellPicker(parent)
 				return
 			end
 			if takeCursor(z) then return end
+			if self.spell.fixed then
+				OWN_LISTS[z.row].remove(self.spell.name)
+				holder.refresh()
+				self:GetScript("OnEnter")(self)
+				return
+			end
 			GameTooltip:Hide()
-			if z.row == "debuff" then A.RemoveDebuff(self.spell.name)
+			if OWN_LISTS[z.row] then OWN_LISTS[z.row].remove(self.spell.name)
 			else A.ToggleCooldownSpell(self.spell.name, z.row) end
 			holder.refresh()
 		end)
 		b:SetScript("OnReceiveDrag", function() takeCursor(z) end)
 		b:SetScript("OnDragStart", function(self)
+			if self.spell.fixed then return end   -- built in: only on or off
 			dragged = { name = self.spell.name, row = z.row }
 			GameTooltip:Hide()
 			gtex:SetTexture(self.spell.icon)
@@ -667,9 +681,9 @@ local function spellPicker(parent)
 			if to then before = gapIn(to) end
 			local out = not win:IsMouseOver()
 			stopDrag()
-			if to and to.row == "debuff" then A.AddDebuff(name, before)   -- also stays in its row
-			elseif from == "debuff" then
-				if out then A.RemoveDebuff(name) end
+			if OWN_LISTS[from] then
+				if out then OWN_LISTS[from].remove(name) elseif to and to.row == from then OWN_LISTS[from].add(name, before) end
+			elseif to and OWN_LISTS[to.row] then OWN_LISTS[to.row].add(name, before)   -- also stays in its row
 			elseif to then A.MoveCooldownSpell(name, to.row, before)
 			elseif out then A.RemoveCooldownSpell(name) end
 			holder.refresh()
@@ -678,7 +692,13 @@ local function spellPicker(parent)
 			if dragged then return end
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			A.CooldownTip(self.spell)
-			GameTooltip:AddLine((z.row == "hidden" and "Click to show it" or z.row == "debuff" and "Click to remove it" or "Click to hide it") .. ", drag to move it.",
+			if z.row == "proc" then GameTooltip:AddLine(A.ProcWhen(self.spell.name), A.C.amber[1], A.C.amber[2], A.C.amber[3], true) end
+			if self.spell.fixed then
+				GameTooltip:AddLine(self.spell.off and "Off. Click to turn it on." or "On. Click to turn it off.", A.C.amber[1], A.C.amber[2], A.C.amber[3])
+				GameTooltip:Show()
+				return
+			end
+			GameTooltip:AddLine((z.row == "hidden" and "Click to show it" or OWN_LISTS[z.row] and "Click to remove it" or "Click to hide it") .. ", drag to move it.",
 				A.C.amber[1], A.C.amber[2], A.C.amber[3])
 			local on
 			if z.row == "consume" or z.row == "remind" then on = A.Glows(self.spell.name) end
@@ -691,7 +711,7 @@ local function spellPicker(parent)
 					or "No glow. Right-click: glow when " .. when .. ".", A.C.amber[1], A.C.amber[2], A.C.amber[3])
 			end
 			local own = self.spell.kind == "own"
-			if z.row ~= "debuff" and not (own and z.row == "hidden") then
+			if not OWN_LISTS[z.row] and not (own and z.row == "hidden") then
 				GameTooltip:AddLine("Drag it out of the window to " .. (own and "hide" or "remove") .. " it.", A.C.amber[1], A.C.amber[2], A.C.amber[3])
 			end
 			GameTooltip:Show()
@@ -704,6 +724,7 @@ local function spellPicker(parent)
 	for i, def in ipairs({ { "short", "Short cooldowns", DROP }, { "long", "Long cooldowns", DROP },
 		{ "consume", "Consumables", "Drop elixirs, food, potions, poisons, oils and stones here. Click them on their own bar to use them. They can glow while missing on you or your weapon, potions and healthstones while ready. Right-click one here to turn its glow on or off." },
 		{ "remind", "Reminders", "Drop your own buffs from the spell book here. They show in the panel's top row and glow while missing. Right-click one here to turn its glow on or off." },
+		{ "proc", "Procs", "Drop skills from your spell book here. Each burns above the panel, big, when it is its moment: a strike like Overpower or Riposte while you can use it, a skill with a cooldown when it is ready, others while the game highlights them. Your class's buff procs are already here: click one to turn it on or off." },
 		{ "debuff", "Debuffs on your target", "Drop spells from your spell book here, or a poison from your bags. While yours is on the target it shows above the target frame as a bar, the first one applied on top." },
 		{ "hidden", "Hidden", DROP } }) do
 		local z = CreateFrame("Frame", nil, holder)
@@ -735,7 +756,7 @@ local function spellPicker(parent)
 		if dragged then return end
 		local rows = A.CooldownSpells and A.CooldownSpells() or {}
 		for _, z in ipairs(zones) do
-			z.items = z.row == "debuff" and A.DebuffSpells() or rows[z.row] or {}
+			z.items = OWN_LISTS[z.row] and OWN_LISTS[z.row].spells() or rows[z.row] or {}
 			-- smaller icons when they would not fit the box
 			local n = #z.items
 			z.size = 30
@@ -756,7 +777,8 @@ local function spellPicker(parent)
 					b:SetPoint("TOPLEFT", PAD + (i - 1) % z.per * (z.size + SPACE),
 						-(PAD + math.floor((i - 1) / z.per) * (z.size + SPACE)))
 					b.icon:SetTexture(s.icon)
-					b.icon:SetDesaturated(z.row == "hidden")
+					b.icon:SetDesaturated(z.row == "hidden" or s.off == true)
+					b.icon:SetAlpha(s.off and 0.45 or 1)
 					b.mark:SetShown((z.row == "consume" or z.row == "remind") and A.Glows(s.name) == true)
 				end
 			end
@@ -998,13 +1020,13 @@ GROUPS = {
 		{ "check", "Flames at 90% rage", function() return A.db.cdFlames ~= false end,
 			function(v) A.db.cdFlames = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
 			needs = function() return ((A.CLASS[select(2, UnitClass("player"))] or {}).bar or {}).kind == "power" end },
+		{ "check", "Sound for procs", function() return A.db.cdProcSound ~= false end,
+			function(v) A.db.cdProcSound = v end, "When a skill in the Procs box lights up." },
 		{ "heading", "Spells and items" },
-		{ "spells", "Short cooldowns, long cooldowns, consumables, trinkets, potions, reminders, missing buffs, target debuffs, hidden spells" },
+		{ "spells", "Short cooldowns, long cooldowns, consumables, trinkets, potions, reminders, missing buffs, procs, target debuffs, hidden spells" },
 		{ "button", "Reset spells", function()
 			confirm("Put this character's spells and items back to the default rows?", "Reset", A.ResetCooldownSpells)
 		end },
-		{ "check", "Debuffs above the target frame", function() return A.db.debuffs.on end,
-			function(v) A.db.debuffs.on = v; A.DebuffsRefresh() end },
 		{ "check", "Time left on consumables", function() return A.db.consTime ~= false end,
 			function(v) A.db.consTime = v; if A.CooldownsRelayout then A.CooldownsRelayout() end end,
 			"Oils and stones show it once you apply them from this bar." },

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.22.0
+
+New
+
+- Class panel: procs burn above the panel, big, with a sound. They are picked in the new Procs box of its settings:
+  - Every class's buff procs are built in, Clearcasting, Shadow Trance, Missile Barrage or Maelstrom Weapon among them. Click one to turn it on or off.
+  - Skills are dropped in from the spell book. Strikes like Overpower, Revenge, Riposte, Mongoose Bite or Execute burn while you can use them, those with a cooldown when they are ready.
+  - "Sound for procs" switches the sound off, and Move frames moves them.
+
+Changed
+
+- Class panel: "Debuffs above the target frame" is gone. What is in the debuffs box of the settings is shown; an empty box shows none.
+
 ## 0.21.0
 
 New
