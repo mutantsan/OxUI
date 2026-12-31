@@ -1,7 +1,8 @@
 -- OxUI Target debuffs: part of the class panel, above the target frame. Your debuffs
 -- that are on the target now, out of those in their box of the spell picker (Class panel
 -- page): bars like Slice and Dice's, as wide as the target frame, in the order they went
--- on, the first on top. In Warcamp each kind has its own fill, and kinds stay together.
+-- on, the first on top. Kinds stay together, each with its own fill
+-- unless one texture was chosen for all (Bars.lua).
 -- Enemy auras can't be read in combat on this client, so nothing is read: one AuraContainer
 -- (Core.lua) has the client pick, sort and fill the icons, the bars and their times.
 
@@ -36,7 +37,7 @@ local POISONS = {
 	[9] = { 439465, 439473, 439503 },            -- Atrophic
 }
 
--- What a debuff is, for looks with a fill for each kind (Warcamp). Which bar shows which debuff
+-- What a debuff is, for its fill. Which bar shows which debuff
 -- can't be known in combat, so each kind is a group of its own in the container, in the
 -- order of the box. Not listed: iron, a blow or a shout.
 local KINDS = { "bleed", "iron", "poison", "fire", "frost", "shadow", "holy", "arcane" }
@@ -59,7 +60,6 @@ for kind, names in pairs({
 	for _, name in ipairs(names) do KIND[name] = kind end
 end
 local function kindOf(name)
-	if A.Style() ~= "warcamp" then return "ox" end   -- one group, in the order they went on
 	return KIND[name] or name:find("^poison:") and "poison" or "iron"
 end
 
@@ -176,10 +176,7 @@ end
 -- the bar beside an icon, with a name and a time (the class panel's main bar, smaller)
 local function addBar(parent, kind)
 	local bar = CreateFrame("StatusBar", nil, parent)
-	if not A.KindFill(bar, kind) then
-		bar:SetStatusBarTexture(A.BAR)
-		bar:SetStatusBarColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
-	end
+	A.KindFill(bar, kind)
 	bar:SetMinMaxValues(0, 1)
 	local bg = bar:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints()
@@ -265,7 +262,7 @@ local function watch(ids, kinds)
 	for _, k in ipairs(kinds) do key = key .. k .. "=" .. idKey(ids[k]) .. ";" end
 	if not row then
 		local made = {}
-		for i, k in ipairs(kinds[1] == "ox" and kinds or KINDS) do
+		for i, k in ipairs(KINDS) do
 			made[i] = { key = k, only = { includeSpellIDs = ids[k] or {} }, max = math.min(MAX, kinds[k] or 0),
 				onButton = function(b, cd, edge) lit(b, cd, edge, k) end }
 		end

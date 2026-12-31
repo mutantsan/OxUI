@@ -10,6 +10,7 @@
 ## AddonCompartmentFunc: OxUI_Toggle
 
 Core.lua
+Bars.lua
 ErrorChat.lua
 Biomes.lua
 Minimap.lua

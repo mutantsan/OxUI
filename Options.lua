@@ -418,6 +418,11 @@ local COPY_HINT = (IsMacClient and IsMacClient() and "Cmd" or "Ctrl") .. "+C to 
 -- a list that grows (profiles) stays right.
 ---------------------------------------------------------------------------
 local choices = {}
+local function drawArt(t, art)   -- { file, color }
+	t:SetTexture(art[1], nil, nil, "TRILINEAR")
+	t:SetTexCoord(0, 0.5, 0, 1)
+	t:SetVertexColor(art[2][1], art[2][2], art[2][3])
+end
 local function choice(parent, text, getOptions, get, set)
 	local options = getOptions()
 	local holder = CreateFrame("Frame", nil, parent)
@@ -446,6 +451,10 @@ local function choice(parent, text, getOptions, get, set)
 	arrow:SetPoint("RIGHT", -10, 0)
 	A.Ink(arrow)
 	arrow:SetText("v")
+	local shown = box:CreateTexture(nil, "ARTWORK", nil, 5)   -- the chosen bar texture
+	shown:SetSize(66, 12)
+	shown:SetPoint("RIGHT", -26, 0)
+	shown:Hide()
 
 	list = CreateFrame("Frame", nil, box)
 	list:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -2)
@@ -453,6 +462,7 @@ local function choice(parent, text, getOptions, get, set)
 	local bg = A.Panel(list, 0.98)
 	bg:SetAllPoints()
 	A.Wrap(list, list, 10, true)
+	list:SetClampedToScreen(true)   -- a long one
 	list:Hide()
 	list:EnableMouse(true)
 	-- a click anywhere else closes it
@@ -482,6 +492,13 @@ local function choice(parent, text, getOptions, get, set)
 			edge:SetPoint("TOPLEFT", sw, -1, 1); edge:SetPoint("BOTTOMRIGHT", sw, 1, -1)
 			edge:SetColorTexture(0, 0, 0, 1)
 		end
+		-- o[4]: a bar texture and its color, shown at the right
+		if o[4] then
+			local art = row:CreateTexture(nil, "ARTWORK")
+			art:SetSize(84, 14)
+			art:SetPoint("RIGHT", -6, 0)
+			drawArt(art, o[4])
+		end
 		local hl = row:CreateTexture(nil, "HIGHLIGHT")
 		hl:SetAllPoints()
 		hl:SetColorTexture(A.C.amber[1], A.C.amber[2], A.C.amber[3], 0.18)
@@ -509,7 +526,12 @@ local function choice(parent, text, getOptions, get, set)
 	holder.refresh = function()
 		options = getOptions()
 		fill()
-		box.label:SetText(labelOf(get()))
+		local now = get()
+		box.label:SetText(labelOf(now))
+		shown:Hide()
+		for _, o in ipairs(options) do
+			if o[1] == now and o[4] then drawArt(shown, o[4]); shown:Show() end
+		end
 	end
 	holder:SetScript("OnHide", function() list:Hide() end)
 	choices[#choices + 1] = holder
@@ -907,13 +929,6 @@ GROUPS = {
 			for _, st in ipairs(A.STYLES) do o[#o + 1] = { st.key, st.name, A.StyleSwatch(st.key) } end
 			return o
 		end, function() return A.Style() end, function(v) A.db.style = v; markReload() end },
-		{ "check", "Moving liquid in bars", function() return A.db.barFlow ~= false end,
-			function(v) A.db.barFlow = v; A.RefreshFlow() end, "Health, power and debuff bars. Warcamp only.",
-			needs = function() return A.Style() == "warcamp" end },
-		{ "choice", "On nameplates", function()
-			return { { "target", "Your target only" }, { "all", "All" }, { "none", "None" } }
-		end, function() return A.db.np.flow or "target" end, function(v) A.db.np.flow = v; npRefresh() end,
-			sub = true, needs = function() return A.Style() == "warcamp" and A.db.barFlow ~= false and A.db.modules.nameplates ~= false end },
 		{ "heading", "Profile" },
 		{ "choice", "This character uses", function()
 			local o = {}
@@ -1003,6 +1018,27 @@ GROUPS = {
 			if A.RestoreEditLayout then A.RestoreEditLayout() end
 		end, "Puts your Edit Mode layout back as it was before OxUI changed it." },
 	} },
+	{ name = "Bar textures", items = function()
+		local items = {
+			{ "check", "Moving liquid in bars", function() return A.db.barFlow ~= false end,
+				function(v) A.db.barFlow = v; A.RefreshFlow() end, "Textures that are liquids: Liquid, Blood, Mana and the like. Cast bars stay still." },
+			{ "choice", "On nameplates", function()
+				return { { "target", "Your target only" }, { "all", "All" }, { "none", "None" } }
+			end, function() return A.db.np.flow or "target" end, function(v) A.db.np.flow = v; npRefresh() end,
+				sub = true, needs = function() return A.db.barFlow ~= false and A.db.modules.nameplates ~= false end },
+			{ "heading", "Textures" },
+		}
+		for _, r in ipairs(A.BAR_ROLES) do
+			items[#items + 1] = { "choice", r.name, function() return A.BarChoices(r.key) end,
+				function() return A.BarChoice(r.key) end, function(v) A.SetBarArt(r.key, v) end }
+		end
+		items[#items + 1] = { "button", "Reset textures", function()
+			wipe(A.db.barArt)
+			A.RefreshBarArt()
+			if refreshAll then refreshAll() end
+		end, "Every bar back to the look's own texture." }
+		return items
+	end },
 	{ name = "Cast bar", part = "castbar", items = {
 		{ "button", "Preview", function() A.PreviewCastBar() end },
 	} },

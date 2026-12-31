@@ -292,7 +292,7 @@ end
 local function plainBar(parent, h)
 	local f = CreateFrame("StatusBar", nil, parent)
 	f:SetHeight(h)
-	f:SetStatusBarTexture(A.BAR)
+	A.BarFill(f, "main")
 	f:SetMinMaxValues(0, 1)
 	local bg = f:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints()
@@ -778,7 +778,7 @@ function shield.layout(h, y)
 	local bar = shield.main
 	if not bar then
 		bar = CreateFrame("StatusBar", nil, panel)
-		bar:SetStatusBarTexture(A.BAR)
+		A.BarFill(bar, "main")
 		bar:SetStatusBarColor(A.C.amber[1], A.C.amber[2], A.C.amber[3])
 		bar:SetFrameLevel(mainBar.edge:GetFrameLevel() + 20)
 		shield.main = bar

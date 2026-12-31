@@ -319,7 +319,7 @@ local function create(key, unit, opts)
 	rule(area, strip, nil, true)
 
 	f.hp = newBar(area, opts.hpH, opts.hpFont)
-	A.BloodFill(f.hp)
+	A.BarFill(f.hp, "health")
 	-- the reaction color moves to a thin strip along the top of the bar
 	f.hp.react = f.hp:CreateTexture(nil, "ARTWORK", nil, 7)
 	f.hp.react:SetPoint("TOPLEFT")
@@ -774,7 +774,7 @@ local function refreshAuras() for _, fn in pairs(auraRows) do fn() end end
 
 local function buildCastBar(f)
 	local cb = CreateFrame("StatusBar", nil, f)
-	A.CastFill(cb)
+	A.BarFill(cb, "cast")
 	cb:SetHeight(14)
 	-- above the frame, clear of the raid mark (11px over the portrait): below are
 	-- the auras, and the class panel reaches under the frame.

@@ -421,7 +421,7 @@ end, function(board)
 		tint(tt, d.quality)
 		if tt.oxBar then
 			local c = barLook()
-			A.BloodFill(tt.oxBar)
+			A.BarFill(tt.oxBar, "health")
 			tt.oxBar:SetStatusBarColor(c[1], c[2], c[3])
 			tt.oxBar:SetHeight(A.Tune("tt.hpH"))
 		end
@@ -509,7 +509,7 @@ A.Module("tooltip", function()
 
 	if GameTooltipStatusBar then
 		local col = barLook()
-		A.BloodFill(GameTooltipStatusBar)
+		A.BarFill(GameTooltipStatusBar, "health")
 		hooksecurefunc(GameTooltipStatusBar, "SetStatusBarColor", function(bar, r, g, b)
 			if r == col[1] and g == col[2] and b == col[3] then return end
 			bar:SetStatusBarColor(col[1], col[2], col[3])

@@ -5,7 +5,13 @@
 New
 
 - Chat: the Whispers tab lights up and pulses when a new whisper arrives, until you open it.
-- Warcamp: the liquid in health, power and debuff bars moves. "Moving liquid in bars" on the General page turns it off. On nameplates only your target's moves; "On nameplates" makes it all of them, or none.
+- Bar textures: a page of its own to pick the texture of each bar (health, mana, rage, energy, focus, cast bars, class panel, target debuffs, XP, timers). Until you pick one, a bar has the look's own, and what you pick stays when you change the look.
+- Every look starts with Warcamp's bars, with mana, rage and each kind of debuff in its own colors. Black'n'White keeps them grey.
+- The liquids in the bars move. "Moving liquid in bars" turns it off. On nameplates only your target's moves; "On nameplates" makes it all of them, or none.
+
+Changed
+
+- Target debuffs: bars of one kind stay together in every look, as they did in Warcamp.
 
 ## 0.24.0
 

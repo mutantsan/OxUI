@@ -165,12 +165,12 @@ local function make(name, parent)
 
 	local rested = CreateFrame("StatusBar", nil, bar)
 	rested:SetAllPoints()
-	rested:SetStatusBarTexture(A.BAR)
+	A.BarFill(rested, "xp", true)   -- see-through: moving layers would not be
 	rested:SetStatusBarColor(RESTED[1], RESTED[2], RESTED[3], RESTED[4])
 
 	local fill = CreateFrame("StatusBar", nil, bar)
 	fill:SetAllPoints()
-	fill:SetStatusBarTexture(A.BAR)
+	A.BarFill(fill, "xp")
 	fill:SetFrameLevel(rested:GetFrameLevel() + 1)
 
 	-- reputation strip along the bottom, with a dark seam above it
@@ -178,7 +178,7 @@ local function make(name, parent)
 	repFill:SetPoint("BOTTOMLEFT")
 	repFill:SetPoint("BOTTOMRIGHT")
 	repFill:SetHeight(H / 2)
-	repFill:SetStatusBarTexture(A.BAR)
+	A.BarFill(repFill, "xp")
 	repFill:SetFrameLevel(fill:GetFrameLevel())
 	local repLine = repFill:CreateTexture(nil, "OVERLAY")
 	repLine:SetHeight(1)

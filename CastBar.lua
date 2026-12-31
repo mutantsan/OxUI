@@ -34,7 +34,7 @@ function A.CastBarFrame(frameName, parent)
 
 	local sb = CreateFrame("StatusBar", nil, f)
 	sb:SetAllPoints()
-	sb:SetStatusBarTexture(A.BAR)
+	A.BarFill(sb, "timer")   -- the cast bar itself: "cast", below
 	sb:SetMinMaxValues(0, 1)
 
 	local bg = sb:CreateTexture(nil, "BACKGROUND")
@@ -98,7 +98,7 @@ local function build()
 	holder:SetMovable(true)
 	holder:SetClampedToScreen(true)
 	bar, spark, name, timer, icon = holder.bar, holder.spark, holder.name, holder.timer, holder.icon
-	A.CastFill(bar)
+	A.BarFill(bar, "cast")
 end
 
 -- Unless dragged somewhere, the bar sits just above the action bars.

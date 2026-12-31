@@ -294,7 +294,7 @@ local function timerRow(i)
 	-- the forged casing reaches past the bar at both ends
 	bar:SetPoint("LEFT", icon, "RIGHT", A.Iron() and 28 or 6, 0)
 	bar:SetPoint("RIGHT", A.Iron() and -23 or 0, 0)
-	bar:SetStatusBarTexture(A.BAR)
+	A.BarFill(bar, "timer")
 	bar:SetMinMaxValues(0, 1)
 	local bg = bar:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints()

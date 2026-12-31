@@ -34,12 +34,11 @@ local function dress(frame)
 	end
 	local hp, pw = frame.healthBar, frame.powerBar
 	if hp then
-		A.BloodFill(hp)   -- the look's, as on the unit frames
+		A.BarFill(hp, "health")   -- the look's, as on the unit frames
 		if hp.background then hp.background:SetTexture(A.WHITE); hp.background:SetVertexColor(A.C.trough[1], A.C.trough[2], A.C.trough[3], 1) end
 	end
 	if pw then
-		pw:SetStatusBarTexture(A.BAR)
-		pw.oxPower = nil   -- (A.PowerFill)
+		A.BarFill(pw, "energy")   -- until its power is known (A.PowerFill)
 		if pw.background then pw.background:SetTexture(A.WHITE); pw.background:SetVertexColor(A.C.slot[1], A.C.slot[2], A.C.slot[3], 1) end
 	end
 	font(frame.name, A.db.raidName or 10, "OUTLINE")
