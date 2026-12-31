@@ -728,6 +728,10 @@ A.Module("chat", function()
 		local sf = dock.scrollFrame
 		if sf and sf.SetHorizontalScroll then sf:SetHorizontalScroll(0) end
 		if dock.overflowButton then dock.overflowButton:Hide() end
+		-- Both of these run until the row has scrolled to the selected tab, which it never
+		-- does here: they would go on every frame for good. The dock sets them again when needed.
+		if sf then sf:SetScript("OnUpdate", nil) end
+		if not dock.isDirty then dock:SetScript("OnUpdate", nil) end
 	end
 	for _, fn in ipairs({ "FCFDock_UpdateTabs", "FCFDock_ScrollToSelectedTab", "FCF_SelectDockFrame" }) do
 		if _G[fn] then hooksecurefunc(fn, pinDock) end

@@ -61,10 +61,10 @@ A.C = {
 --           cyan fills (an original cyberpunk-style palette)
 ---------------------------------------------------------------------------
 A.STYLES = {
-	{ key = "tokyo",   name = "Tokyo Night" },   -- the default
+	{ key = "warcamp", name = "Warcamp" },       -- the default
+	{ key = "tokyo",   name = "Tokyo Night" },
 	{ key = "iron",    name = "Forged iron" },
 	{ key = "gold",    name = "Gold" },
-	{ key = "warcamp", name = "Warcamp" },
 	{ key = "warband", name = "Warband" },
 	{ key = "wire",    name = "Dead Channel" },
 	{ key = "void",    name = "Void" },
@@ -334,7 +334,7 @@ PALETTES.warcamp = {
 	focus     = hex("80492a"),
 }
 
-function A.Style() return (A.db and A.db.style) or "tokyo" end
+function A.Style() return (A.db and A.db.style) or "warcamp" end
 -- Warcamp, Warband, Dead Channel, Void, Shinobi and Third War: same construction, each with its own art
 function A.OwnArt() return ART_STYLE[A.Style()] == true end
 local function ownArt(name) return A.MEDIA .. A.Style() .. "-" .. name end
@@ -478,7 +478,7 @@ local defaults = {
 	minimapMenu = true, -- the ox on the minimap banner, opens the settings
 	coords  = true,     -- coordinates in the minimap footer
 	hideBags = true,    -- hide the bag buttons next to the micro menu
-	style = "tokyo",    -- look: a flat theme, "iron", "gold", "warcamp", "warband", "wire", "void", "shinobi" or "thirdwar"; see A.STYLES
+	style = "warcamp",  -- look: "warcamp", a flat theme, "iron", "gold", "warband", "wire", "void", "shinobi" or "thirdwar"; see A.STYLES
 	barScale = 0.7,     -- action bar size (Edit Mode icon size, steps of 10)
 	showEmpty = true,   -- empty action slots drawn faded (false: invisible)
 	showKeybinds = true, -- hotkey text on action buttons
@@ -1216,10 +1216,20 @@ function A.AuraContainer(parent, o)
 	return c
 end
 
+-- Between KeepAuras(true) and (false) your buffs are asked for once, however many look
+-- through them: every answer is a new table. For one go only, never across frames.
+local kept, keptAt = {}, nil
+function A.KeepAuras(on)
+	wipe(kept)
+	keptAt = on and GetTime() or nil
+end
 function A.AuraByIndex(unit, i, filter)
 	if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
+	local keep = keptAt and keptAt == GetTime() and unit == "player" and filter == "HELPFUL"
+	if keep and kept[i] ~= nil then return kept[i] or nil end
 	local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filter)
 	if not ok then return nil, true end
+	if keep then kept[i] = d or false end
 	return d
 end
 

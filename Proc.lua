@@ -413,7 +413,9 @@ local function check(ic)
 		ic.since = nil
 		if not ic.moment then ic.owner = nil end
 	end
-	ic.was = { usable = u, short = short, form = form }
+	local was = ic.wasTable or {}   -- one per icon: ten times a second is a lot of tables
+	ic.wasTable, ic.was = was, was
+	was.usable, was.short, was.form = u, short, form
 	if not isReady(ic) then return hide(ic) end
 	-- another target than the one that dodged
 	if ic.owner and ic.owner ~= (targetGUID() or ic.owner) then return hide(ic) end
@@ -609,7 +611,10 @@ A.Module("cooldowns", function()
 	end
 	pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_SUCCEEDED", "player")
 	pcall(ev.RegisterUnitEvent, ev, "UNIT_COMBAT", "player")
+	local acc = 0
 	ev:SetScript("OnEvent", function(_, e, _, action, id)
+		-- these come in bursts: once, on the next frame
+		if e == "SPELL_UPDATE_USABLE" or e == "SPELL_UPDATE_COOLDOWN" then acc = 1 return end
 		if e == "UNIT_COMBAT" then
 			action = plain(action)
 			if action == "WOUND" and plain(id) == "BLOCK" then action = "BLOCK" end   -- partly blocked
@@ -635,7 +640,6 @@ A.Module("cooldowns", function()
 		checkAll()
 	end)
 	-- time runs out, rage comes in and cooldowns end without an event of their own
-	local acc = 0
 	ev:SetScript("OnUpdate", function(_, el)
 		acc = acc + el
 		if acc > 0.1 then

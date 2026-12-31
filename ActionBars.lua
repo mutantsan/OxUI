@@ -974,10 +974,19 @@ end
 -- A bar that shows up later (forms, a pet, one more bar switched on) joins the others
 -- in OxUI's layout, if it is still where Blizzard put it.
 local lineUps = 0
+local lookedAt = {}   -- bars found in place since the layouts last changed: reading them is over 1 MB
 local function lineUpNew()
+	local unseen = false
+	for _, bar in ipairs(allBars()) do unseen = unseen or bar:IsShown() and not lookedAt[bar] end
+	if not unseen then return end
 	if reloadPending or lineUps >= 20 or InCombatLockdown() or (EditModeManagerFrame and EditModeManagerFrame:IsShown()) then return end
 	local info, layout = activeLayout(true)
-	if not info or layout.layoutName ~= OWN then return end
+	local function seen()
+		for _, bar in ipairs(allBars()) do
+			if bar:IsShown() and select(2, rectOf(bar)) then lookedAt[bar] = true end
+		end
+	end
+	if not info or layout.layoutName ~= OWN then seen() return end
 	local new, shaped = false, false
 	for _, bar in ipairs(allBars()) do
 		if bar:IsShown() and bar.systemIndex then
@@ -993,7 +1002,7 @@ local function lineUpNew()
 			end
 		end
 	end
-	if not new then return end
+	if not new then seen() return end
 	lineUps = lineUps + 1   -- a stop, should Edit Mode keep putting a bar back
 	if not shaped then A.LineUpBars(true) return end
 	-- their new shape first; it shows after a reload, and then they get their places
@@ -1065,11 +1074,12 @@ A.Module("actionbars", function()
 		for _, bar in ipairs(allBars()) do bar:HookScript("OnShow", barShown) end
 		sizer:SetScript("OnEvent", function(_, e)
 			if e == "PLAYER_REGEN_ENABLED" then firstSetup(); barShown() return end
+			wipe(lookedAt)
 			if not A.char.barsSetup then C_Timer.After(1, firstSetup) else barShown() end
 			relayout()
 			C_Timer.After(0.5, relayout)
 		end)
-		if EditModeManagerFrame then EditModeManagerFrame:HookScript("OnHide", function() C_Timer.After(0.2, relayout); barShown() end) end
+		if EditModeManagerFrame then EditModeManagerFrame:HookScript("OnHide", function() wipe(lookedAt); C_Timer.After(0.2, relayout); barShown() end) end
 		registerBarsMover()
 		local ev = CreateFrame("Frame")
 		ev:RegisterEvent("UPDATE_BINDINGS")

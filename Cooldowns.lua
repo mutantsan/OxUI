@@ -2765,6 +2765,7 @@ A.Module("cooldowns", function()
 		end
 		if e == "START_AUTOREPEAT_SPELL" then shooting, lastShot, timerIdle = true, nil, false end
 		if e == "STOP_AUTOREPEAT_SPELL" then shooting, lastShot = false, nil end
+		A.KeepAuras(true)
 		if e == "UNIT_AURA" or e == "UNIT_INVENTORY_CHANGED" or e == "PLAYER_ENTERING_WORLD"
 			or e == "PLAYER_REGEN_DISABLED" or e == "PLAYER_REGEN_ENABLED" then
 			updateMain()
@@ -2776,6 +2777,7 @@ A.Module("cooldowns", function()
 			or e == "PLAYER_REGEN_ENABLED" then   -- buffs can be read again
 			updateTop()
 		end
+		A.KeepAuras(false)
 		cooldownsSoon()
 		fade()
 	end)

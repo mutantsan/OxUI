@@ -199,20 +199,15 @@ local function member(unit)
 	return p
 end
 
--- you and your group: every tick
-local function placeUnits()
-	local me = pin("player", PLAYER, 4)
-	me.tex:SetTexture("Interface\\Minimap\\MinimapArrow")
-	local x, y = posOf("player")
-	put(me, x, y)
-	local facing = ask(GetPlayerFacing)
-	me.tex:SetRotation(facing or 0)
-	local raid = plain(IsInRaid()) and true or false
-	for i = 1, 44 do
-		local unit = i <= 40 and "raid" .. i or "party" .. (i - 40)
-		local on = (i <= 40) == raid and plain(UnitExists(unit)) and plain(UnitIsUnit(unit, "player")) == false
+local PARTY, RAID = {}, {}
+for i = 1, 4 do PARTY[i] = "party" .. i end
+for i = 1, 40 do RAID[i] = "raid" .. i end
+
+local placedRaid = false
+local function placeGroup(units, here)
+	for _, unit in ipairs(units) do
 		local ux, uy
-		if on then ux, uy = posOf(unit) end
+		if here and plain(UnitExists(unit)) and plain(UnitIsUnit(unit, "player")) == false then ux, uy = posOf(unit) end
 		if ux then
 			local p = member(unit)
 			p.label = plain(UnitName(unit))
@@ -225,6 +220,20 @@ local function placeUnits()
 			put(pins[unit])
 		end
 	end
+end
+
+-- you and your group: every tick
+local function placeUnits()
+	local me = pin("player", PLAYER, 4)
+	me.tex:SetTexture("Interface\\Minimap\\MinimapArrow")
+	local x, y = posOf("player")
+	put(me, x, y)
+	local facing = ask(GetPlayerFacing)
+	me.tex:SetRotation(facing or 0)
+	local raid = plain(IsInRaid()) and true or false
+	placeGroup(PARTY, not raid)
+	if raid or placedRaid then placeGroup(RAID, raid) end
+	placedRaid = raid
 end
 
 -- flight masters, your body, your map pin: when the map or one of them changes

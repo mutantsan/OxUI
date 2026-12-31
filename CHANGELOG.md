@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.24.0
+
+Changed
+
+- Warcamp is the look OxUI starts with. If you already use OxUI, yours stays as it is.
+- Lighter on memory: the class panel, the procs and the Map tab make far less throwaway data, and Edit Mode's layouts aren't read again after every fight.
+
+Fixed
+
+- Chat: with many tabs, the row of tabs was laid out again on every frame.
+
 ## 0.23.0
 
 New
