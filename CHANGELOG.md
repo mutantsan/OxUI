@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.0
+
+New
+
+- Map tab: the bosses are marked on the dungeon maps. Point at a skull for the name. The places come from the DungeonJournal addon by Exehn. "Bosses" in the chat settings turns them off.
+
 ## 0.26.0
 
 New

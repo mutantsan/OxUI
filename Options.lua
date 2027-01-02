@@ -1370,6 +1370,11 @@ GROUPS = {
 			A.db.mapDungeons = v
 			if A.ResetMapTab then A.ResetMapTab() end
 		end, "In a dungeon, its floors." },
+		{ "check", "Bosses", function() return A.db.mapBosses ~= false end, function(v)
+			A.db.mapBosses = v
+			if A.RefreshMapTab then A.RefreshMapTab() end
+		end, "A skull where each boss is. Point at one for its name.",
+			sub = true, needs = function() return A.db.mapDungeons ~= false end },
 		{ "check", "Things to look for", function() return A.db.mapMarks ~= false end, function(v)
 			A.db.mapMarks = v
 			if A.RefreshMapTab then A.RefreshMapTab() end

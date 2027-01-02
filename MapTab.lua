@@ -5,7 +5,8 @@
 -- Two looks: the drawn map, or the terrain as the minimap shows it, with the places' names.
 -- Questie's icons are shown as they are on the world map, after its own filters.
 --
--- In a dungeon: its floors, with arrows to turn them, and things to look for (DungeonData.lua).
+-- In a dungeon: its floors, with arrows to turn them, its bosses and things to look for
+-- (DungeonData.lua).
 --
 -- Drawn here from the map's own art: moving Blizzard's frame would put its pins in
 -- addon hands, and those may not be touched in combat.
@@ -185,6 +186,20 @@ end
 -- What lies on it
 ---------------------------------------------------------------------------
 local pins = {}            -- all made, by name
+local places = {}          -- those that only change with the map: flight masters, bosses...
+
+-- Bosses stand close together in places (the Ring of Law): one you point at names them all.
+local function bossTip(self)
+	for _, p in ipairs(places) do
+		if p.boss and math.abs(p.x - self.x) * W * scale < self:GetWidth() * 0.6
+			and math.abs(p.y - self.y) * H * scale < self:GetHeight() * 0.6 then
+			GameTooltip:AddLine(p.label, 1, 0.82, 0.4)
+			if p.more then GameTooltip:AddLine(p.more, 1, 1, 1) end
+		end
+	end
+	GameTooltip:Show()
+end
+
 local function pin(name, size, level)
 	local p = pins[name]
 	if p then return p end
@@ -199,6 +214,7 @@ local function pin(name, size, level)
 	p:SetScript("OnEnter", function(self)
 		if not self.label or not view:IsMouseOver() then return end   -- off the view it is cut off, not gone
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		if self.boss then return bossTip(self) end
 		GameTooltip:AddLine(self.label, 1, 0.82, 0.4)
 		if self.more then GameTooltip:AddLine(self.more, 1, 1, 1) end
 		GameTooltip:Show()
@@ -267,8 +283,7 @@ local function placeUnits()
 	placedRaid = raid
 end
 
--- flight masters, your body, your map pin: when the map or one of them changes
-local places = {}
+-- flight masters, bosses, your body, your map pin: when the map or one of them changes
 local function findPlaces()
 	for _, p in ipairs(places) do put(p) end
 	wipe(places)
@@ -284,6 +299,14 @@ local function findPlaces()
 			p.x, p.y = n.position.x, n.position.y
 			places[#places + 1] = p
 		end
+	end
+	for i, b in ipairs(dungeon and A.db.mapBosses ~= false and dungeon[page].bosses or {}) do
+		local p = pin("boss" .. i, NODE, 1)
+		p.boss = true
+		p.tex:SetTexture("Interface\\TargetingFrame\\UI-TargetingFrame-Skull")
+		p.label, p.more = b[1], b[4] and "One of the places it can be" or nil
+		p.x, p.y = b[2], b[3]
+		places[#places + 1] = p
 	end
 	local marks = dungeon and A.db.mapMarks ~= false and dungeon[page].marks
 	for i, m in ipairs(marks or {}) do

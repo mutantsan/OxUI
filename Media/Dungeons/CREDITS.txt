@@ -7,6 +7,8 @@ The maps of Forever's new dungeons and raids (Ruins of Lordaeron, Hall of Thanes
 Hyjal Summit and others) are signed on the picture:
 - Recreation created by Santiago Reyes, 2026, Atlas de Azeroth: Forever
 
+The places of the bosses (DungeonData.lua) are from DungeonJournal too.
+
 DungeonJournal's own credits for its maps:
 - Classic dungeon layouts after the Classic Dungeon Walkthrough maps by eintr.net:
   https://eintr.net/WoW/World-of-Warcraft-Classic-Dungeon-Walkthrough.html
