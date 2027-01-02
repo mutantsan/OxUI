@@ -1191,6 +1191,8 @@ GROUPS = {
 			needs = function() return A.db.ct ~= nil and A.db.ct.incoming and A.db.ct.heals end },
 		{ "check", "Power gains", ctOn("power"), function(v) A.db.ct.power = v end,
 			"From spells and potions, not regeneration.", sub = true, needs = ctOn("incoming") },
+		{ "check", "Experience", ctOn("xp"), function(v) A.db.ct.xp = v end,
+			"From kills, quests and new places.", sub = true, needs = ctOn("incoming") },
 		{ "check", "Your pet", ctOn("pet"), function(v) A.db.ct.pet = v end,
 			"What your pet takes, smaller and dimmer.", sub = true, needs = ctOn("incoming") },
 		{ "check", "Icons", ctOn("iconsIn"), function(v) A.db.ct.iconsIn = v end,
@@ -1363,7 +1365,16 @@ GROUPS = {
 		{ "slider", "Default zoom", 50, 500, 25, function() return A.db.mapZoom or 100 end, function(v)
 			A.db.mapZoom = v ~= 100 and v or nil
 			if A.ResetMapTab then A.ResetMapTab() end
-		end, A.PCT, true, 100, "The zoom it opens with. 100%: the map just fills the tab." },
+		end, A.PCT, true, 100, "The zoom it opens with. 100%: the map just fills the tab. Dungeon maps open whole." },
+		{ "check", "Dungeon maps", function() return A.db.mapDungeons ~= false end, function(v)
+			A.db.mapDungeons = v
+			if A.ResetMapTab then A.ResetMapTab() end
+		end, "In a dungeon, its floors." },
+		{ "check", "Things to look for", function() return A.db.mapMarks ~= false end, function(v)
+			A.db.mapMarks = v
+			if A.RefreshMapTab then A.RefreshMapTab() end
+		end, "Where the Crest of Lordaeron can be, in the Ruins of Lordaeron.",
+			sub = true, needs = function() return A.db.mapDungeons ~= false end },
 		{ "check", "Follow you", function() return A.db.mapFollow ~= false end, function(v)
 			A.db.mapFollow = v
 			if A.ResetMapTab then A.ResetMapTab() end

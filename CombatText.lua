@@ -1,6 +1,6 @@
 -- OxUI Combat Text: scrolling numbers in OxUI's lettering, in three lanes.
 --   Incoming  left of your character: damage you take (school-colored), heals,
---             power gains, and what you avoided (Dodge, Parry, Resist...);
+--             power gains, experience, and what you avoided (Dodge, Parry, Resist...);
 --             your pet's in a smaller, dimmer hand.
 --   Outgoing  right of your character: your hits. UNIT_COMBAT reports everyone's
 --             hits on the target; the log (CombatLog.lua) tells which are yours,
@@ -39,6 +39,7 @@ local SCHOOL = {
 	[64] = { 1.00, 0.56, 1.00 },   -- arcane
 }
 local HEAL   = { 0.45, 1.00, 0.40 }
+local XP     = { 0.80, 0.62, 1.00 }
 local AVOID  = { 0.92, 0.88, 0.78 }
 local OUT    = { 1.00, 0.96, 0.88 }
 local CRIT   = { 1.00, 0.78, 0.30 }
@@ -1145,6 +1146,36 @@ function A.CTHideBlizzard(v)
 end
 
 ---------------------------------------------------------------------------
+-- Experience: every kind (kills, quests, new places), read off what you have
+---------------------------------------------------------------------------
+local function gained(amount)
+	add(lanes.incoming, withSign("+", amount) .. " XP", {
+		color = XP, scale = 0.9, merge = "xp", amount = amount,
+		render = function(total, count)
+			return withSign("+", total) .. " XP |cffc8b48cx" .. count .. "|r"
+		end,
+	})
+end
+
+local xpWas, xpMax, xpWaiting
+local function xpCheck(quiet)
+	local cur, max = plain(UnitXP("player")), plain(UnitXPMax("player"))
+	if not cur or not max or max <= 0 then return end
+	local was, wasMax = xpWas, xpMax
+	xpWas, xpMax = cur, max
+	if quiet or not was or not ct.xp then return end
+	-- a new level: the rest of the old one, and this one so far
+	local gain = (cur < was or max ~= wasMax) and math.max(0, wasMax - was) + cur or cur - was
+	if gain > 0 then gained(gain) end
+end
+-- a moment later: at a new level the numbers don't all change at once
+local function xpChanged()
+	if xpWaiting then return end
+	xpWaiting = true
+	C_Timer.After(0.1, function() xpWaiting = nil; xpCheck() end)
+end
+
+---------------------------------------------------------------------------
 -- Preview (the settings' button)
 ---------------------------------------------------------------------------
 function A.PreviewCombatText()
@@ -1170,6 +1201,7 @@ function A.PreviewCombatText()
 		{ 1.45, function() incoming("pet", "WOUND", "", 57, 1) end },
 		{ 1.6, function() incoming("player", "ENERGIZE", "", 25) end },
 		{ 1.9, function() notice("Riposte!", CRIT, 0.9) end },
+		{ 2.1, function() if ct.xp then gained(230) end end },
 	}
 	for _, s in ipairs(steps) do C_Timer.After(s[1], s[2]) end
 end
@@ -1180,7 +1212,7 @@ end
 local defaults = {
 	hideBlizzard = true,
 	incoming = true, outgoing = true, notices = true,
-	heals = true, power = true, pet = true, reactive = true,
+	heals = true, power = true, xp = true, pet = true, reactive = true,
 	size = 20,
 	outWhere = "side",   -- your hits: "side" (right of you), "plate" (over the enemy's nameplate), "both"
 	iconsIn = true, iconsOut = true,
@@ -1240,6 +1272,8 @@ A.Module("combattext", function()
 	local ev = CreateFrame("Frame")
 	if ct.incoming then
 		pcall(ev.RegisterUnitEvent, ev, "UNIT_COMBAT", "player", "pet")
+		ev:RegisterEvent("PLAYER_XP_UPDATE")
+		ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 	end
 	local cev = CreateFrame("Frame")
 	pcall(cev.RegisterUnitEvent, cev, "UNIT_SPELLCAST_SUCCEEDED", "player")
@@ -1364,6 +1398,10 @@ A.Module("combattext", function()
 	ev:SetScript("OnEvent", function(_, event, unit, ...)
 		if event == "UNIT_COMBAT" then
 			incoming(unit, ...)
+		elseif event == "PLAYER_XP_UPDATE" then
+			xpChanged()
+		elseif event == "PLAYER_ENTERING_WORLD" then
+			xpCheck(true)   -- where you start from
 		elseif event == "PLAYER_REGEN_DISABLED" then
 			notice("Combat", CRIT)
 		elseif event == "PLAYER_REGEN_ENABLED" then

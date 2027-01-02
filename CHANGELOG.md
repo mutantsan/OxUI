@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.26.0
+
+New
+
+- Map tab: maps of the dungeons, floor by floor, with arrows to turn them. They come from the DungeonJournal addon by Exehn; those of the new dungeons are by Santiago Reyes. "Dungeon maps" in the chat settings turns them off.
+- Map tab: the five places where the Crest of Lordaeron can be are marked in the Ruins of Lordaeron. Point at one to see where to look.
+- Combat text: the experience you gain, in the incoming lane. "Experience" in its settings turns it off.
+
+Changed
+
+- The breath bar is filled with moving water in every look (grey in Black'n'White), instead of the look's own timer color. "Breath" on the Bar textures page picks another texture.
+- Nameplates: your debuffs are bigger, and their time is smaller and in the corner, so you can see the icon. "Debuff timer size" is a new setting next to "Debuff icon size".
+
 ## 0.25.0
 
 New

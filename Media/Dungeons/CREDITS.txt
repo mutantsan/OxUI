@@ -1,0 +1,15 @@
+Dungeon maps
+
+Taken from the DungeonJournal addon 4.0.3 by Exehn:
+https://www.curseforge.com/wow/addons/dungeonjournal
+
+The maps of Forever's new dungeons and raids (Ruins of Lordaeron, Hall of Thanes, City of Dalaran,
+Hyjal Summit and others) are signed on the picture:
+- Recreation created by Santiago Reyes, 2026, Atlas de Azeroth: Forever
+
+DungeonJournal's own credits for its maps:
+- Classic dungeon layouts after the Classic Dungeon Walkthrough maps by eintr.net:
+  https://eintr.net/WoW/World-of-Warcraft-Classic-Dungeon-Walkthrough.html
+- World of Warcraft and its names, art and data belong to Blizzard Entertainment.
+
+These pictures are not covered by OxUI's MIT license.

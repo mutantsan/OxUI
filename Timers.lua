@@ -10,7 +10,7 @@ local BLUE, AMBER = A.C.steel, A.C.amber
 
 -- by the game's name for the timer
 local KINDS = {
-	BREATH     = { label = BREATH_LABEL or "Breath", icon = "Spell_Shadow_DemonBreath", color = BLUE },
+	BREATH     = { label = BREATH_LABEL or "Breath", icon = "Spell_Shadow_DemonBreath", color = A.C.mana, water = true },
 	EXHAUSTION = { label = EXHAUSTION_LABEL or "Fatigue", icon = "Spell_Nature_Sleep", color = AMBER },
 	FEIGNDEATH = { label = FEIGNDEATH_LABEL or "Feign Death", icon = "Ability_Rogue_FeignDeath", color = BLUE },
 }
@@ -96,7 +96,12 @@ local function start(kind, ms, max, label)
 	row.max, row.demoEnd, row.fading, row.still = max, nil, false, false
 	row.name:SetText(label or k.label)
 	row.icon:SetTexture("Interface\\Icons\\" .. k.icon)
-	row.bar:SetStatusBarColor(k.color[1], k.color[2], k.color[3])
+	if k.water then
+		A.PowerFill(row.bar, "BREATH", k.color)
+		row.spark:SetDesaturated(true)   -- a white glint, not a golden one
+	else
+		row.bar:SetStatusBarColor(k.color[1], k.color[2], k.color[3])
+	end
 	placeRow(row)
 	show(row, ms, max)
 	row:SetAlpha(1)

@@ -18,7 +18,7 @@
 
 local _, A = ...
 
-local CAST_H, AURA = 8, 18
+local CAST_H, AURA = 8, 22
 local MAX_AURAS = 8   -- built; the setting shows up to this many
 local function S() return A.db.np end
 
@@ -30,6 +30,27 @@ local function flag(fn, ...)
 end
 
 local plates = {}   -- unit token -> our frame (only while it shows a unit)
+
+-- The time left on a debuff: small and in the top left corner, so the icon stays readable.
+-- One font for all of them: a new size reaches the icons already made, also in combat.
+local timeFont, timeSize
+local function sizeTime()
+	local size = A.FS(A.Tune("np.auraTime"))
+	if size == timeSize then return end
+	timeSize = size
+	timeFont = timeFont or CreateFont("OxUIPlateTimeFont")
+	timeFont:SetFont(A.FONT_BODY, size, "OUTLINE")
+	timeFont:SetTextColor(1, 1, 1)
+end
+local function skinTime(icon, cd)
+	sizeTime()
+	pcall(cd.SetCountdownFont, cd, "OxUIPlateTimeFont")
+	local ok, time = pcall(cd.GetCountdownFontString, cd)
+	if ok and time then
+		time:ClearAllPoints()
+		time:SetPoint("TOPLEFT", icon, "TOPLEFT", 1, -1)
+	end
+end
 
 ---------------------------------------------------------------------------
 -- Colors
@@ -174,6 +195,7 @@ local function build(plate)
 		a.cd:SetDrawEdge(false)
 		a.cd:SetReverse(true)
 		if a.cd.SetHideCountdownNumbers then a.cd:SetHideCountdownNumbers(false) end
+		skinTime(a, a.cd)
 		a.count = e:CreateFontString(nil, "OVERLAY")
 		a.count:SetFont(A.FONT_BODY, A.FS(8), "OUTLINE")
 		a.count:SetPoint("BOTTOMRIGHT", 1, -1)
@@ -184,7 +206,7 @@ local function build(plate)
 	-- the same row, filled by the client itself: works in combat, where reading
 	-- auras is refused (the icons above stay as the fallback)
 	local row = A.AuraContainer(f, { filter = "HARMFUL|PLAYER", w = AURA, h = math.floor(AURA * 0.8),
-		max = math.max(1, math.min(S().auras or 5, MAX_AURAS)) })
+		max = math.max(1, math.min(S().auras or 5, MAX_AURAS)), onButton = skinTime })
 	if row then
 		row:SetPoint("BOTTOMLEFT", hp, "TOPLEFT", 0, 17)
 		f.auraRow = row
@@ -602,6 +624,7 @@ end
 -- sizes from the settings; on build and whenever a setting changes
 local function layout(f)
 	local s = S()
+	sizeTime()
 	f:SetSize(s.width, s.height)
 	-- an object is a bare name on "Full plate" too: there it follows the plates' name size
 	local friend = f.nameOnly and (s.friendlyMode or "name") == "name"
@@ -978,11 +1001,14 @@ A.Tunable("Nameplates", "np.castH", "Cast bar height", 8, 4, 16, 1, { fmt = A.PX
 	CAST_H = v
 	A.NameplatesRefresh()
 end })
-A.Tunable("Nameplates", "np.aura", "Debuff icon size", 18, 10, 32, 1, { fmt = A.PX, live = function(v)
+A.Tunable("Nameplates", "np.aura", "Debuff icon size", 22, 10, 32, 1, { fmt = A.PX, live = function(v)
 	AURA = v
 	A.NameplatesRefresh()
 end })
 
+A.Tunable("Nameplates", "np.auraTime", "Debuff timer size", 9, 6, 20, 1, { fmt = A.PX, live = function()
+	A.NameplatesRefresh()
+end })
 A.Tunable("Nameplates", "np.threatWarn", "Threat warning from", 80, 50, 100, 5, { fmt = function(v) return v .. "%" end, live = function(v)
 	threatWarn = v
 	A.NameplatesRefresh()

@@ -23,9 +23,10 @@ copy() {
 copy "$NAME.toc"
 copy LICENSE
 copy Media/FONT-LICENSE.md
+copy Media/Dungeons/CREDITS.txt
 
 # Art and fonts: loaded by path from the code, not listed in the .toc.
-for file in Media/*.tga Media/*.blp Media/*.mp3 Media/*.ttf; do
+for file in Media/*.tga Media/*.blp Media/Dungeons/*.blp Media/*.mp3 Media/*.ttf; do
     copy "$file"
 done
 

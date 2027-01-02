@@ -48,6 +48,8 @@ one thing back. Move mode locks itself when combat starts.
 - **Upcoming**: one more tab in the spell book (P) with the new spells and higher ranks ahead of you, by level,
   with prices.
 - **Map tab**: the zone map in a chat tab, following you. Drawn or terrain, with Questie's icons. Wheel zooms, drag looks around, Shift-M opens it.
+  In dungeons it shows their floors, with maps by Santiago Reyes (Atlas de Azeroth: Forever) and others, from the
+  DungeonJournal addon by Exehn. The places of the Crest of Lordaeron are marked.
 - **Bug grabber**: Lua errors from any addon, kept in a chat tab of their own.
 - **Other addons**: Pointy and Baganator (on Baganator's "Blizzard" skin) are restyled to match, and RestedXP
   guides get an OxUI theme. Blizzard's popups, Esc menu, and quest, vendor, mail and trainer
@@ -70,4 +72,5 @@ The minimap, its buttons and the chat buttons are hidden on their own pages.
 
 MIT, see [LICENSE](LICENSE). The bundled font is Hack Nerd Font Mono; see
 [Media/FONT-LICENSE.md](Media/FONT-LICENSE.md). Trainer spells and prices come from What's Training? by Sveng
-(MIT, credited in [LICENSE](LICENSE)).
+(MIT, credited in [LICENSE](LICENSE)). The dungeon maps are not under this license; see
+[Media/Dungeons/CREDITS.txt](Media/Dungeons/CREDITS.txt).

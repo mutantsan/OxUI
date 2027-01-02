@@ -5,6 +5,8 @@
 -- Two looks: the drawn map, or the terrain as the minimap shows it, with the places' names.
 -- Questie's icons are shown as they are on the world map, after its own filters.
 --
+-- In a dungeon: its floors, with arrows to turn them, and things to look for (DungeonData.lua).
+--
 -- Drawn here from the map's own art: moving Blizzard's frame would put its pins in
 -- addon hands, and those may not be touched in combat.
 
@@ -24,6 +26,8 @@ local cx, cy = 0.5, 0.5    -- the middle of the view, 0-1 on the map
 local follow = true        -- the view goes with you now
 local aim = true           -- it is to be put on you once, whether it follows or not
 local scale, left, top = 1, 0, 0   -- as laid out now: art to screen, and the view's corner
+local dungeon, page         -- the dungeon's floors and the one shown; nil outside
+local pager                -- its arrows
 local before               -- the window the key came from
 
 local function plain(v)
@@ -150,6 +154,33 @@ local function drawMap(id)
 	return true
 end
 
+-- The floors of the dungeon you are in, and its name; nil outside, or where there is no map.
+local function dungeonNow()
+	if A.db.mapDungeons == false then return end
+	local ok, inside = pcall(IsInInstance)
+	if not ok or not plain(inside) then return end
+	local okI, name, _, _, _, _, _, _, id = pcall(GetInstanceInfo)
+	if not okI then return end
+	name, id = plain(name), plain(id)
+	return id and A.DUNGEON_MAPS[id] or name and A.DUNGEON_MAPS[name] or nil, name
+end
+
+local function drawFloor(f)
+	mapID, W, H = f.map or -1, f.w, f.h   -- -1: no map of the game's, so nothing is found on it
+	canvas:SetSize(W, H)
+	used = 0
+	view.ground = false
+	canvas.sea:Hide()
+	if f.tiles then
+		for i = 1, 12 do
+			tile(f.tiles .. i, 0, (i - 1) % 4 * 256, math.floor((i - 1) / 4) * 256, 256, 256)
+		end
+	else
+		tile(f.file, 0, 0, 0, W, H, W / 1024, H / 1024)
+	end
+	for i = used + 1, #pool do pool[i]:Hide() end
+end
+
 ---------------------------------------------------------------------------
 -- What lies on it
 ---------------------------------------------------------------------------
@@ -253,6 +284,15 @@ local function findPlaces()
 			p.x, p.y = n.position.x, n.position.y
 			places[#places + 1] = p
 		end
+	end
+	local marks = dungeon and A.db.mapMarks ~= false and dungeon[page].marks
+	for i, m in ipairs(marks or {}) do
+		local p = pin("mark" .. i, NODE + 2, 1)
+		p.tex:SetTexture(marks.icon)
+		p.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		p.label, p.more = marks.name, m[3]
+		p.x, p.y = m[1], m[2]
+		places[#places + 1] = p
 	end
 	local body = C_DeathInfo and ask(C_DeathInfo.GetCorpseMapPosition, mapID)
 	if body then
@@ -409,7 +449,13 @@ local function layout()
 end
 
 local function home() aim = true end
-local function defaultZoom() zoom = (A.db.mapZoom or 100) / 100 end
+local function defaultZoom()
+	if dungeonNow() then
+		zoom, cx, cy = 0, 0.5, 0.5   -- all of it
+	else
+		zoom = (A.db.mapZoom or 100) / 100
+	end
+end
 
 local function center()
 	local x, y
@@ -420,12 +466,53 @@ local function center()
 	end
 	layout()
 	placeUnits()
-	back:SetShown(not follow)
+	back:SetShown(not follow and (not dungeon or posOf("player") ~= nil))
+end
+
+local function onMap()
+	findPlaces()
+	findQuests()
+	findNames()
+	view.placed = nil
+end
+
+-- The dungeon's floor. Where the game tells yours, going to another one turns the page.
+local function refreshDungeon(floors, name, id, force)
+	local entered = floors ~= dungeon
+	local new = not entered and page or 1
+	if entered or id ~= view.asked then
+		for i, f in ipairs(floors) do
+			if f.map and f.map == id then new = i break end
+		end
+	end
+	view.asked = id
+	if not entered and new == page and not force then return end
+	local turned = entered or new ~= page
+	dungeon, page = floors, new
+	drawFloor(floors[new])
+	canvas:Show()
+	over:Show()
+	if entered then defaultZoom() end
+	if turned then home() end
+	local part = floors[new].name
+	label:SetText(part and name and part ~= name and (name .. ": " .. part) or part or name or "")
+	look:Hide()
+	pager:SetShown(#floors > 1)
+	pager.count:SetText(new .. " / " .. #floors)
+	onMap()
+	center()
 end
 
 -- The map you are on; where it has no art (some indoor places), the one around it.
 local function refresh(force)
 	local id = ask(C_Map.GetBestMapForUnit, "player")
+	local floors, name = dungeonNow()
+	if floors then return refreshDungeon(floors, name, id, force) end
+	if dungeon then   -- out again
+		dungeon, page, mapID = nil, nil, nil
+		pager:Hide()
+		defaultZoom()
+	end
 	if not force and id == view.asked and mapID then return end
 	view.asked = id
 	local shown
@@ -445,10 +532,7 @@ local function refresh(force)
 	if shown ~= was then home() end   -- another zone
 	local info = ask(C_Map.GetMapInfo, shown)
 	label:SetText(info and info.name or "")
-	findPlaces()
-	findQuests()
-	findNames()
-	view.placed = nil
+	onMap()
 	look:SetShown(hasGround(shown))
 	look:SetText(view.ground and "Drawn map" or "Terrain")
 	center()
@@ -508,6 +592,30 @@ local function build()
 	end)
 	back:SetScript("OnClick", function() home(); center() end)
 
+	pager = CreateFrame("Frame", nil, text)
+	pager:SetSize(90, 20)
+	pager:SetPoint("BOTTOMLEFT", 4, 4)
+	pager:Hide()
+	pager.count = pager:CreateFontString(nil, "OVERLAY")
+	pager.count:SetFont(A.FONT_BODY, A.FS(12), "OUTLINE")
+	pager.count:SetPoint("CENTER")
+	pager.count:SetTextColor(1, 0.92, 0.74)
+	local function turn(title, side, by)
+		local b = button(title, "CENTER", 0, 0)
+		b:SetParent(pager)
+		b:SetSize(24, 20)
+		b:ClearAllPoints()
+		b:SetPoint(side, pager, side)
+		b:SetScript("OnClick", function()
+			if not dungeon then return end
+			page = (page - 1 + by) % #dungeon + 1
+			home()
+			refresh(true)
+		end)
+	end
+	turn("<", "LEFT", -1)
+	turn(">", "RIGHT", 1)
+
 	-- around the cursor: what is under it stays under it
 	view:EnableMouseWheel(true)
 	view:SetScript("OnMouseWheel", function(_, dir)
@@ -518,7 +626,7 @@ local function build()
 		local px, py = (left + mx) / (W * scale), (top + my) / (H * scale)
 		local w, h = view:GetSize()
 		zoom = math.max(minZoom(w, h), math.min(MAX_ZOOM, zoom * (dir > 0 and 1.2 or 1 / 1.2)))
-		if not follow then
+		if not follow or (dungeon and not posOf("player")) then
 			local new = math.max(w / W, h / H) * zoom
 			cx, cy = px + (w / 2 - mx) / (W * new), py + (h / 2 - my) / (H * new)
 		end
@@ -533,7 +641,11 @@ local function build()
 		end
 	end)
 	view:SetScript("OnMouseUp", function(_, b)
-		if b == "RightButton" and mapID then home(); center() end
+		if b == "RightButton" and mapID then
+			if dungeon and not posOf("player") then defaultZoom() end   -- nobody to go back to: all of it
+			home()
+			center()
+		end
 		fromX = nil
 	end)
 

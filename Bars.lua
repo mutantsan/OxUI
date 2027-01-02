@@ -56,15 +56,17 @@ A.BAR_ROLES = {
 	{ key = "debuffs", name = "Target debuffs",      color = "amber",  painted = true },
 	{ key = "xp",      name = "XP and reputation",   color = "steel" },
 	{ key = "timer",   name = "Timers and loot rolls", color = "steel" },
+	{ key = "breath",  name = "Breath",              color = "mana",   painted = true },
 }
 local ROLE = {}
 for _, r in ipairs(A.BAR_ROLES) do ROLE[r.key] = r end
 
 -- What each look fills its bars with. A look names only what differs from COMMON.
 local COMMON = { health = "blood", mana = "mana", rage = "molten", energy = "liquid", focus = "liquid",
-	cast = "runes", main = "liquid", debuffs = "kinds", xp = "liquid", timer = "liquid" }
+	cast = "runes", main = "liquid", debuffs = "kinds", xp = "liquid", timer = "liquid",
+	breath = "mana" }   -- water
 local SETS = {
-	bw = { mana = "liquid", rage = "liquid", debuffs = "liquid" },   -- Black'n'White: nothing painted
+	bw = { mana = "liquid", rage = "liquid", debuffs = "liquid", breath = "liquid" },   -- Black'n'White: nothing painted
 }
 
 local function themeArt(role)
@@ -229,8 +231,9 @@ end
 -- role: a key of A.BAR_ROLES. The color stays the caller's. still: this one never moves.
 function A.BarFill(bar, role, still) fill(bar, role, artFor(role), still) end
 
--- A power bar, by the power's token; c: its color, for a texture without its own.
-local POWER_ROLE = { MANA = "mana", RAGE = "rage", ENERGY = "energy", FOCUS = "focus" }
+-- A power bar, by the power's token (or the breath bar: BREATH); c: its color, for a texture
+-- without its own.
+local POWER_ROLE = { MANA = "mana", RAGE = "rage", ENERGY = "energy", FOCUS = "focus", BREATH = "breath" }
 function A.PowerFill(bar, token, c)
 	local role = POWER_ROLE[token] or "energy"
 	local art, u = artFor(role), used[bar]
